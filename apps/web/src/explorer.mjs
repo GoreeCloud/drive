@@ -11,6 +11,20 @@ let client=null, generation=0, stack=[], space=null, busy=false;
 let selectedFile=null, downloadUrl=null, transferController=null, verifiedBlob=null;
 function clearPreview(){verifiedBlob=null;$("preview-open").hidden=true;$("preview-panel").hidden=true;$("preview-text").textContent="";}
 let inventory=[], renderEntry=null;
+let searchController=null;
+function clearSubtree(){
+  searchController?.abort();searchController=null;
+  $("subtree-query").value="";$("subtree-status").textContent="";
+  $("subtree-results").replaceChildren();
+}
+function subtreeControls(){
+  $("subtree-panel").hidden=!space||!stack.length||!renderEntry;
+  for(const id of ["subtree-query","subtree-run","subtree-clear"])$(id).disabled=busy;
+  $("subtree-cancel").hidden=!searchController;
+  $("subtree-cancel").disabled=!searchController;
+  $("subtree-results").querySelectorAll("button").forEach(b=>b.disabled=busy);
+}
+
 function workspaceControls(){const folder=stack.at(-1);$("refresh-folder").hidden=!folder;$("refresh-folder").disabled=busy;$("workspace-panel").hidden=!folder||!client?.canCreateFolder(space?.id,folder.id);$("new-folder-name").disabled=busy;$("create-folder").disabled=busy;}
 const favorites=new Set();
 function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value="name";$("folder-favorites").checked=false; }
@@ -33,14 +47,14 @@ function clearDownload() {
   $("download-panel").hidden=true;
 }
 function reset(message="Disconnected.") {
-  clearDownload();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";
+  clearDownload();clearSubtree();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";
   $("file-panel").hidden=true; $("connect-panel").hidden=false;
-  $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();status(message);
+  $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();subtreeControls();status(message);
 }
 function controls() {
-  workspaceControls();
+  workspaceControls();subtreeControls();
   $("spaces").disabled=busy; $("back").disabled=busy||stack.length<2;
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=busy);
@@ -51,7 +65,7 @@ function controls() {
 async function load(title,fn,render) {
   if(!client || busy) return;
   const current=++generation, active=client;
-  clearDownload();inventory=[];renderEntry=null;resetFilters();$("new-folder-name").value="";$("folder-count").textContent="";
+  clearDownload();clearSubtree();inventory=[];renderEntry=null;resetFilters();$("new-folder-name").value="";$("folder-count").textContent="";
   busy=true; $("entries").replaceChildren(); controls();status("Loading…");
   try {
     const records=await fn(active);
@@ -201,7 +215,7 @@ $("folder-create-form").addEventListener("submit",async event=>{
   const folder=stack.at(-1);
   if(busy||!folder||!client?.canCreateFolder(space?.id,folder.id))return;
   const active=client,current=++generation,name=$("new-folder-name").value;
-  clearDownload();busy=true;controls();status("Creating test folder…");
+  clearDownload();clearSubtree();busy=true;controls();status("Creating test folder…");
   let outcome=null;
   try{
     const created=await active.createFolder(space.id,folder.id,name);
@@ -217,5 +231,48 @@ $("folder-create-form").addEventListener("submit",async event=>{
   if(current===generation&&client===active&&outcome!==null){
     const refreshed=await showFolder();
     if(refreshed&&client===active&&space&&stack.at(-1)?.id===folder.id)status(outcome,"positive");
+  }
+});
+
+
+$("subtree-clear").addEventListener("click",()=>{if(!busy)clearSubtree();});
+$("subtree-cancel").addEventListener("click",()=>searchController?.abort());
+$("subtree-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const folder=stack.at(-1),active=client,selected=space;
+  if(busy||!active||!selected||!folder||!renderEntry)return;
+  const query=$("subtree-query").value,current=++generation;
+  clearDownload();$("subtree-results").replaceChildren();
+  const controller=new AbortController();searchController=controller;
+  $("subtree-status").textContent="Searching…";busy=true;controls();
+  try{
+    const report=await active.searchSubtree(selected.id,folder.id,query,controller.signal);
+    if(current!==generation||client!==active)return;
+    for(const result of report.results){
+      const row=document.createElement("div");row.className="drive-entry";
+      const title=document.createElement("span");title.textContent=result.record.name;title.dir="auto";
+      const path=document.createElement("span");path.className="gc-field__hint";
+      path.textContent=[folder.name,...result.path.map(step=>step.name)].join(" / ");path.dir="auto";
+      const open=document.createElement("button");open.type="button";
+      open.className="gc-button gc-button--quiet";open.textContent="Open containing folder";
+      open.setAttribute("aria-label","Open containing folder for "+result.record.name);
+      open.addEventListener("click",()=>{
+        if(busy||client!==active||space!==selected||stack.at(-1)?.id!==folder.id)return;
+        if(stack.length+result.path.length>64){
+          $("subtree-status").textContent="Folder depth limit reached.";return;
+        }
+        stack.push(...result.path);showFolder();
+      });
+      row.append(title,path,open);$("subtree-results").append(row);
+    }
+    $("subtree-status").textContent=report.results.length+(report.results.length===1?" match · ":" matches · ")+report.folders+
+      " folders · "+report.inspected+" items"+(report.limited?" · Limit reached; results are partial.":" · Search complete.");
+  }catch(error){
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    $("subtree-results").replaceChildren();
+    $("subtree-status").textContent=controller.signal.aborted?"Search cancelled.":error.message||"Search failed.";
+  }finally{
+    if(current===generation&&client===active){searchController=null;busy=false;controls();}
   }
 });

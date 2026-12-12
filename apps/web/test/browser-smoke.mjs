@@ -51,7 +51,10 @@ const server = createServer(async (req,res)=>{
         send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[])]});return;
       }
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!folder/children"){
-        send(200,{value:[]});return;
+        send(200,{value:[{id:"storage$space!archive",name:"Archive",folder:{}}]});return;
+      }
+      if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!archive/children"){
+        send(200,{value:[{id:"storage$space!nestedreport",name:"Nested report.txt",file:{},size:3}]});return;
       }
       send(404,{});return;
     }
@@ -147,7 +150,7 @@ try {
     await wait(()=>$("entries").textContent.includes("Projects"));
     const safeName=$("entries").textContent.includes("<img src=x>")&&!$("entries").querySelector("img");
     $("entries").querySelector("button").click();
-    await wait(()=>$("files-title").textContent==="Projects"&&$("graph-status").textContent==="No entries.");
+    await wait(()=>$("files-title").textContent==="Projects"&&$("entries").textContent.includes("Archive")&&!$("back").disabled);
     $("back").click();
     await wait(()=>$("entries").textContent.includes("Projects"));
     const search=$("folder-search"), type=$("folder-type"), sort=$("folder-sort"), filter=$("folder-favorites");
@@ -166,6 +169,19 @@ try {
     const sorted=[...$("entries").children].map(row=>row.firstElementChild.textContent);
     const sortOK=sorted.join("|")==="Projects|Resume fixture|<img src=x>";
     sort.value="name";sort.dispatchEvent(new Event("change"));
+    $("subtree-query").value="nested report";
+    $("subtree-form").requestSubmit();
+    await wait(()=>$("subtree-status").textContent.includes("Search complete.")&&!$("subtree-run").disabled);
+    const subtreeOK=$("subtree-status").textContent.includes("1 match")&&
+      $("subtree-results").textContent.includes("Nested report.txt")&&
+      $("subtree-results").textContent.includes("Fixture space / Projects / Archive");
+    $("subtree-results").querySelector("button").click();
+    await wait(()=>$("files-title").textContent==="Archive"&&!$("back").disabled);
+    const jumpOK=$("entries").textContent.includes("Nested report.txt")&&$("subtree-results").children.length===0;
+    $("back").click();
+    await wait(()=>$("files-title").textContent==="Projects"&&!$("back").disabled);
+    $("back").click();
+    await wait(()=>$("files-title").textContent==="Fixture space"&&$("back").disabled);
     const fileButton=[...$("entries").querySelectorAll("button")].find(button=>button.textContent==="<img src=x>");
     fileButton.click();
     const digest="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -207,12 +223,12 @@ try {
     const collision=$("entries").textContent.includes("Test folder");
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden;
-    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,subtreeOK,jumpOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,writeCleared:true,layout:true});
   assert.deepEqual(folderWrites,["/dav/spaces/storage%24space/Test%20folder"]);
   assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined,match:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'}]);
-  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, memory-only session, verified download, interrupted range resume, opt-in folder creation, collision refusal and disconnect PASS");
+  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, nested search and containing-folder jump, memory-only session, verified download, interrupted range resume, opt-in folder creation, collision refusal and disconnect PASS");
 
 } finally {
   socket?.close();

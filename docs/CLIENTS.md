@@ -28,3 +28,5 @@ Both clients include [private local organization and verified text previews](ORG
 The web explorer also supports [opt-in create-only folder management](WORKSPACE.md) on disposable loopback test origins. Non-loopback web sessions and Android remain read-only; production mutation is not qualified.
 
 Android verified saving additionally requires a matching reopened document stream after output closure; providers that cannot supply readback are reported as unconfirmed. See [Graph explorer](GRAPH-EXPLORER.md).
+
+The web explorer additionally offers explicit, cancellable [nested folder name search](ORGANIZATION.md#nested-folder-search-web). It searches only the open subtree, displays containing-folder paths and opens a freshly enumerated parent on demand. Android retains its current-folder search; no server index or production authentication is implied.

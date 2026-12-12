@@ -48,6 +48,16 @@
 <button id="create-folder" class="gc-button" type="submit">Create folder</button></form>
 <p class="gc-field__hint">Creates one folder in the current test destination. Existing items are not replaced.</p>
 </section>
+<section id="subtree-panel" hidden aria-labelledby="subtree-title">
+<h3 id="subtree-title">Search nested folders</h3>
+<form id="subtree-form" autocomplete="off">
+<div class="gc-field"><label for="subtree-query">Name contains</label><input class="gc-input" id="subtree-query" type="search" maxlength="256" required></div>
+<div class="drive-actions"><button class="gc-button" id="subtree-run" type="submit">Search folders</button><button class="gc-button gc-button--quiet" id="subtree-cancel" type="button" hidden>Cancel search</button><button class="gc-button gc-button--quiet" id="subtree-clear" type="button">Clear results</button></div>
+</form>
+<p class="gc-field__hint">Searches only the current folder and its nested folders, up to 32 folders, 5,000 items and 100 matches. Names only; no saved index.</p>
+<p id="subtree-status" role="status" aria-live="polite"></p>
+<div id="subtree-results" class="drive-entries"></div>
+</section>
 <button class="gc-button gc-button--quiet" type="button" id="refresh-folder" hidden>Refresh folder</button>
 <div id="entries" class="drive-entries"></div>
 <section id="download-panel" hidden aria-labelledby="download-title">

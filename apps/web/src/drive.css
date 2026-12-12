@@ -31,3 +31,9 @@
 .drive-star {min-inline-size:44px;min-block-size:44px;flex:none}
 
 #preview-text { white-space:pre-wrap; overflow-wrap:anywhere; max-height:20rem; overflow:auto; padding:var(--gc-space-3); border:1px solid var(--gc-outline-soft); }
+
+#subtree-panel { margin-block:var(--gc-space-5); padding:var(--gc-space-4); border:1px solid var(--gc-outline-soft); }
+#subtree-form { display:grid; gap:var(--gc-space-3); }
+#subtree-results .drive-entry { align-items:start; }
+#subtree-results .drive-entry > span { min-width:0; overflow-wrap:anywhere; }
+#subtree-results .drive-entry > .gc-field__hint { flex:1 1 100%; }

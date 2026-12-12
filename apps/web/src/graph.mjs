@@ -170,6 +170,69 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
       currentFolder={spaceId,itemId,records:[...records]};
       return records;
     }); },
+    // Search is explicit and read-only. It neither caches file bytes nor
+    // grants download/write admission to a result until its parent is opened.
+    async searchSubtree(spaceId,itemId,query,signal) { return serial(async()=>{
+      if(currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)
+        fail("denied","Open the folder to search first.");
+      if(typeof query!=="string"||query.length>256||!query.trim())
+        fail("invalid","Enter a search term of 1–256 characters.");
+      try{folderPath(spaceId,itemId,"probe");}
+      catch{fail("invalid","Search requires a supported folder identity.");}
+      const term=nameKey(query.trim());
+      const scope=allowed.get(spaceId);
+      if(!scope)fail("session","Space discovery changed.");
+      const root=currentFolder;
+      const deadline=AbortSignal.timeout(30000);
+      const searchSignal=AbortSignal.any([deadline,...(signal?[signal]:[])]);
+      const queue=[{id:itemId,path:[]}], seen=new Set([itemId]), discovered=new Set();
+      const results=[];
+      let folders=0, inspected=0, limited=false;
+      try{
+        while(queue.length){
+          if(closed)fail("session","Session closed.");
+          if(searchSignal.aborted)fail("network","Search cancelled or timed out.");
+          if(folders>=32){limited=true;break;}
+          const parent=queue.shift();
+          const path="/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(parent.id)+"/children";
+          const records=validateList(await request(path,searchSignal),false);
+          folders++;
+          for(const record of records){
+            if(inspected>=5000||results.length>=100){limited=true;break;}
+            inspected++;
+            // Only ordinary resources whose IDs belong to this exact space.
+            try{folderPath(spaceId,record.id,"probe");}
+            catch{fail("invalid","Search encountered an unsupported resource identity.");}
+            if(record.id===spaceId||seen.has(record.id))fail("invalid","Search encountered a repeated or root resource identity.");
+            seen.add(record.id);
+            if(nameKey(record.name).includes(term))
+              results.push(Object.freeze({record,parentId:parent.id,path:Object.freeze([...parent.path])}));
+            if(record.kind==="folder"){
+              if(parent.path.length>=15||queue.length+folders>=32){
+                limited=true;
+              }else{
+                const step=Object.freeze({id:record.id,name:record.name});
+                discovered.add(record.id);
+                queue.push({id:record.id,path:[...parent.path,step]});
+              }
+            }
+          }
+          if(inspected>=5000||results.length>=100){
+            limited=true;break;
+          }
+        }
+      }catch(error){
+        if(!closed&&searchSignal.aborted)fail("network","Search cancelled or timed out.");
+        throw error;
+      }
+      if(closed||currentFolder!==root)fail("session","Search context changed.");
+      if(searchSignal.aborted)fail("network","Search cancelled or timed out.");
+      const newCount=[...discovered].filter(id=>!scope.has(id)).length;
+      if([...allowed.values()].reduce((sum,items)=>sum+items.size,0)+newCount>50000)
+        fail("invalid","Session folder limit reached; reconnect to continue.");
+      for(const id of discovered)scope.add(id);
+      return Object.freeze({results:Object.freeze(results),folders,inspected,limited});
+    }); },
     canCreateFolder(spaceId,itemId) {
       if(closed||!writesEnabled||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)return false;
       try{folderPath(spaceId,itemId,"probe");return true;}catch{return false;}

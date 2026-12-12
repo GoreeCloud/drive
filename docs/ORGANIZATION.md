@@ -8,6 +8,36 @@ The current authorized folder (or space list) can be narrowed by a case-insensit
 
 Favorites are local session annotations keyed by space and item ID. They survive folder navigation within that session but never admit an item that is absent from the current authorized listing. No favorite inventory of inaccessible files, global index, cross-device sync or persisted stars is claimed. The 5,000-favorite limit is enforced; disconnect, session replacement and application exit clear the in-memory state. Changing folders resets filters. Neither search terms nor favorite operations are sent to any service. Rendering uses text content or native Compose Text, never HTML interpolation.
 
+## Nested folder search (web)
+
+An explicit search action performs a sequential breadth-first walk of the
+currently opened, supported storage/space folder identity. A normalized
+case-insensitive NFC substring matches names (not file contents). The
+search term is not sent to the server; only the existing same-origin
+authenticated Graph children GET requests are used. Up to 32 folder
+listings, 5,000 inspected items, 100 matches, 15 levels below the starting
+folder and a 30-second search deadline are permitted. The existing
+per-response limits also apply. At a count/depth limit the interface
+explicitly labels results partial; an incomplete, invalid, paginated,
+denied or timed-out response does not produce a misleading complete
+result. A cancellation discards the result without closing a healthy
+session. Remote/unsupported facets are never traversed; unsupported or
+cross-space IDs, cycles and repeated identities refuse the search.
+
+Each result shows its literal name and containing folder path. The
+containing-folder action performs a fresh authorized Graph listing;
+search itself does not admit file downloads or mutation in nested
+folders. The normal back stack is preserved. Search results and query
+are memory-only and cleared on navigation, refresh, mutation attempt,
+disconnect and page exit. The traversal is not an atomic snapshot or
+global ACL-aware search index; concurrent moves or permission changes
+can alter later results. No content indexing, persistence, new dependency,
+new privilege or production mutation is introduced. Android's existing
+current-folder filter is unchanged. Unit tests cover bounds, scope,
+identity, denial, cancellation and disconnect; the mobile-width Chromium
+fixture searches two levels deep, opens the containing folder and checks
+the back path and result clearing.
+
 ## Verified plain-text previews
 
 After an eligible download has passed independently trusted SHA-256 verification, a separate preview action can display up to 64 KiB of valid UTF-8 as literal text. Invalid encodings, unsafe control characters and bidi override/isolate characters are refused. There is no execution of HTML, Markdown or scripts, no embedded browser or third-party previewer, and no further network request. This is not a PDF, office, image, audio or video previewer. The existing save option remains available, independent of text preview support. The preview is discarded on selection, fingerprint change, new download, navigation or session teardown. In-memory processing is not a guarantee of cryptographic erasure.
