@@ -32,3 +32,36 @@ These are engineering objectives, not unsupported claims of superiority.
 - MEGA's published app describes user-controlled encryption and recovery-key dependence: https://play.google.com/store/apps/details?id=mega.privacy.android.app. Require a reviewed private-space threat model and recoverable, opt-in end-to-end encryption based on established libraries/protocols, never homemade cryptography.
 
 Measure improvements with reproducible workloads: large files, interrupted transfer recovery, simultaneous updates, selective sync, offline reopen, full restore, storage overhead, client responsiveness, access-control negatives and accessibility. No advertising, tracking or artificial feature paywalls. Actual hardware/storage limits and optional encryption tradeoffs remain explicit.
+
+## Collect a content inventory from an isolated restoration
+
+Linux/POSIX development qualification only. On a separately restored, trusted,
+quiescent file tree (not a live provider volume), use a read-only/no-atime
+snapshot or mount and explicitly bound the total bytes to hash. Keep output
+outside both trees in a new owner-private directory:
+
+    umask 077
+    set -o noclobber
+    python3 -B scripts/drive/migration_inventory.py /path/to/isolated/source --max-bytes 1073741824 > source.json
+    python3 -B scripts/drive/migration_inventory.py /path/to/isolated/restore --max-bytes 1073741824 > target.json
+    python3 -B scripts/drive/migration_compare.py source.json target.json
+
+Check each inventory exit status before using its output. A rejected collection
+returns 2 with a generic error and no manifest bytes; shell redirection may
+leave an empty output file. Never overwrite earlier evidence. The collector
+streams SHA-256 with a 1 MiB buffer, emits schema 1 only after traversal,
+limits files (100,000), entries (200,000), depth (64), manifest size (32 MiB)
+and caller-selected total content bytes. It uses directory-relative file
+descriptors, refuses symlinks, hard links, special files and different-device
+mounts, and checks file and directory metadata before and after traversal.
+Paths are exact case-sensitive names; unsupported paths fail closed.
+The manifest contains filenames and fingerprints: keep it private.
+
+These checks catch observed changes, not an atomic filesystem snapshot.
+Same-device bind mounts, concurrent changes after a file is checked, changes
+hidden by a filesystem and completeness of the selected root are not proven.
+Use a frozen independently verified mount namespace and source/target scope;
+reading an ordinary writable filesystem may update access times. Directory
+metadata, empty directory parity, ACLs, ownership, revisions, identity,
+sharing and recovery completeness remain separate gates. Never use this
+utility to traverse provider internals or to authorize a cutover.
