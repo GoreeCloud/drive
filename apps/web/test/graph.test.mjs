@@ -85,3 +85,17 @@ test("concurrent discovery is refused rather than mixing scopes",async()=>{
  assert.equal((await pending).length,1);
  client.close();
 });
+
+test("folder limit is shared across all spaces",async()=>{
+ const other={id:"other",name:"Other",root:{id:"other"}};
+ const responses=[json({value:[space,other]})];
+ for(let batch=0;batch<10;batch++){
+   responses.push(json({value:Array.from({length:5000},(_,n)=>({id:"f-"+batch+"-"+n,name:"Folder",folder:{}}))}));
+ }
+ const {client}=setup(...responses);await client.listSpaces();
+ for(let batch=0;batch<9;batch++){
+   const current=batch%2===0?space:other;
+   assert.equal((await client.listChildren(current.id,current.root.id)).length,5000);
+ }
+ await assert.rejects(client.listChildren(other.id,other.root.id),e=>e.code==="invalid");
+});

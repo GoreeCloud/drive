@@ -140,7 +140,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
       const scope=allowed.get(spaceId);
       if(!scope) fail("session","Space discovery changed.");
       const newFolders=records.filter(entry=>entry.kind==="folder"&&!scope.has(entry.id));
-      if(scope.size+newFolders.length>50000) fail("invalid","Session folder limit reached; reconnect to continue.");
+      if([...allowed.values()].reduce((sum,folders)=>sum+folders.size,0)+newFolders.length>50000) fail("invalid","Session folder limit reached; reconnect to continue.");
       for(const entry of newFolders) scope.add(entry.id);
       return records;
     }); }

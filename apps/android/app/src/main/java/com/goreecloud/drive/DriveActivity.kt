@@ -30,12 +30,18 @@ import kotlinx.coroutines.withContext
 class DriveActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon) { DriveIntegrityScreen() } }
+        setContent {
+            GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon) {
+                var files by remember { mutableStateOf(false) }
+                if (files) GraphScreen(onIntegrity = { files = false })
+                else DriveIntegrityScreen(onFiles = { files = true })
+            }
+        }
     }
 }
 
 @Composable
-private fun DriveIntegrityScreen() {
+private fun DriveIntegrityScreen(onFiles: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
@@ -55,7 +61,10 @@ private fun DriveIntegrityScreen() {
             modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Text("GoreeCloud Drive", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("GoreeCloud Drive", style = MaterialTheme.typography.titleLarge)
+                TextButton(enabled = !busy, onClick = onFiles) { Text("Files") }
+            }
             Text("Drive Integrity", style = MaterialTheme.typography.labelLarge)
             Text("Know your files are intact.", style = MaterialTheme.typography.headlineLarge)
             Text("Calculate or compare a SHA-256 fingerprint. This app does not upload your file. A chosen document provider may retrieve it from its own storage.")
@@ -113,7 +122,7 @@ private fun DriveIntegrityScreen() {
                 Text("${value.bytes} bytes")
             }
             HorizontalDivider()
-            Text("Local-only development · 1 GiB limit. Cloud browsing, sync and account access are not yet connected.",
+            Text("Local integrity · 1 GiB limit. File browsing is separately available for test sessions; production account access and sync remain unqualified.",
                 style = MaterialTheme.typography.bodySmall)
         }
     }

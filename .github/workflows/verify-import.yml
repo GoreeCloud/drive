@@ -104,8 +104,9 @@ jobs:
           "$aapt" dump badging "$apk" | grep -F "package: name='com.goreecloud.drive'"
           requested=$("$aapt" dump permissions "$apk" | grep -E '^[[:space:]]*uses-permission' || true)
           internal="com.goreecloud.drive.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
-          if [[ -n "$requested" && "$requested" != "uses-permission: name='$internal'" ]]; then
-            echo "Unexpected Android permission" >&2
+          expected=$(printf '%s\n' "uses-permission: name='android.permission.INTERNET'" "uses-permission: name='$internal'" | sort)
+          if [[ "$(printf '%s\n' "$requested" | sort)" != "$expected" ]]; then
+            echo "Unexpected Android permission inventory" >&2
             exit 1
           fi
           if [[ -n "$requested" ]]; then

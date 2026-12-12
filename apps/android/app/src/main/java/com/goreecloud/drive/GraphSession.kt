@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.goreecloud.drive
+
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.Proxy
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
+internal const val GRAPH_MAX_BODY = 4 * 1024 * 1024
+private val resourceId = Regex("[A-Za-z0-9_$!.@+\\-]{1,512}")
+private val bearer = Regex("[A-Za-z0-9._~+/\\-]{1,8192}={0,2}")
+internal class GraphFailure(val code: String, message: String) : Exception(message)
+private fun reject(code: String, message: String): Nothing = throw GraphFailure(code, message)
+internal data class GraphSpace(val id: String, val name: String, val root: String)
+internal enum class GraphKind { Folder, File, Other }
+internal data class GraphEntry(val id: String, val name: String, val kind: GraphKind, val size: Long?)
+internal data class GraphReply(val status: Int, val contentType: String?, val body: ByteArray)
+internal fun interface GraphTransport {
+    fun get(url: URI, token: String, checkActive: () -> Unit): GraphReply
+}
+internal fun graphOrigin(input: String): URI {
+    val uri = try { URI(input) } catch (_: Exception) { reject("invalid", "Enter a valid HTTPS server origin.") }
+    if (input.length > 2048 || uri.scheme != "https" || uri.host.isNullOrBlank() || uri.rawUserInfo != null ||
+        uri.rawQuery != null || uri.rawFragment != null || !uri.rawPath.isNullOrEmpty() ||
+        uri.port !in -1..65535 || uri.port == 0 || uri.rawAuthority.endsWith(":") ||
+        uri.host.endsWith(".") || !input.all { it.code in 33..126 })
+        reject("invalid", "Enter only an HTTPS origin, without a path, query or credentials.")
+    return uri
+}
+private fun id(value: Any?): String {
+    if (value !is String || !resourceId.matches(value) || value == "." || value == "..")
+        reject("invalid", "Unsupported resource identifier.")
+    return value
+}
+private fun label(value: Any?): String {
+    if (value !is String || value.isEmpty() || value.length > 1024 ||
+        value.any { it.code < 32 || it.code == 127 || it.code in 0x202a..0x202e || it.code in 0x2066..0x2069 })
+        reject("invalid", "Invalid resource name.")
+    return value
+}
+private fun segment(value: String): String = URLEncoder.encode(id(value), "UTF-8")
+internal fun readGraphBytes(input: InputStream, checkActive: () -> Unit): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(32 * 1024)
+    var empty = 0
+    while (true) {
+        checkActive()
+        val n = input.read(buffer, 0, minOf(buffer.size, GRAPH_MAX_BODY - out.size() + 1))
+        if (n < 0) break
+        if (n == 0) {
+            if (++empty >= 100) reject("invalid", "Graph response stopped making progress.")
+            continue
+        }
+        empty = 0
+        if (n > GRAPH_MAX_BODY - out.size()) reject("invalid", "Graph response exceeds size limit.")
+        out.write(buffer, 0, n)
+    }
+    checkActive()
+    return out.toByteArray()
+}
+private fun isJson(type: String?): Boolean = type?.substringBefore(';')?.trim()?.equals("application/json", true) == true
+internal object HttpsGraphTransport : GraphTransport {
+    override fun get(url: URI, token: String, checkActive: () -> Unit): GraphReply {
+        checkActive()
+        val started = System.nanoTime()
+        val guard = {
+            checkActive()
+            if (System.nanoTime() - started > 15_000_000_000L) reject("network", "Graph request timed out.")
+        }
+        // Platform TLS verification; no custom trust manager, redirects or proxy.
+        val conn = url.toURL().openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("Cache-Control", "no-store")
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            val status = conn.responseCode
+            guard()
+            if (status != 200) return GraphReply(status, null, byteArrayOf())
+            val declared = conn.getHeaderField("Content-Length")
+            if (declared != null && (declared.toLongOrNull()?.let { it in 0..GRAPH_MAX_BODY.toLong() } != true))
+                reject("invalid", "Graph response exceeds size limit.")
+            val encoding = conn.getHeaderField("Content-Encoding")
+            if (encoding != null && !encoding.equals("identity", ignoreCase = true))
+                reject("invalid", "Unsupported Graph response encoding.")
+            val contentType = conn.contentType
+            if (!isJson(contentType)) reject("invalid", "Graph did not return JSON.")
+            val bytes = conn.inputStream.use { readGraphBytes(it, guard) }
+            if (declared != null && declared.toLong() != bytes.size.toLong())
+                reject("invalid", "Interrupted Graph response.")
+            return GraphReply(status, contentType, bytes)
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
+// Bound nesting before calling the recursive platform parser. Reject extensions
+// that would defeat the lexical quote/bracket check (single quotes and comments).
+private fun checkJsonStructure(text: String) {
+    val stack = ArrayDeque<Char>()
+    var quoted = false
+    var escaped = false
+    for (c in text) {
+        if (c == '\u0000') reject("invalid", "Invalid Graph JSON.")
+        if (quoted) {
+            if (c.code < 32) reject("invalid", "Invalid Graph JSON string.")
+            if (escaped) escaped = false
+            else if (c == '\\') escaped = true
+            else if (c == '"') quoted = false
+        } else when (c) {
+            '"' -> quoted = true
+            '\'', '/', '#', ';', '=' -> reject("invalid", "Unsupported Graph JSON syntax.")
+            '{', '[' -> {
+                if (stack.size >= 64) reject("invalid", "Graph JSON nesting limit exceeded.")
+                stack.addLast(c)
+            }
+            '}', ']' -> {
+                val want = if (c == '}') '{' else '['
+                if (stack.removeLastOrNull() != want) reject("invalid", "Invalid Graph JSON structure.")
+            }
+        }
+    }
+    if (quoted || stack.isNotEmpty()) reject("invalid", "Incomplete Graph JSON.")
+}
+
+private fun entries(reply: GraphReply, spaces: Boolean): List<JSONObject> {
+    if (!isJson(reply.contentType) || reply.body.size > GRAPH_MAX_BODY)
+        reject("invalid", "Invalid or oversized Graph response.")
+    val parsed = try {
+        val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(reply.body)).toString()
+        checkJsonStructure(text)
+        val tokener = JSONTokener(text)
+        val result = tokener.nextValue()
+        if (tokener.nextClean() != '\u0000') reject("invalid", "Trailing Graph response content.")
+        result
+    } catch (_: Exception) { reject("invalid", "Malformed Graph response.") }
+    if (spaces && parsed == JSONObject.NULL) return emptyList()
+    if (parsed !is JSONObject) reject("invalid", "Invalid Graph response.")
+    if (parsed.keys().asSequence().any { it.contains("nextlink", true) || it.contains("skiptoken", true) || it.contains("deltalink", true) })
+        reject("incomplete", "Paginated responses are not supported yet.")
+    val value = if (parsed.has("value")) parsed.opt("value") else if (parsed.length() == 0) JSONArray() else null
+    if (value !is JSONArray || value.length() > 5000) reject("invalid", "Invalid or oversized Graph inventory.")
+    val seen = HashSet<String>()
+    return List(value.length()) { index ->
+        val item = value.opt(index) as? JSONObject ?: reject("invalid", "Invalid Graph item.")
+        if (!seen.add(id(item.opt("id")))) reject("invalid", "Duplicate resource identifier.")
+        item
+    }
+}
+internal class GraphSession(
+    origin: String, token: String, private val transport: GraphTransport = HttpsGraphTransport
+) {
+    private val origin = graphOrigin(origin)
+    private val lock = Any()
+    private val busy = AtomicBoolean(false)
+    private var secret = token.also {
+        if (!bearer.matches(it)) reject("invalid", "Enter a valid development access token.")
+    }
+    private var closed = false
+    private val allowed = HashMap<String, MutableSet<String>>()
+    fun close() = synchronized(lock) { closed = true; secret = ""; allowed.clear() }
+    private fun ensureOpen() = synchronized(lock) {
+        if (closed) reject("session", "Session closed.")
+    }
+    private fun <T> serial(action: () -> T): T {
+        ensureOpen()
+        if (!busy.compareAndSet(false, true)) reject("busy", "Another Graph request is active.")
+        try { return action() } finally { busy.set(false) }
+    }
+    private fun request(path: String, checkActive: () -> Unit): GraphReply {
+        val token = synchronized(lock) { ensureOpen(); secret }
+        val guard = { checkActive(); ensureOpen() }
+        guard()
+        val result = try { transport.get(URI(origin.toString() + "/graph/v1.0" + path), token, guard) }
+        catch (e: GraphFailure) { throw e }
+        catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (_: Exception) { reject("network", "Graph request failed.") }
+        guard()
+        when (result.status) {
+            200 -> return result
+            401 -> { close(); reject("session", "Access token rejected or expired.") }
+            403, 404 -> reject("denied", "Resource unavailable or access denied.")
+            in 300..399 -> reject("network", "Unexpected Graph redirect.")
+            else -> reject("network", "Graph request failed (HTTP ${result.status}).")
+        }
+    }
+    fun listSpaces(checkActive: () -> Unit = {}): List<GraphSpace> = serial {
+        synchronized(lock) { ensureOpen(); allowed.clear() }
+        val result = entries(request("/me/drives", checkActive), true).map {
+            val root = it.opt("root") as? JSONObject ?: reject("invalid", "Missing space root.")
+            GraphSpace(id(it.opt("id")), label(it.opt("name")), id(root.opt("id")))
+        }
+        synchronized(lock) {
+            ensureOpen()
+            result.forEach { allowed[it.id] = mutableSetOf(it.root) }
+        }
+        result
+    }
+    fun listChildren(space: String, folder: String, checkActive: () -> Unit = {}): List<GraphEntry> = serial {
+        id(space); id(folder)
+        synchronized(lock) {
+            ensureOpen()
+            if (allowed[space]?.contains(folder) != true) reject("denied", "Choose a discovered space and folder.")
+        }
+        val path = "/drives/${segment(space)}/items/${segment(folder)}/children"
+        val result = entries(request(path, checkActive), false).map {
+            val isFolder = it.opt("folder") is JSONObject
+            val isFile = it.opt("file") is JSONObject
+            val remote = it.has("remoteItem") && !it.isNull("remoteItem")
+            val kind = when {
+                !remote && isFolder && !isFile -> GraphKind.Folder
+                !remote && isFile && !isFolder -> GraphKind.File
+                else -> GraphKind.Other
+            }
+            val size = if (!it.has("size")) null else when (val n = it.opt("size")) {
+                is Int -> n.toLong()
+                is Long -> n
+                else -> reject("invalid", "Invalid resource size.")
+            }
+            if (size != null && size < 0) reject("invalid", "Invalid resource size.")
+            GraphEntry(id(it.opt("id")), label(it.opt("name")), kind, size)
+        }
+        synchronized(lock) {
+            ensureOpen()
+            val scope = allowed[space] ?: reject("session", "Space discovery changed.")
+            val additions = result.filter { it.kind == GraphKind.Folder && it.id !in scope }
+            if (allowed.values.sumOf { it.size } + additions.size > 50000) reject("invalid", "Session folder limit reached.")
+            scope.addAll(additions.map { it.id })
+        }
+        result
+    }
+}
