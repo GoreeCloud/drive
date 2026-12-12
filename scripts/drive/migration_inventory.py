@@ -8,10 +8,7 @@ import os
 import stat
 import sys
 
-from migration_compare import MAX_BYTES, MAX_FILES, valid_path
-
-MAX_ENTRIES = 200_000
-MAX_DEPTH = 64
+from migration_compare import MAX_BYTES, MAX_FILES, MAX_ENTRIES, MAX_DEPTH, valid_path
 CHUNK = 1024 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -19,7 +16,7 @@ FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 def fingerprint(info):
     return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
-            info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_uid, info.st_gid)
 
 
 def unchanged(before, after):
@@ -29,6 +26,8 @@ def unchanged(before, after):
 
 def open_root(path):
     # Resolve each supplied path component without following symbolic links.
+    if ".." in os.fspath(path).split("/"):
+        raise ValueError("parent traversal is not an inventory target")
     fd = os.open("/", DIR_FLAGS)
     try:
         for component in os.path.abspath(path).split("/")[1:]:
@@ -42,17 +41,33 @@ def open_root(path):
         raise
 
 
-def collect(root, max_bytes):
+def collect(root, max_bytes, *, metadata=False):
     if type(max_bytes) is not int or not 0 <= max_bytes <= (1 << 63) - 1:
         raise ValueError("invalid byte budget")
     records = []
-    entries = total = encoded = 0
+    entries = total = encoded = files = 0
+
+    def record_metadata(path, kind, info):
+        if not (0 <= info.st_uid < (1 << 32) - 1 and 0 <= info.st_gid < (1 << 32) - 1
+                and -(1 << 63) <= info.st_mtime_ns < (1 << 63)):
+            raise ValueError("unsupported POSIX metadata")
+        return {"path": path, "kind": kind, "mode": stat.S_IMODE(info.st_mode),
+                "uid": info.st_uid, "gid": info.st_gid, "mtime_ns": info.st_mtime_ns}
+
+    def append_record(record):
+        nonlocal encoded
+        encoded += len(json.dumps(record, ensure_ascii=True, separators=(",", ":"))) + 1
+        if encoded + 64 > MAX_BYTES:
+            raise ValueError("manifest size limit exceeded")
+        records.append(record)
 
     def walk(fd, prefix, depth, device):
-        nonlocal entries, total, encoded
+        nonlocal entries, total, files
         before = os.fstat(fd)
         if depth > MAX_DEPTH or before.st_dev != device:
             raise ValueError("directory boundary exceeded")
+        if metadata:
+            append_record(record_metadata(prefix.rstrip("/"), "directory", before))
         with os.scandir(fd) as children:
             for entry in children:
                 entries += 1
@@ -73,7 +88,7 @@ def collect(root, max_bytes):
                     finally:
                         os.close(child)
                 elif stat.S_ISREG(initial.st_mode) and initial.st_nlink == 1:
-                    if len(records) >= MAX_FILES or initial.st_size > max_bytes - total:
+                    if files >= MAX_FILES or initial.st_size > max_bytes - total:
                         raise ValueError("file or byte budget exceeded")
                     child = os.open(entry.name, FILE_FLAGS, dir_fd=fd)
                     try:
@@ -95,11 +110,10 @@ def collect(root, max_bytes):
                         os.close(child)
                     total += count
                     record = {"path": path, "size": count, "sha256": digest.hexdigest()}
-                    # Bound accumulated output before adding any record.
-                    encoded += len(json.dumps(record, ensure_ascii=True, separators=(",", ":"))) + 1
-                    if encoded + 64 > MAX_BYTES:
-                        raise ValueError("manifest size limit exceeded")
-                    records.append(record)
+                    if metadata:
+                        record.update(record_metadata(path, "file", initial))
+                    append_record(record)
+                    files += 1
                 else:
                     raise ValueError("unsupported file type or hard link")
                 unchanged(initial, os.stat(entry.name, dir_fd=fd, follow_symlinks=False))
@@ -120,7 +134,8 @@ def collect(root, max_bytes):
     finally:
         os.close(root_fd)
     records.sort(key=lambda item: item["path"])
-    result = json.dumps({"schema": 1, "files": records}, ensure_ascii=True,
+    manifest = {"schema": 2, "entries": records} if metadata else {"schema": 1, "files": records}
+    result = json.dumps(manifest, ensure_ascii=True,
                         separators=(",", ":")).encode("ascii") + b"\n"
     if len(result) > MAX_BYTES:
         raise ValueError("manifest size limit exceeded")
@@ -132,9 +147,10 @@ def main():
     parser.add_argument("root")
     parser.add_argument("--max-bytes", type=int, required=True,
                         help="maximum total file bytes to read")
+    parser.add_argument("--metadata", action="store_true", help="emit schema 2 POSIX metadata")
     args = parser.parse_args()
     try:
-        result = collect(args.root, args.max_bytes)
+        result = collect(args.root, args.max_bytes, metadata=args.metadata)
     except (OSError, ValueError, UnicodeError, RecursionError):
         print("Inventory refused: invalid, changing, unsupported or over-budget tree.",
               file=sys.stderr)

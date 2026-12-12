@@ -65,3 +65,24 @@ reading an ordinary writable filesystem may update access times. Directory
 metadata, empty directory parity, ACLs, ownership, revisions, identity,
 sharing and recovery completeness remain separate gates. Never use this
 utility to traverse provider internals or to authorize a cutover.
+
+## Opt-in POSIX metadata verification (schema 2)
+
+For the same trusted frozen-tree scope, append `--metadata` to both inventory
+commands and the comparator. Schema 1 remains the default and is unchanged.
+Schema 2 contains a root directory record (empty relative path), every
+directory including empty directories, and every regular file with SHA-256 and
+size, plus numeric UID/GID, permission and special mode bits, and nanosecond
+modification time. The comparator validates explicit directory ancestry and
+rejects mixed schemas, duplicate paths, missing root/parents and invalid
+metadata. It reports aggregate missing, extra, type, content and metadata
+difference counts (content and metadata counts can overlap). Exit 0 means
+only POSIX parity for the supplied manifests, 1 difference, 2 refusal.
+Numeric ownership must match exactly; do not infer identity equivalence across
+hosts with different UID/GID mappings. Preserve manifests privately.
+ACLs, extended attributes, access/creation times, platform identities,
+application-level revisions, sharing and snapshot completeness remain outside
+this contract. Metadata mode does not make a changing filesystem a snapshot.
+Do not grant broader access, change ownership or repair files automatically.
+Root input containing a parent traversal component is now rejected before
+opening anything, avoiding lexical normalization of a symlink/parent path.
