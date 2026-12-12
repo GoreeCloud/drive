@@ -109,3 +109,38 @@ authorized identities and filesystem capabilities independently; do not elevate
 privilege merely to run this tool. This does not verify effective access,
 application ACLs, security policy behavior or all backup metadata. Tests use
 disposable synthetic Linux xattrs and native POSIX ACLs; no live volume writes.
+
+## Disposable encrypted recovery drill
+
+Run from a reviewed Linux checkout with Bubblewrap and the independently
+qualified Kopia 0.23.1 binary (SHA-256 pinned in the script):
+
+    python3 -B scripts/drive/kopia_recovery_drill.py --kopia-binary /path/to/qualified/kopia
+
+The drill accepts no source, restore or repository path. It uses a separate
+network/PID/IPC/user namespace, read-only code/binary/system-library binds,
+a cleared environment and disposable tmpfs for all test data, credentials,
+config, cache and logs. It generates a random repository password in memory,
+does not persist credentials, and checks AES256-GCM-HMAC-SHA256 status. It
+creates two distinct historical snapshots, checks expected complete inventory,
+rejects an incorrect password with the authentication-specific failure,
+reconnects through a fresh read-only configuration and restores to absent
+destinations. It independently compares schemas 1–3, detects deliberate
+corruption and checks unchanged encrypted repository file contents. It emits
+aggregate results only. Exit 0 requires all gates, 1 indicates qualification
+differences, 2 indicates an execution/refusal error. This is a manually
+invoked local qualification, not a CI or production backup job.
+
+Observed on Linux with the pinned binary: both historical snapshots restored
+three files and three directories (including root), all content hashes and
+sizes matched, UID/GID and mode matched, incorrect password was denied and
+encrypted repository content remained unchanged. Both restores had one
+mtime discrepancy and one entry with changed xattrs including the access ACL.
+Strict schema 3 parity failed (exit 1). The synthetic fixture uses the
+mapped UID in the sandbox ACL; it does not qualify arbitrary identity maps.
+This is a release-blocking recovery gap, not a claim about every Kopia
+filesystem or configuration. Do not normalize away mismatches or substitute
+content parity. Qualify a reviewed metadata-preservation mechanism, including
+effective access checks, before relying on this path for full recovery.
+The local drill measures small-fixture operation duration only, not real
+RPO/RTO, offsite independence, application consistency, or key custody.
