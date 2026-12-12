@@ -12,6 +12,19 @@ const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
 const server = createServer(async (req,res)=>{
   try {
     if (req.method !== "GET") throw Error("method");
+    if (req.url.startsWith("/graph/")) {
+      const path=new URL(req.url,"http://localhost").pathname;
+      const send=(code,value)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value));};
+      if(req.headers.authorization!=="Bearer fixture.test-token") {send(401,{error:"test only"});return;}
+      if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:"storage$space",name:"Fixture space",root:{id:"storage$space"}}]});return;}
+      if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space/children"){
+        send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3}]});return;
+      }
+      if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!folder/children"){
+        send(200,{value:[]});return;
+      }
+      send(404,{});return;
+    }
     const path = resolve(root, "." + new URL(req.url,"http://localhost").pathname);
     if (!path.startsWith(resolve(root)+sep)) throw Error("scope");
     const mime = {".html":"text/html",".css":"text/css",".js":"text/javascript",".mjs":"text/javascript"};
@@ -82,6 +95,37 @@ try {
   })()`);
   assert.deepEqual(result,{calculated:true,verified:true,mismatch:true,cleared:true,noOverflow:true,secure:true,styled:true});
   console.log("Chromium mobile-width smoke: digest, verified, mismatch, clear, layout, secure context and shared styling PASS");
+  await cdp("Page.navigate",{url:base+"/explorer.html"});
+  let explorerReady=false;
+  for(let i=0;i<100;i++){
+    explorerReady=await evaluate('document.readyState==="complete" && !!document.querySelector("#connect-form")');
+    if(explorerReady)break;
+    await delay(100);
+  }
+  assert.ok(explorerReady,"Explorer did not load");
+  const connected=await evaluate(String.raw`(async()=>{
+    const $=id=>document.getElementById(id);
+    const wait=async(predicate)=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("Explorer state timeout");};
+    const connect=token=>{$("access-token").value=token;$("connect-form").requestSubmit();};
+    connect("wrong.test-token");
+    await wait(()=>$("graph-status").textContent.includes("expired"));
+    const rejected=!$("connect-panel").hidden&&$("access-token").value==="";
+    connect("fixture.test-token");
+    await wait(()=>$("entries").textContent.includes("Fixture space"));
+    const memoryOnly=$("access-token").value===""&&localStorage.length===0&&sessionStorage.length===0;
+    $("entries").querySelector("button").click();
+    await wait(()=>$("entries").textContent.includes("Projects"));
+    const safeName=$("entries").textContent.includes("<img src=x>")&&!$("entries").querySelector("img");
+    $("entries").querySelector("button").click();
+    await wait(()=>$("files-title").textContent==="Projects"&&$("graph-status").textContent==="No entries.");
+    $("back").click();
+    await wait(()=>$("entries").textContent.includes("Projects"));
+    $("disconnect").click();
+    return {rejected,memoryOnly,safeName,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
+  })()`);
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,cleared:true,layout:true});
+  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, memory-only session, disconnect PASS");
+
 } finally {
   socket?.close();
   if(browser && browser.exitCode===null) {browser.kill("SIGTERM");for(let i=0;i<20&&browser.exitCode===null;i++)await delay(100);if(browser.exitCode===null)browser.kill("SIGKILL");}

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Apache-2.0
+const PREFIX = "/graph/v1.0";
+const MAX_BODY = 4 * 1024 * 1024;
+const MAX_ENTRIES = 5000;
+const ID = /^[A-Za-z0-9_$!.@+-]{1,512}$/;
+const TOKEN = /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/;
+export class GraphError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+function fail(code, message) { throw new GraphError(code, message); }
+function validId(value) {
+  if (typeof value !== "string" || !ID.test(value) || value === "." || value === "..")
+    fail("invalid", "Unsupported resource identifier.");
+  return value;
+}
+function label(value) {
+  if (typeof value !== "string" || !value.length || value.length > 1024 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(value))
+    fail("invalid", "Invalid resource name.");
+  return value;
+}
+function object(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
+function validateList(body, spaces) {
+  // OpenCloud v1 GetDrivesV1 can emit null; ListResponse omits empty value.
+  if (spaces && body === null) return [];
+  if (!object(body)) fail("invalid", "Invalid Graph response.");
+  if (Object.keys(body).some(k => /nextlink|skiptoken|deltalink/i.test(k)))
+    fail("incomplete", "Paginated responses are not supported yet.");
+  const value = Object.hasOwn(body, "value") ? body.value : (Object.keys(body).length === 0 ? [] : null);
+  if (!Array.isArray(value) || value.length > MAX_ENTRIES)
+    fail("invalid", "Invalid or oversized Graph inventory.");
+  const seen = new Set();
+  return value.map(entry => {
+    if (!object(entry)) fail("invalid", "Invalid Graph item.");
+    const id = validId(entry.id);
+    if (seen.has(id)) fail("invalid", "Duplicate resource identifier.");
+    seen.add(id);
+    const name = label(entry.name);
+    if (spaces) {
+      if (!object(entry.root)) fail("invalid", "Missing space root.");
+      return Object.freeze({id, name, root:validId(entry.root.id)});
+    }
+    const folder = object(entry.folder), file = object(entry.file);
+    // Unknown facets (remote items, packages etc.) cannot be traversed.
+    const kind = folder && !file && !entry.remoteItem ? "folder" : file && !folder && !entry.remoteItem ? "file" : "other";
+    const size = entry.size;
+    if (size !== undefined && (!Number.isSafeInteger(size) || size < 0)) fail("invalid", "Invalid resource size.");
+    return Object.freeze({id, name, kind, size:size ?? null});
+  });
+}
+async function readJSON(response) {
+  if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") || ""))
+    fail("invalid", "Graph did not return JSON.");
+  const length = response.headers.get("content-length");
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_BODY))
+    fail("invalid", "Graph response exceeds size limit.");
+  if (!response.body) fail("invalid", "Empty Graph response.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  let size=0, text="";
+  try {
+    for (;;) {
+      const {done,value}=await reader.read();
+      if (done) break;
+      size+=value.byteLength;
+      if (size>MAX_BODY) fail("invalid", "Graph response exceeds size limit.");
+      text+=decoder.decode(value,{stream:true});
+    }
+    text+=decoder.decode();
+    return JSON.parse(text);
+  } catch (error) {
+    if (error instanceof GraphError) throw error;
+    fail("invalid", "Malformed or interrupted Graph response.");
+  } finally {
+    try { await reader.cancel(); } catch {}
+    reader.releaseLock();
+  }
+}
+export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
+  let base;
+  try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
+  const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
+  if (base.origin!==origin || !(base.protocol==="https:" || loopback))
+    fail("invalid","A secure same-origin deployment is required.");
+  if (typeof token!=="string" || !TOKEN.test(token)) fail("invalid","Enter a valid development access token.");
+  let secret=token;
+  token=null;
+  let closed=false, busy=false, session=new AbortController(), spaces=new Map(), allowed=new Map();
+  async function serial(action) {
+    if (closed) fail("session", "Session is closed.");
+    if (busy) fail("busy", "Another Graph request is active.");
+    busy=true;
+    try { return await action(); } finally { busy=false; }
+  }
+  async function request(path, signal) {
+    if (closed) fail("session","Session is closed.");
+    const url=new URL(PREFIX+path,base);
+    const deadline=AbortSignal.timeout(15000);
+    const requestSignal=AbortSignal.any([session.signal,deadline,...(signal?[signal]:[])]);
+    let response;
+    try {
+      response=await fetcher(url.href,{method:"GET",headers:{Accept:"application/json",Authorization:"Bearer "+secret},
+        credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});
+    } catch { fail("network","Graph request failed or was cancelled."); }
+    if (closed || requestSignal.aborted) fail("session","Request was cancelled.");
+    if (response.redirected || (response.url && response.url!==url.href)) {
+      try { await response.body?.cancel(); } catch {}
+      fail("network","Unexpected Graph response destination.");
+    }
+    if (response.status!==200) {
+      try { await response.body?.cancel(); } catch {}
+      if(response.status===401) { close(); fail("session","Access token rejected or expired."); }
+      if(response.status===403 || response.status===404) fail("denied","Resource unavailable or access denied.");
+      fail("network","Graph request failed (HTTP "+response.status+").");
+    }
+    const body=await readJSON(response);
+    if (closed || requestSignal.aborted) fail("session","Request was cancelled.");
+    return body;
+  }
+  function close() {
+    closed=true; secret=""; session.abort(); spaces.clear(); allowed.clear();
+  }
+  return Object.freeze({
+    close,
+    async listSpaces(signal) { return serial(async()=>{
+      // Reset all traversal permissions before starting a new discovery.
+      spaces.clear(); allowed.clear();
+      const records=validateList(await request("/me/drives",signal),true);
+      for(const record of records) {
+        spaces.set(record.id,record);
+        allowed.set(record.id,new Set([record.root]));
+      }
+      return records;
+    }); },
+    async listChildren(spaceId,itemId,signal) { return serial(async()=>{
+      validId(spaceId); validId(itemId);
+      if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))
+        fail("denied","Choose a discovered space and folder.");
+      const path="/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId)+"/children";
+      const records=validateList(await request(path,signal),false);
+      const scope=allowed.get(spaceId);
+      if(!scope) fail("session","Space discovery changed.");
+      const newFolders=records.filter(entry=>entry.kind==="folder"&&!scope.has(entry.id));
+      if(scope.size+newFolders.length>50000) fail("invalid","Session folder limit reached; reconnect to continue.");
+      for(const entry of newFolders) scope.add(entry.id);
+      return records;
+    }); }
+  });
+}

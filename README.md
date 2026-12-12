@@ -21,4 +21,5 @@ The source is licensed under [Apache License 2.0](LICENSE), with separate compon
 ## First-party clients and replacement qualification
 
 - [Web and Android development clients](docs/CLIENTS.md)
+- [Read-only development Graph explorer](docs/GRAPH-EXPLORER.md)
 - [OpenCloud replacement qualification](docs/REPLACEMENT.md)

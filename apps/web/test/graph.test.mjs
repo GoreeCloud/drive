@@ -1,0 +1,87 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createGraphClient} from "../src/graph.mjs";
+const origin="https://drive.example.test", token="fictional.test-token";
+const space={id:"storage$space",name:"Personal",root:{id:"storage$space"}};
+const folder={id:"storage$space!folder",name:"Folder",folder:{}};
+const file={id:"storage$space!file",name:"<img src=x>",file:{},size:3};
+const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json"}});
+function setup(...responses) {
+ const calls=[];
+ const client=createGraphClient({origin,token,fetcher:async(url,options)=>{calls.push({url,options});return responses.shift();}});
+ return {client,calls};
+}
+test("discovery and authorized traversal use exact GET paths",async()=>{
+ const {client,calls}=setup(json({value:[space]}),json({value:[folder,file]}),json({}));
+ assert.deepEqual(await client.listSpaces(),[{id:space.id,name:space.name,root:space.root.id}]);
+ const items=await client.listChildren(space.id,space.root.id);
+ assert.equal(items[0].kind,"folder");assert.equal(items[1].name,file.name);
+ assert.deepEqual(await client.listChildren(space.id,folder.id),[]);
+ assert.equal(calls[0].url,origin+"/graph/v1.0/me/drives");
+ assert.equal(calls[1].url,origin+"/graph/v1.0/drives/storage%24space/items/storage%24space/children");
+ for(const {options} of calls) {
+  assert.equal(options.method,"GET");assert.equal(options.headers.Authorization,"Bearer "+token);
+  assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");
+ }
+ client.close();
+});
+test("invalid origin and credential rejected",()=>{
+ for(const o of ["http://drive.example.test",origin+"/",origin+"/x","https://user:secret@drive.example.test"])
+  assert.throws(()=>createGraphClient({origin:o,token}));
+ for(const t of ["","abc\nInjected","a b","x".repeat(8195)])
+  assert.throws(()=>createGraphClient({origin,token:t}));
+});
+test("unissued scope, files and path traversal rejected without request",async()=>{
+ const {client,calls}=setup(json({value:[space]}),json({value:[file]}));
+ await assert.rejects(client.listChildren(space.id,space.root.id));
+ await client.listSpaces();await client.listChildren(space.id,space.root.id);
+ for(const id of [file.id,"../x","%2F","..","other$space!root"])
+  await assert.rejects(client.listChildren(space.id,id));
+ assert.equal(calls.length,2);
+});
+test("null and omitted empty value compatibility",async()=>{
+ for(const body of [null,{}, {value:[]}]){const {client}=setup(json(body));assert.deepEqual(await client.listSpaces(),[]);}
+});
+test("invalid and partial inventories rejected",async()=>{
+ for(const body of [{value:[space,space]},{value:[{...space,root:null}]},{value:[{...space,name:"a\u202eb"}]},{value:[space],"@odata.nextLink":"https://evil.test/"},{error:"failed"},{value:null}]) {
+  const {client}=setup(json(body));await assert.rejects(client.listSpaces());
+ }
+});
+test("401 invalidates session and 403 does not disclose response body",async()=>{
+ const {client,calls}=setup(json({secret:"private"},401));
+ await assert.rejects(client.listSpaces(),e=>e.code==="session"&&!e.message.includes("private"));
+ await assert.rejects(client.listSpaces(),e=>e.code==="session");assert.equal(calls.length,1);
+ const d=setup(json({secret:"private"},403));await assert.rejects(d.client.listSpaces(),e=>e.code==="denied"&&!e.message.includes("private"));
+});
+test("non-JSON, excessive and malformed response rejected",async()=>{
+ for(const r of [new Response("<html>"),new Response("{",{headers:{"content-type":"application/json"}}),new Response("x",{headers:{"content-type":"application/json","content-length":"4194305"}}),new Response(new Uint8Array(4194305),{headers:{"content-type":"application/json"}})]) {
+  const {client}=setup(r);await assert.rejects(client.listSpaces());
+ }
+});
+test("redirected destination rejected",async()=>{
+ const response=json({value:[space]});
+ Object.defineProperty(response,"url",{value:"https://evil.test/graph"});
+ const {client}=setup(response);await assert.rejects(client.listSpaces(),e=>e.code==="network");
+});
+test("close fences delayed responses and clears traversal",async()=>{
+ let release;
+ const client=createGraphClient({origin,token,fetcher:()=>new Promise(r=>release=r)});
+ const pending=client.listSpaces();client.close();release(json({value:[space]}));
+ await assert.rejects(pending,e=>e.code==="session");
+ await assert.rejects(client.listChildren(space.id,space.root.id));
+});
+test("remote folder facets are not traversable",async()=>{
+ const {client,calls}=setup(json({value:[space]}),json({value:[{...folder,remoteItem:{id:"other"}}]}));
+ await client.listSpaces();assert.equal((await client.listChildren(space.id,space.root.id))[0].kind,"other");
+ await assert.rejects(client.listChildren(space.id,folder.id));assert.equal(calls.length,2);
+});
+
+test("concurrent discovery is refused rather than mixing scopes",async()=>{
+ let release;
+ const client=createGraphClient({origin,token,fetcher:()=>new Promise(r=>release=r)});
+ const pending=client.listSpaces();
+ await assert.rejects(client.listSpaces(),e=>e.code==="busy");
+ release(json({value:[space]}));
+ assert.equal((await pending).length,1);
+ client.close();
+});

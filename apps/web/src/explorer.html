@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GoreeCloud Drive · Files</title>
+<link rel="stylesheet" href="./gc-ui/tokens.css">
+<link rel="stylesheet" href="./gc-ui/components.css">
+<link rel="stylesheet" href="./drive.css">
+<script type="module" src="./explorer.mjs"></script>
+</head>
+<body class="gc-app">
+<header class="drive-header">
+<div><strong>GoreeCloud Drive</strong><p>Private file workspace</p></div>
+<nav aria-label="Workspace"><a class="gc-button gc-button--quiet" href="./index.html">Integrity</a></nav>
+</header>
+<main class="drive-main">
+<h1 class="gc-display">Files</h1>
+<p class="drive-note">Read-only development explorer. Connect only to a dedicated test deployment on this same origin. Production sign-in and file operations are not yet qualified.</p>
+<section id="connect-panel" aria-labelledby="connect-title">
+<h2 id="connect-title" class="gc-section-title">Connect a test session</h2>
+<form id="connect-form" autocomplete="off">
+<div class="gc-field"><label for="access-token">Short-lived development access token</label>
+<input class="gc-input" id="access-token" type="password" maxlength="8194" autocomplete="off" spellcheck="false" required>
+<span class="gc-field__hint">Memory only; never saved by Drive. Do not use production credentials here.</span></div>
+<button class="gc-button" type="submit">Connect</button>
+</form>
+</section>
+<section id="file-panel" hidden aria-labelledby="files-title">
+<div class="gc-toolbar"><button class="gc-button gc-button--quiet" id="spaces" type="button">Spaces</button><button class="gc-button gc-button--quiet" id="back" type="button" disabled>Back</button><button class="gc-button gc-button--outline" id="disconnect" type="button">Disconnect</button></div>
+<h2 id="files-title" class="gc-section-title" tabindex="-1">Spaces</h2>
+<div id="entries" class="drive-entries"></div>
+</section>
+<div id="graph-status" class="gc-alert" role="status" aria-live="polite">Not connected.</div>
+</main>
+</body>
+</html>

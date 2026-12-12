@@ -1,6 +1,6 @@
 # First-party Drive clients
 
-The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Neither client has connected account, cloud explorer, upload, sync, sharing or production release capability yet.
+The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. The web client additionally includes a read-only [development Graph explorer](GRAPH-EXPLORER.md) for same-origin synthetic/test sessions. Neither client has production sign-in, uploads, sync, sharing or production release capability yet.
 
 ## Verified shared UI input
 
@@ -11,7 +11,7 @@ The web and Android development applications are original Drive clients, not wra
 
 ## Development
 
-Web: Node 24, no package downloads. Run node --test apps/web/test/integrity.test.mjs and node apps/web/build.mjs, then serve only apps/web/dist on a private local HTTP loopback origin for development or HTTPS for a qualified deployment. WebCrypto needs a secure context. The current 32 MiB cap bounds whole-file browser buffering. No service worker, persistence, external runtime calls or telemetry.
+Web: Node 24, no package downloads. Run node --test apps/web/test/*.test.mjs and node apps/web/build.mjs, then serve only apps/web/dist on a private local HTTP loopback origin for development or HTTPS for a qualified deployment. WebCrypto needs a secure context. The current 32 MiB cap bounds whole-file browser buffering. No service worker, persistence, external runtime calls or telemetry. The integrity page never connects; the separate development explorer uses only explicit same-origin Graph GET requests.
 
 Android: JDK 17, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.2.10 (matches the imported library), Android SDK 37.1, min SDK 26. Run gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug. The 1 GiB cap, 64 KiB streaming buffer, coroutine IO dispatcher and cancellation checks bound local processing. The chosen Android document provider may independently fetch a file; Drive has no INTERNET permission, persistent URI grant, analytics or broad storage permission. Cleartext traffic and Android backup are disabled. The original Drive Apache-2.0 and GC UI MIT license texts are included in the development APK; complete transitive dependency notices remain a release gate. Debug signing is not release signing. AGP emits a compatibility warning for SDK 37.1; do not suppress it as a substitute for qualification.
 
