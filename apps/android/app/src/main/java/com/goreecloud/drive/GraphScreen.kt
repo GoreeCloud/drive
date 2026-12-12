@@ -4,6 +4,9 @@ package com.goreecloud.drive
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import android.content.pm.ApplicationInfo
+import android.provider.OpenableColumns
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +34,13 @@ private data class ExplorerRow(val id: String, val name: String, val description
 @Composable
 internal fun GraphScreen(onIntegrity: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val debugBuild = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    var testWrites by remember { mutableStateOf(false) }
+    var uploadPicking by remember { mutableStateOf(false) }
+    var uploadProgress by remember { mutableStateOf<UploadProgress?>(null) }
+    var uploadPause by remember { mutableStateOf<AtomicBoolean?>(null) }
     var origin by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var session by remember { mutableStateOf<GraphSession?>(null) }
@@ -70,11 +79,13 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     }
     fun disconnect(message: String = "Disconnected.", failed: Boolean = false) {
         generation++
+        val hadUpload = session?.uploadState() != null
+        uploadPicking = false; uploadProgress = null; uploadPause = null; testWrites = false
         clearDownload(); saving = false; favorites = emptySet(); resetFilters()
         session?.close(); session = null
         request?.cancel(); request = null
         token = ""; origin = ""; rows = emptyList(); stack = emptyList(); currentSpace = null
-        title = "Spaces"; busy = false; status = message; error = failed
+        title = "Spaces"; busy = false; status = message + if (hadUpload) " Local upload state discarded; reconcile staged data before retrying." else ""; error = failed
     }
     // Closing the session on navigation or Activity destruction invalidates any delayed response.
     DisposableEffect(session) {
@@ -83,7 +94,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     }
     fun load(nextSpace: GraphSpace?, nextStack: List<FolderStep>) {
         val active = session ?: return
-        if (busy) return
+        if (busy || active.uploadState() != null) return
         clearDownload(); resetFilters()
         val operation = ++generation
         busy = true; error = false; rows = emptyList(); status = "Loading…"
@@ -127,7 +138,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         val active = session ?: return
         val space = currentSpace ?: return
         val folder = stack.lastOrNull() ?: return
-        if (busy || nestedQuery.isBlank()) return
+        if (busy || active.uploadState() != null || nestedQuery.isBlank()) return
         val term = nestedQuery
         val cancelled = AtomicBoolean(false)
         val operation = ++generation
@@ -165,7 +176,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         val active = session ?: return
         val selected = selectedFile ?: return
         val space = currentSpace ?: return
-        if (busy) return
+        if (busy || active.uploadState() != null) return
         val expected = fingerprint
         val operation = ++generation
         val pause = if (resumable) AtomicBoolean(false) else null
@@ -247,6 +258,78 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         }
     }
 
+    fun performUpload(mode: String, uri: Uri? = null) {
+        val active = session ?: return
+        val space = currentSpace ?: return
+        val folder = stack.lastOrNull() ?: return
+        if (busy || (mode == "start" && !active.canUpload(space.id, folder.id))) return
+        val operation = ++generation
+        clearDownload(); resetFilters()
+        val pause = AtomicBoolean(false)
+        uploadPause = if (mode == "cancel") null else pause
+        busy = true; error = false; status = "Preparing test upload…"
+        request = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val io = this
+                    val guard = {
+                        io.ensureActive()
+                        if (pause.get()) throw GraphFailure("network", "Upload paused. Resume to check the server offset.")
+                    }
+                    val progress: (UploadProgress) -> Unit = { value ->
+                        scope.launch {
+                            if (operation == generation && session === active && busy) {
+                                uploadProgress = value
+                                status = if (value.phase == "verify") "Verifying stored content…" else "${value.received} / ${value.total} bytes"
+                            }
+                        }
+                    }
+                    when (mode) {
+                        "cancel" -> { active.cancelUpload(guard); null }
+                        "resume" -> active.resumeUpload(progress, guard)
+                        else -> {
+                            if (uri?.scheme != "content") throw GraphFailure("invalid", "Unsupported document provider.")
+                            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+                            } ?: throw GraphFailure("invalid", "File name unavailable.")
+                            uploadName(name)
+                            val bytes = resolver.openInputStream(uri)?.use { readUpload(it, guard) }
+                                ?: throw GraphFailure("invalid", "File unavailable.")
+                            try { active.startUpload(space.id, folder.id, name, bytes, progress, guard) }
+                            finally { bytes.fill(0) }
+                        }
+                    }
+                }
+                if (operation == generation && session === active) {
+                    val outcome = if (result == null) "Staged upload cancelled." else "Uploaded and SHA-256 verified: ${result.name}"
+                    status = outcome + " Refresh folder to continue."; error = false
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: GraphFailure) {
+                if (operation == generation && session === active) {
+                    if (failure.code == "session") disconnect("Session expired or closed. Connect again.", true)
+                    else { error = true; status = failure.message ?: "Upload not confirmed." }
+                }
+            } catch (_: Exception) {
+                if (operation == generation && session === active) { error = true; status = "Upload not confirmed. Check the destination." }
+            } finally {
+                if (operation == generation && session === active) {
+                    uploadPause = null; uploadProgress = active.uploadState(); busy = false
+                    if (uploadProgress == null && !active.canUpload(space.id, folder.id)) rows = emptyList()
+                }
+            }
+            // Preserve the outcome and require an explicit refresh to re-admit writes.
+        }
+    }
+    val pickUpload = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uploadPicking) {
+            uploadPicking = false; busy = false
+            if (uri == null) status = "File selection cancelled."
+            else performUpload("start", uri)
+        }
+    }
+    val uploadPending = uploadProgress != null
+    val navigationEnabled = !busy && !uploadPending
     val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace) {
         val byId = rows.associateBy { it.id }
         organizeItems(rows.map { OrganizeItem(it.id, it.name, it.kind, it.size) }, query, type, sort,
@@ -261,10 +344,10 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("GoreeCloud Drive", style = MaterialTheme.typography.titleLarge)
-                    TextButton(enabled = !saving, onClick = { disconnect(); onIntegrity() }) { Text("Integrity") }
+                    TextButton(enabled = !saving && !uploadPicking, onClick = { disconnect(); onIntegrity() }) { Text("Integrity") }
                 }
                 Text("Files", style = MaterialTheme.typography.headlineLarge)
-                Text("Read-only development explorer. Connect only to a dedicated test server using a short-lived development token. Production sign-in is not qualified. Verified downloads require a separately trusted fingerprint.")
+                Text("Development explorer. Test uploads are disabled by default. Connect only to a dedicated test server using a short-lived development token. Production sign-in is not qualified. Verified downloads require a separately trusted fingerprint.")
             }
             if (session == null) {
                 item {
@@ -285,10 +368,16 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                         supportingText = { Text("Memory only. Never use a production token.") }
                     )
                 }
+                if (debugBuild) item {
+                    Row(Modifier.fillMaxWidth()) {
+                        Checkbox(checked = testWrites, onCheckedChange = { testWrites = it })
+                        Text("Enable test uploads on a disposable HTTPS loopback server only. Never use production credentials or tunnels.")
+                    }
+                }
                 item {
                     Button(enabled = origin.isNotBlank() && token.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
                         try {
-                            session = GraphSession(origin, token)
+                            session = GraphSession(origin, token, developmentWrites = debugBuild && testWrites)
                             token = ""; origin = ""
                             load(null, emptyList())
                         } catch (failure: GraphFailure) {
@@ -299,11 +388,31 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
             } else {
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(enabled = !busy, onClick = { load(null, emptyList()) }) { Text("Spaces") }
-                        TextButton(enabled = !busy && stack.size > 1, onClick = { load(currentSpace, stack.dropLast(1)) }) { Text("Back") }
-                        TextButton(enabled = !saving, onClick = { disconnect() }) { Text("Disconnect") }
+                        TextButton(enabled = navigationEnabled, onClick = { load(null, emptyList()) }) { Text("Spaces") }
+                        TextButton(enabled = navigationEnabled && stack.size > 1, onClick = { load(currentSpace, stack.dropLast(1)) }) { Text("Back") }
+                        TextButton(enabled = !saving && !uploadPicking, onClick = { disconnect() }) { Text("Disconnect") }
                     }
                     Text(title, style = MaterialTheme.typography.headlineSmall)
+                    if (currentSpace != null) TextButton(enabled = navigationEnabled, onClick = { load(currentSpace, stack) }) { Text("Refresh folder") }
+                }
+                if (currentSpace?.let { space -> stack.lastOrNull()?.let { session?.canUpload(space.id, it.id) } } == true || uploadPending) {
+                    item {
+                        Text("Test upload", style = MaterialTheme.typography.titleMedium)
+                        Text("One file, 1 byte–16 MiB. Create-only; no overwrite. Disconnect can leave staged data.")
+                        if (!uploadPending) Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            uploadPicking = true; busy = true
+                            try { pickUpload.launch(arrayOf("*/*")) }
+                            catch (_: Exception) { uploadPicking = false; busy = false; error = true; status = "Document picker unavailable." }
+                        }) { Text("Select file and upload") }
+                        uploadProgress?.let { p ->
+                            Text(p.name)
+                            Text("${p.received} / ${p.total} bytes · ${p.phase}")
+                            LinearProgressIndicator(progress = { p.received.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
+                            if (p.phase in listOf("paused", "verify")) OutlinedButton(enabled = !busy, onClick = { performUpload("resume") }) { Text("Resume / verify upload") }
+                            if (p.phase == "paused") OutlinedButton(enabled = !busy, onClick = { performUpload("cancel") }) { Text("Cancel staged upload") }
+                        }
+                        uploadPause?.let { flag -> TextButton(onClick = { flag.set(true); status = "Pausing after current network operation…" }) { Text("Pause upload") } }
+                    }
                 }
                 item {
                     OutlinedTextField(value = query, onValueChange = { if (it.length <= 256) query = it },
@@ -324,7 +433,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             if (it.length <= 256) { nestedQuery = it; nestedReport = null }
                         }, enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
                             label = { Text("Search nested folders") })
-                        OutlinedButton(enabled = !busy && nestedQuery.isNotBlank(), onClick = { searchNested() }) {
+                        OutlinedButton(enabled = navigationEnabled && nestedQuery.isNotBlank(), onClick = { searchNested() }) {
                             Text("Search this subtree")
                         }
                         searchCancel?.let { flag ->
@@ -342,7 +451,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             val target = stack + match.path.map { FolderStep(it.id, it.name) }
                             val safe = target.size <= 64 && target.map { it.id }.distinct().size == target.size &&
                                 target.lastOrNull()?.id == match.parentId
-                            OutlinedButton(enabled = !busy && safe, modifier = Modifier.fillMaxWidth(),
+                            OutlinedButton(enabled = navigationEnabled && safe, modifier = Modifier.fillMaxWidth(),
                                 onClick = { load(currentSpace, target) }) {
                                 Column(Modifier.fillMaxWidth()) {
                                     Text(match.record.name)
@@ -355,13 +464,13 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                 }
                 items(visibleRows, key = { it.id }) { row ->
                     if (row.folder) {
-                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                        OutlinedButton(enabled = navigationEnabled, modifier = Modifier.fillMaxWidth(), onClick = {
                             val selected = row.space
                             if (selected != null) load(selected, listOf(FolderStep(selected.root, selected.name)))
                             else load(currentSpace, stack + FolderStep(row.id, row.name))
                         }) { Column(Modifier.fillMaxWidth()) { Text(row.name); Text(row.description, style = MaterialTheme.typography.bodySmall) } }
                     } else if (row.downloadable) {
-                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                        OutlinedButton(enabled = navigationEnabled, modifier = Modifier.fillMaxWidth(), onClick = {
                             clearDownload(); selectedFile = row; status = "Enter a separately trusted fingerprint."; error = false
                         }) {
                             Column(Modifier.fillMaxWidth()) {

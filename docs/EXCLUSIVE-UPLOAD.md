@@ -386,3 +386,16 @@ contract, safety limits, test coverage and reconciliation behavior.
 No production configuration or storage-authority change is made.
 Rollback is a reviewed client source revert; it does not undo
 previous server mutations.
+
+## Android client development checkpoint — 2026-12-12
+
+The native Android client now has a default-off debug-only,
+HTTPS-loopback-only upload candidate, using the existing Graph/TUS
+contract with a smaller 16 MiB snapshot limit. It provides
+OpenDocument selection, progress, cooperative pause/resume and
+explicit incomplete-session cancellation, followed by matching
+inventory and independent DAV content readback. JVM-injected
+transport tests are not proof of Android platform PATCH, document
+picker interaction or actual backend integration. Production uploads,
+durable recovery and release readiness remain unqualified. See
+[Graph explorer](GRAPH-EXPLORER.md) for the complete constraints.

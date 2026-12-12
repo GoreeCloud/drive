@@ -177,9 +177,11 @@ private fun entries(reply: GraphReply, spaces: Boolean): GraphPage {
 internal class GraphSession(
     origin: String, token: String, private val transport: GraphTransport = HttpsGraphTransport,
     private val downloadTransport: DownloadTransport = HttpsDownloadTransport,
-    private val rangeTransport: RangeTransport = HttpsRangeTransport
+    private val rangeTransport: RangeTransport = HttpsRangeTransport,
+    developmentWrites: Boolean = false, private val uploadTransport: UploadTransport = HttpsUploadTransport
 ) {
     private val origin = graphOrigin(origin)
+    private val writesEnabled = developmentWrites && localUploadOrigin(this.origin)
     private val lock = Any()
     private val busy = AtomicBoolean(false)
     private var secret = token.also {
@@ -187,13 +189,14 @@ internal class GraphSession(
     }
     private var closed = false
     private var currentFolder: Pair<String, String>? = null
+    private var inventory: List<GraphEntry> = emptyList()
     private val allowed = HashMap<String, MutableSet<String>>()
     private data class AdmittedFile(val space: String, val size: Int)
     private val files = HashMap<String, AdmittedFile>()
     private var continuity: ContinuityCheckpoint? = null
     private fun discardContinuity() { continuity?.discard(); continuity = null }
     fun clearContinuity() = synchronized(lock) { if (!busy.get()) discardContinuity() }
-    fun close() = synchronized(lock) { closed = true; secret = ""; currentFolder = null; allowed.clear(); files.clear(); discardContinuity() }
+    fun close(): Unit = synchronized(lock) { closed = true; upload.discard(); secret = ""; currentFolder = null; inventory = emptyList(); allowed.clear(); files.clear(); discardContinuity() }
     fun canResume(space: String, item: String): Boolean = synchronized(lock) {
         !closed && files[item]?.let { it.space == space && it.size > 0 } == true
     }
@@ -227,7 +230,8 @@ internal class GraphSession(
         }
     }
     fun listSpaces(checkActive: () -> Unit = {}): List<GraphSpace> = serial {
-        synchronized(lock) { ensureOpen(); currentFolder = null; allowed.clear(); files.clear(); discardContinuity() }
+        if (upload.state() != null) reject("busy", "Resolve the existing upload first.")
+        synchronized(lock) { ensureOpen(); currentFolder = null; inventory = emptyList(); allowed.clear(); files.clear(); discardContinuity() }
         val result = entries(request("/me/drives", checkActive), true).entries.map {
             val root = it.opt("root") as? JSONObject ?: reject("invalid", "Missing space root.")
             GraphSpace(id(it.opt("id")), label(it.opt("name")), id(root.opt("id")))
@@ -239,11 +243,12 @@ internal class GraphSession(
         result
     }
     fun listChildren(space: String, folder: String, checkActive: () -> Unit = {}): List<GraphEntry> = serial {
+        if (upload.state() != null) reject("busy", "Resolve the existing upload first.")
         id(space); id(folder)
         synchronized(lock) {
             ensureOpen()
             if (allowed[space]?.contains(folder) != true) reject("denied", "Choose a discovered space and folder.")
-            currentFolder = null; files.clear(); discardContinuity()
+            currentFolder = null; inventory = emptyList(); files.clear(); discardContinuity()
         }
         val result = readChildren(space, folder, checkActive)
         synchronized(lock) {
@@ -259,7 +264,7 @@ internal class GraphSession(
                     entry.id.startsWith("$space!") && suffix.isNotEmpty() && '!' !in suffix && '$' !in suffix)
                     files[entry.id] = AdmittedFile(space, entry.size.toInt())
             }
-            currentFolder = space to folder
+            currentFolder = space to folder; inventory = result.toList()
         }
         result
     }
@@ -348,6 +353,59 @@ internal class GraphSession(
         }
         report
     }
+    private val upload: UploadEngine = UploadEngine(
+        request = { path, method, auth, headers, body, check ->
+            val token = synchronized(lock) { ensureOpen(); if (auth) secret else null }
+            val guard = { check(); ensureOpen() }
+            guard()
+            val r = try { uploadTransport.send(URI(origin.toString() + path), method, token, headers, body, guard) }
+                catch (e: GraphFailure) { throw e }
+                catch (e: java.util.concurrent.CancellationException) { throw e }
+                catch (_: Exception) { reject("network", "Transfer request interrupted.") }
+            guard()
+            if (auth && r.status == 401) { close(); reject("session", "Access token rejected or expired.") }
+            r
+        },
+        list = { space, folder, check -> readChildren(space, folder, check) },
+        readback = { item, size, digest, check ->
+            val token = synchronized(lock) { ensureOpen(); secret }
+            val guard = { check(); ensureOpen() }
+            val reply = try { downloadTransport.get(URI(origin.toString() + "/dav/spaces/" + segment(item)), token, size, guard) }
+                catch (e: GraphFailure) { throw e }
+                catch (e: java.util.concurrent.CancellationException) { throw e }
+                catch (_: Exception) { reject("network", "Upload readback interrupted.") }
+            guard()
+            when (reply.status) {
+                200 -> Unit
+                401 -> { close(); reject("session", "Access token rejected or expired.") }
+                408, 429, 500, 502, 503, 504 -> reject("network", "Upload readback interrupted.")
+                else -> reject("integrity", "Upload readback not confirmed.")
+            }
+            validateDownloadHeaders(reply, item, size)
+            if (reply.length != size.toString() || reply.body.size != size) reject("integrity", "Upload readback length differs.")
+            VerifiedDownload.verify(reply.body, digest)
+            guard()
+        }
+    )
+    fun uploadState(): UploadProgress? = upload.state()
+    fun canUpload(space: String, parent: String): Boolean = synchronized(lock) {
+        writesEnabled && !closed && upload.state() == null && currentFolder == (space to parent) && uploadDestination(space, parent)
+    }
+    fun startUpload(space: String, parent: String, name: String, bytes: ByteArray,
+        onProgress: (UploadProgress) -> Unit = {}, checkActive: () -> Unit = {}): UploadedFile = serial {
+        val records = synchronized(lock) {
+            if (!canUpload(space, parent)) reject("denied", "Open a disposable HTTPS loopback test destination first.")
+            inventory.toList()
+        }
+        val guard = { checkActive(); ensureOpen() }
+        upload.start(space, parent, name, bytes, records, guard, onProgress) {
+            synchronized(lock) { ensureOpen(); currentFolder = null; inventory = emptyList(); files.clear(); discardContinuity() }
+        }
+    }
+    fun resumeUpload(onProgress: (UploadProgress) -> Unit = {}, checkActive: () -> Unit = {}): UploadedFile = serial {
+        upload.resume({ checkActive(); ensureOpen() }, onProgress)
+    }
+    fun cancelUpload(checkActive: () -> Unit = {}) = serial { upload.cancel { checkActive(); ensureOpen() } }
     fun resumeVerified(space: String, item: String, expected: String,
         onProgress: (TransferProgress) -> Unit = {}, paused: () -> Boolean = { false },
         checkActive: () -> Unit = {}): VerifiedDownload = serial {

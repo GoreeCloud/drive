@@ -96,8 +96,8 @@ of the pagination change; existing unpaginated clients remain compatible.
 The existing explicit development-write checkbox is off by default
 and is visible only on a loopback origin. Opening a fully enumerated
 folder enables selection of one nonempty local file (1 byte through
-32 MiB). Remote/non-loopback origins and Android do not get this
-control. Real Graph initiation currently requires a configured HTTPS
+32 MiB). Remote/non-loopback origins do not get this web
+control. Android has a separate debug-only candidate described below. Real Graph initiation currently requires a configured HTTPS
 public origin; the browser fixture uses disposable HTTP loopback
 only. Never connect production credentials or a production backend
 through a loopback tunnel.
@@ -152,3 +152,68 @@ dependency. This is a synthetic browser fixture, not a browser
 connected to the real backend integration environment. Production
 Identity, asynchronous postprocessing, real HTTPS/proxy browser
 integration, crash recovery and platform release gates remain open.
+
+## Native Android resumable test-upload candidate
+
+The native Compose explorer now exposes a default-off test upload
+checkbox only in a debuggable application. The session additionally
+requires an exact HTTPS loopback origin (localhost, 127.0.0.1 or
+IPv6 loopback), the current fully enumerated folder, and an explicit
+file selection using Android OpenDocument. No HTTP, TLS trust bypass,
+proxy, emulator-host exception or production credential is authorized.
+Use a disposable test server with a platform-trusted certificate.
+Do not tunnel to production. No persistent URI permission is taken.
+The selected provider's display name is validated; bytes are read
+from its content URI into a bounded memory snapshot, rejecting
+empty files or streams exceeding 16 MiB without trusting provider
+size metadata. The selected provider may independently fetch bytes.
+
+The Kotlin state machine uses the established exclusive Graph POST
+and strict fixed TUS receipt, rejects portable-name conflicts,
+calculates SHA-256 before transfer, and uses sequential 1 MiB
+PATCHes. The transfer URL must be a bounded relative /data JWT
+path; only Graph initiation and authenticated readback use the
+development bearer token. The platform HTTPS transport refuses
+redirects and a shared cookie handler, uses fixed-length streaming,
+identity encoding and bounded response reads, and performs no
+application-level automatic retry or method override. Its PATCH
+support and underlying transport behavior must be qualified on
+Android, not inferred from JVM-injected tests.
+
+On interruption the client reconciles HEAD length and offsets
+before sending further bytes. The same new scoped resource ID is
+required on each acknowledged PATCH. A lost final receipt can
+enter readback only with an earlier validated resource identity.
+Pause is cooperative, checked between blocking I/O operations.
+Explicit cancellation reconciles HEAD and deletes only an
+incomplete staged session; lost cancellation confirmation blocks
+further writes. Completion requires a matching fresh complete
+folder inventory and independent authenticated DAV readback with
+resource ID, exact length and SHA-256. Transient verification
+failures retry reads only. After confirmed upload or cancellation
+the user refreshes the folder explicitly. Navigation is blocked
+while an upload is pending. Disconnect or activity destruction
+drops local state, not server-side staged bytes; reconcile them
+before retrying. No durable queue, background transfer, token
+renewal, published-file deletion, overwrite or release capability
+is introduced. Memory-only is not a secure-erasure guarantee.
+
+This candidate is compiled with the existing GC UI source
+composite and platform HTTPS APIs, without new dependencies.
+The injected JVM tests cover admission, source read bounds,
+strict receipt, offsets, identity, conflict, expiry, ambiguous
+POST/DELETE, resumed and read-only verification paths and late
+disconnect. No physical device, emulator, real TLS PATCH,
+document picker UI, accessibility or large-file performance
+qualification is claimed. Existing Compose password-field
+deprecation warnings are not suppressed. Production writes
+remain disabled. Rollback is a reviewed source revert; it does
+not undo previous server mutations.
+
+Local Android verification: 94/94 JVM tests passed (11 new
+upload tests), zero failures or skipped tests, and debug APK
+assembly succeeded using the existing offline Gradle cache.
+The initial compile failed on a Kotlin type-inference cycle
+between session closure and engine initialization; explicit
+types corrected it. All 46 GC UI source hashes matched the
+pinned revision. No APK was installed or released.

@@ -1,6 +1,6 @@
 # First-party Drive clients
 
-The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Both clients additionally include a [development Graph explorer](GRAPH-EXPLORER.md); web uses a same-origin test deployment and Android uses a user-selected HTTPS test origin. Both explorers also support bounded integrity-verified downloads using a separately trusted SHA-256 fingerprint. Web now supports explicit disposable-loopback-only folder creation and bounded resumable create-only test uploads with independent content readback. Android remains read-only for remote files. Neither client has production sign-in, production writes, sync, sharing or production release capability yet.
+The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Both clients additionally include a [development Graph explorer](GRAPH-EXPLORER.md); web uses a same-origin test deployment and Android uses a user-selected HTTPS test origin. Both explorers also support bounded integrity-verified downloads using a separately trusted SHA-256 fingerprint. Web now supports explicit disposable-loopback-only folder creation and bounded resumable create-only test uploads with independent content readback. Android debug builds now offer an explicit HTTPS-loopback-only create-only upload candidate, with a 16 MiB limit, independent readback and memory-only resumption. Device transport and picker behavior remain unqualified. Neither client has production sign-in, production writes, sync, sharing or production release capability yet.
 
 ## Verified shared UI input
 
@@ -25,7 +25,7 @@ Both clients offer [Drive Continuity](CONTINUITY.md), a session-only resume-capa
 
 Both clients include [private local organization and verified text previews](ORGANIZATION.md). No external service is contacted for organization or rendering.
 
-The web explorer also supports [opt-in create-only folder management](WORKSPACE.md) on disposable loopback test origins. Non-loopback web sessions and Android remain read-only; production mutation is not qualified.
+The web explorer also supports [opt-in create-only folder management](WORKSPACE.md) on disposable loopback test origins. Non-loopback web and Android sessions remain read-only; Android folder creation is not implemented and production mutation is not qualified.
 
 Android verified saving additionally requires a matching reopened document stream after output closure; providers that cannot supply readback are reported as unconfirmed. See [Graph explorer](GRAPH-EXPLORER.md).
 
