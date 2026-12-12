@@ -42,8 +42,8 @@ class GraphSessionTest {
         failure("denied") { s.listChildren(sid, "$sid!file") }
         assertTrue(s.listChildren(sid, fid).isEmpty())
         assertEquals(listOf("$origin/graph/v1.0/me/drives",
-            "$origin/graph/v1.0/drives/storage%24space/items/storage%24space/children",
-            "$origin/graph/v1.0/drives/storage%24space/items/storage%24space%21folder/children"),
+            "$origin/graph/v1.0/drives/storage%24space/items/storage%24space/children?gc-page-size=200",
+            "$origin/graph/v1.0/drives/storage%24space/items/storage%24space%21folder/children?gc-page-size=200"),
             f.calls.map { it.first.toString() })
         assertTrue(f.calls.all { it.second == token })
     }

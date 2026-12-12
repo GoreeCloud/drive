@@ -493,6 +493,45 @@ var _ = Describe("Driveitems", func() {
 				return res
 			}
 
+			It("paginates an explicitly requested folder and rechecks access for continuation", func() {
+				items := []*provider.ResourceInfo{
+					{Type: provider.ResourceType_RESOURCE_TYPE_FILE, Id: &provider.ResourceId{StorageId: "storageid", SpaceId: "spaceid", OpaqueId: "b"}, Etag: "etag", Mtime: utils.TimeToTS(mtime)},
+					{Type: provider.ResourceType_RESOURCE_TYPE_FILE, Id: &provider.ResourceId{StorageId: "storageid", SpaceId: "spaceid", OpaqueId: "a"}, Etag: "etag", Mtime: utils.TimeToTS(mtime)},
+				}
+				gatewayClient.On("ListContainer", mock.Anything, mock.Anything).Return(&provider.ListContainerResponse{
+					Status: status.NewOK(ctx), Infos: items,
+				}, nil).Twice()
+				gatewayClient.On("ListContainer", mock.Anything, mock.Anything).Return(&provider.ListContainerResponse{
+					Status: status.NewPermissionDenied(ctx, errors.New("denied"), "denied"),
+				}, nil).Once()
+				r.URL.RawQuery = "gc-page-size=1"
+				svc.GetDriveItemChildren(rr, r)
+				Expect(rr.Code).To(Equal(http.StatusOK))
+				Expect(rr.Header().Get("Cache-Control")).To(Equal("no-store"))
+				var first struct {
+					Value []libregraph.DriveItem `json:"value"`
+					Next  string                 `json:"@odata.nextLink"`
+				}
+				Expect(json.Unmarshal(rr.Body.Bytes(), &first)).To(Succeed())
+				Expect(first.Value).To(HaveLen(1))
+				Expect(first.Value[0].GetId()).To(Equal("storageid$spaceid!a"))
+				Expect(first.Next).To(HavePrefix("?gc-page-size=1&"))
+				r.URL.RawQuery = first.Next[1:]
+				second := httptest.NewRecorder()
+				svc.GetDriveItemChildren(second, r)
+				Expect(second.Code).To(Equal(http.StatusOK))
+				last := first
+				last.Next = ""
+				Expect(json.Unmarshal(second.Body.Bytes(), &last)).To(Succeed())
+				Expect(last.Value).To(HaveLen(1))
+				Expect(last.Value[0].GetId()).To(Equal("storageid$spaceid!b"))
+				Expect(last.Next).To(BeEmpty())
+				denied := httptest.NewRecorder()
+				svc.GetDriveItemChildren(denied, r)
+				Expect(denied.Code).To(Equal(http.StatusNotFound))
+				Expect(denied.Body.String()).NotTo(ContainSubstring("storageid$spaceid!b"))
+			})
+
 			It("returns a generic file", func() {
 				gatewayClient.On("ListContainer", mock.Anything, mock.Anything).Return(&provider.ListContainerResponse{
 					Status: status.NewOK(ctx),

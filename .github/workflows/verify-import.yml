@@ -33,6 +33,8 @@ jobs:
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider
       - name: Transfer gateway admission tests
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/internal/http/services/datagateway github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/simple
+      - name: Graph folder pagination tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 ./services/graph/pkg/service/v0 -run 'TestFolderPag|TestGraph' -ginkgo.focus='GetDriveItemChildren|GetRootDriveChildren'
       - name: Independent Drive integrity tests
         run: go test -mod=vendor -race -count=1 ./opencloud/pkg/driveintegrity
       - name: Compiled Drive CLI smoke tests

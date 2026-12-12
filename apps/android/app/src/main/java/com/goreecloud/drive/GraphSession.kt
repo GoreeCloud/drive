@@ -136,7 +136,11 @@ private fun checkJsonStructure(text: String) {
     if (quoted || stack.isNotEmpty()) reject("invalid", "Incomplete Graph JSON.")
 }
 
-private fun entries(reply: GraphReply, spaces: Boolean): List<JSONObject> {
+private data class GraphPage(val entries: List<JSONObject>, val next: String?)
+private const val FOLDER_PAGE_QUERY = "?gc-page-size=200"
+private val folderContinuation = Regex("""\?gc-page-size=200&gc-page-token=([1-9][0-9]{0,3})\.([0-9a-f]{64})""")
+
+private fun entries(reply: GraphReply, spaces: Boolean): GraphPage {
     if (!isJson(reply.contentType) || reply.body.size > GRAPH_MAX_BODY)
         reject("invalid", "Invalid or oversized Graph response.")
     val parsed = try {
@@ -148,18 +152,27 @@ private fun entries(reply: GraphReply, spaces: Boolean): List<JSONObject> {
         if (tokener.nextClean() != '\u0000') reject("invalid", "Trailing Graph response content.")
         result
     } catch (_: Exception) { reject("invalid", "Malformed Graph response.") }
-    if (spaces && parsed == JSONObject.NULL) return emptyList()
+    if (spaces && parsed == JSONObject.NULL) return GraphPage(emptyList(), null)
     if (parsed !is JSONObject) reject("invalid", "Invalid Graph response.")
-    if (parsed.keys().asSequence().any { it.contains("nextlink", true) || it.contains("skiptoken", true) || it.contains("deltalink", true) })
-        reject("incomplete", "Paginated responses are not supported yet.")
+    val pagingKeys = parsed.keys().asSequence().filter {
+        it.contains("nextlink", true) || it.contains("skiptoken", true) || it.contains("deltalink", true)
+    }.toList()
+    val next = if (pagingKeys.isEmpty()) null else {
+        if (spaces || pagingKeys != listOf("@odata.nextLink"))
+            reject("incomplete", "Unsupported Graph continuation.")
+        val link = parsed.opt("@odata.nextLink") as? String
+        if (link == null || link.length > 120 || !folderContinuation.matches(link))
+            reject("incomplete", "Unsupported folder continuation.")
+        link
+    }
     val value = if (parsed.has("value")) parsed.opt("value") else if (parsed.length() == 0) JSONArray() else null
     if (value !is JSONArray || value.length() > 5000) reject("invalid", "Invalid or oversized Graph inventory.")
     val seen = HashSet<String>()
-    return List(value.length()) { index ->
+    return GraphPage(List(value.length()) { index ->
         val item = value.opt(index) as? JSONObject ?: reject("invalid", "Invalid Graph item.")
         if (!seen.add(id(item.opt("id")))) reject("invalid", "Duplicate resource identifier.")
         item
-    }
+    }, next)
 }
 internal class GraphSession(
     origin: String, token: String, private val transport: GraphTransport = HttpsGraphTransport,
@@ -208,18 +221,19 @@ internal class GraphSession(
             200 -> return result
             401 -> { close(); reject("session", "Access token rejected or expired.") }
             403, 404 -> reject("denied", "Resource unavailable or access denied.")
+            409 -> reject("stale", "Folder changed during enumeration; refresh and try again.")
             in 300..399 -> reject("network", "Unexpected Graph redirect.")
             else -> reject("network", "Graph request failed (HTTP ${result.status}).")
         }
     }
     fun listSpaces(checkActive: () -> Unit = {}): List<GraphSpace> = serial {
         synchronized(lock) { ensureOpen(); currentFolder = null; allowed.clear(); files.clear(); discardContinuity() }
-        val result = entries(request("/me/drives", checkActive), true).map {
+        val result = entries(request("/me/drives", checkActive), true).entries.map {
             val root = it.opt("root") as? JSONObject ?: reject("invalid", "Missing space root.")
             GraphSpace(id(it.opt("id")), label(it.opt("name")), id(root.opt("id")))
         }
         synchronized(lock) {
-            ensureOpen()
+            checkActive(); ensureOpen()
             result.forEach { allowed[it.id] = mutableSetOf(it.root) }
         }
         result
@@ -233,7 +247,7 @@ internal class GraphSession(
         }
         val result = readChildren(space, folder, checkActive)
         synchronized(lock) {
-            ensureOpen()
+            checkActive(); ensureOpen()
             val scope = allowed[space] ?: reject("session", "Space discovery changed.")
             val additions = result.filter { it.kind == GraphKind.Folder && it.id !in scope }
             if (allowed.values.sumOf { it.size } + additions.size > 50000) reject("invalid", "Session folder limit reached.")
@@ -251,23 +265,65 @@ internal class GraphSession(
     }
     private fun readChildren(space: String, folder: String, checkActive: () -> Unit): List<GraphEntry> {
         val path = "/drives/${segment(space)}/items/${segment(folder)}/children"
-        return entries(request(path, checkActive), false).map {
-            val isFolder = it.opt("folder") is JSONObject
-            val isFile = it.opt("file") is JSONObject
-            val remote = it.has("remoteItem") && !it.isNull("remoteItem")
-            val kind = when {
-                !remote && isFolder && !isFile -> GraphKind.Folder
-                !remote && isFile && !isFolder -> GraphKind.File
-                else -> GraphKind.Other
-            }
-            val size = if (!it.has("size")) null else when (val n = it.opt("size")) {
-                is Int -> n.toLong()
-                is Long -> n
-                else -> reject("invalid", "Invalid resource size.")
-            }
-            if (size != null && size < 0) reject("invalid", "Invalid resource size.")
-            GraphEntry(id(it.opt("id")), label(it.opt("name")), kind, size)
+        val records = mutableListOf<GraphEntry>()
+        val seen = HashSet<String>()
+        var previous: String? = null
+        var digest: String? = null
+        var query = FOLDER_PAGE_QUERY
+        var totalBytes = 0L
+        val started = System.nanoTime()
+        val guard = {
+            checkActive(); ensureOpen()
+            if (System.nanoTime() - started >= 30_000_000_000L)
+                reject("network", "Folder enumeration timed out.")
         }
+        // The selected origin and collection path are fixed. Only the exact
+        // bounded query-only Drive continuation is accepted; no URL resolution.
+        repeat(32) { pageIndex ->
+            val reply = request(path + query, guard)
+            totalBytes += reply.body.size
+            if (totalBytes > 32L * 1024 * 1024)
+                reject("incomplete", "Folder enumeration exceeds the byte limit.")
+            val page = entries(reply, false)
+            val paginated = pageIndex > 0 || page.next != null
+            if (paginated && page.entries.size !in 1..200)
+                reject("incomplete", "Invalid folder page size.")
+            if (records.size + page.entries.size > 5000)
+                reject("incomplete", "Folder enumeration exceeds the item limit.")
+            for (item in page.entries) {
+                guard()
+                val record = parseChild(item)
+                if (!seen.add(record.id) || (paginated && previous?.let { record.id <= it } == true))
+                    reject("invalid", "Repeated or unordered folder identity.")
+                previous = record.id
+                records.add(record)
+            }
+            val next = page.next ?: run { guard(); return records.toList() }
+            val fields = folderContinuation.matchEntire(next)!!.groupValues
+            if (fields[1].toInt() != records.size || (digest != null && digest != fields[2]) ||
+                records.size >= 5000)
+                reject("incomplete", "Folder continuation does not match the current inventory.")
+            digest = fields[2]
+            query = next
+        }
+        reject("incomplete", "Folder enumeration exceeds the page limit.")
+    }
+    private fun parseChild(item: JSONObject): GraphEntry {
+        val isFolder = item.opt("folder") is JSONObject
+        val isFile = item.opt("file") is JSONObject
+        val remote = item.has("remoteItem") && !item.isNull("remoteItem")
+        val kind = when {
+            !remote && isFolder && !isFile -> GraphKind.Folder
+            !remote && isFile && !isFolder -> GraphKind.File
+            else -> GraphKind.Other
+        }
+        val size = if (!item.has("size")) null else when (val n = item.opt("size")) {
+            is Int -> n.toLong()
+            is Long -> n
+            else -> reject("invalid", "Invalid resource size.")
+        }
+        if (size != null && size < 0) reject("invalid", "Invalid resource size.")
+        return GraphEntry(id(item.opt("id")), label(item.opt("name")), kind, size)
     }
 
     // Discovery is transactional: no nested folder is admitted on failure or cancellation.

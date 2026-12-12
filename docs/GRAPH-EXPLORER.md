@@ -11,7 +11,7 @@ Serve the built web files on a dedicated HTTPS test origin which routes /graph/v
 - Users can navigate to nested folders, return to the parent, return to space discovery, and disconnect. Web and Android support bounded verified downloads of eligible file entries as described below. No upload, rename, delete, sharing, remote-item traversal, or background activity.
 - The local integrity page remains separate and retains its connect-src 'none' policy. The explorer's CSP allows same-origin connections only.
 
-The server remains the authorization authority. Client traversal admission limits unexpected local requests but is not access control. The client refuses external origins, redirects, unissued identifiers, partial/paginated responses and malformed or oversized inventories. It caps JSON bodies at 4 MiB, lists at 5,000 entries, tracked folders across all spaces at 50,000, nesting at 64 and requests at 15 seconds. Unsupported ID syntax and remote items fail closed rather than becoming navigable. Empty Graph lists (null from space listing or omitted value in an empty object) follow current upstream behavior. Larger or paginated inventories need a reviewed continuation contract.
+The server remains the authorization authority. Client traversal admission limits unexpected local requests but is not access control. Clients refuse external origins, redirects, unissued identifiers, unsupported or incomplete pagination, and malformed or oversized inventories. Clients cap JSON bodies at 4 MiB, lists at 5,000 entries, tracked folders across all spaces at 50,000, nesting at 64 and requests at 15 seconds. Unsupported ID syntax and remote items fail closed rather than becoming navigable. Empty Graph lists (null from space listing or omitted value in an empty object) follow current upstream behavior. Android consumes the opt-in backend folder continuation contract below; the web client and space discovery still reject pagination.
 
 The bearer credential is retained in closure memory only for the session; password input is cleared immediately, cookies omitted, cache disabled, referrer omitted, no persistence, and disconnect/pagehide aborts active requests and clears the UI. 401 closes the session, 403/404 produce a generic denial, and other error bodies are not displayed. Text is rendered through textContent, never HTML. Browser extensions, compromised origins or scripts, OS memory and other components are outside this guarantee. Session shutdown does not revoke the issuer's token. Use short-lived test tokens only.
 
@@ -21,7 +21,7 @@ Node unit tests cover exact routes, request options, credential/origin validatio
 
 ## Android development transport
 
-Use an explicit HTTPS origin without path, query, userinfo or fragment. The token is sent only to this selected origin using fixed Graph GET paths. The native client uses platform HttpsURLConnection certificate and hostname verification, disables redirects and caching, and makes no automatic network request. No private endpoint is built in. The Internet permission is required and checked in the compiled APK together with the existing AndroidX signature-only receiver guard. Production credentials are prohibited in this development workflow.
+Use an explicit HTTPS origin without path, query, userinfo or fragment. The token is sent only to this selected origin using fixed Graph GET paths and the validated folder continuation query. The native client uses platform HttpsURLConnection certificate and hostname verification, disables redirects and caching, and makes no automatic network request. No private endpoint is built in. The Internet permission is required and checked in the compiled APK together with the existing AndroidX signature-only receiver guard. Production credentials are prohibited in this development workflow.
 
 The native Compose explorer uses GC UI's Material 3 Expressive theme, in-memory session state and an IO coroutine; the local integrity screen remains separate. Disconnect, switching screens or Activity destruction invalidate the session; delayed results are fenced. Cancellation checks occur between reads; blocking network calls may remain until platform timeouts. Connect/read timeouts are 10 seconds, with a 15-second elapsed-time check between blocking operations, not a hard DNS deadline. Response bodies are bounded at 4 MiB; inventory and total session folder limits match the web implementation. Android bounds JSON nesting to 64 before invoking the platform parser. The Android platform org.json parser is exercised on JVM through the pinned test-only org.json:json:20250517 dependency (local artifact SHA-256 3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796, POM reports Public Domain). Test-only parser behavior is not proof of exact Android platform parser behavior or real TLS trust validation. No release/runtime library was added. No token persistence, issuer revocation, Android device test, production identity enrollment or server integration is claimed.
 
@@ -41,3 +41,50 @@ The native explorer admits only current-folder files with a full resource identi
 The user explicitly chooses a destination through Android's Storage Access Framework CreateDocument picker. The app writes only the verified bytes to the returned content URI, uses a sanitized suggested name, closes the output stream, reopens the same URI and checks exact byte count and SHA-256. Success requires complete matching readback and stream closure. The provider controls destination creation, potential overwrite confirmation and storage (including possible remote storage); Drive does not promise atomic publication, physical-media durability or independence from a provider that serves cached or fabricated bytes. A provider that refuses reopening is reported as an unconfirmed save. Failed writes or cancellation may leave a partial/empty destination; the app never deletes an arbitrary provider document. During the picker/save, navigation and disconnect controls are disabled to avoid conflicting actions. Disconnect, folder navigation, selection changes and fingerprint edits discard the in-memory verified result; Android lifecycle destruction cancels the coroutine and drops its state, though an already-blocked provider operation may still finish. Memory-only does not imply cryptographic erasure.
 
 Tests inject a synthetic Graph/DAV transport and exercise resource and scope validation, fingerprint mismatch, size limits, cancellation, byte ownership, output errors and filename sanitization. Separate JVM save tests cover output closure before readback, matching and corrupt content, truncation/excess, empty and multi-chunk content, provider access failures, stream closure failures, stalled reads, cancellation and preservation of the verified source buffer. Actual platform TLS, Android interaction, document-provider behavior, full server integration, conditional consistency, resumable and large-file transfers and production sign-in remain release gates.
+
+
+## Opt-in backend folder pagination (development)
+
+The existing explicit drive-item children GET route now accepts
+`?gc-page-size=N` (canonical decimal 1–200). Legacy requests without
+`gc-page-size` or `gc-page-token` keep their existing response and ordering.
+The opt-in route rejects duplicate or unrelated query parameters, including
+selection and expansion. Each response contains a JSON array in `value`;
+a nonterminal page also has a query-relative `@odata.nextLink` containing
+the page size and an offset/digest cursor. No external origin or path is
+returned. The terminal page omits the continuation; empty folders return
+an empty array.
+
+Every page re-runs the existing authorized ListContainer lookup for the
+same folder; denial remains denial, and a cursor is not authorization.
+The server sorts a copy by unique item ID, hashes the serialized inventory,
+collection identity and requested page size with standard SHA-256, and
+rejects changed inventories or mismatched cursors with HTTP 409 rather than
+silently mixing observations. The digest is public consistency metadata,
+not a signature, secret, grant or cryptographic proof of snapshot isolation.
+A deliberately modified offset is not prevented by the digest; it cannot
+grant access to anything outside the currently authorized listing.
+Malformed requests and unsupported inventories fail without page data.
+Page item bytes are bounded to 2 MiB (plus small JSON envelope), the
+inventory to 5,000 items and 32 MiB of serialized item bytes. Each page
+still loads and formats the full provider inventory, so this limits
+response size but does not implement provider-native streaming or a
+server-side resource cap before ListContainer returns. No new persistence,
+dependencies, credentials or write operations are introduced.
+
+Android requests 200-item pages using the fixed children path and accepts
+only the exact query-relative continuation syntax with a canonical
+cumulative offset and unchanged digest. A legacy server that ignores
+the opt-in query and returns a single bounded inventory remains compatible.
+Android enforces cross-page unique strictly increasing IDs, 32 pages,
+5,000 items, 32 MiB total response bodies and a cooperative 30-second
+enumeration deadline. The previous current-folder transfer admission is
+cleared on navigation; no page is admitted until the complete inventory
+has passed validation. Subtree search uses the same listing reader and
+retains its independent global time and item limits. Failure, denial,
+cancellation or a stale cursor publishes no partial listing. The client
+does not independently authenticate the server's digest or infer snapshot
+isolation. The web client and space discovery still refuse pagination.
+Real authenticated backend interaction, runtime Android testing, web
+continuation support and performance qualification remain outstanding. Rollback is a reviewed revert of the pagination
+change; existing unpaginated clients remain compatible.

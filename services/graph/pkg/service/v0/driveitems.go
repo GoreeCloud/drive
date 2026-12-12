@@ -346,11 +346,31 @@ func (g Graph) GetDriveItemChildren(w http.ResponseWriter, r *http.Request) {
 		}
 	*/
 
+	page, err := parseFolderPage(r.URL.RawQuery)
+	if err != nil {
+		errorcode.InvalidRequest.Render(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	files, ok := g.listDriveItemChildren(w, r, &driveItemID)
 	if !ok {
 		return
 	}
 
+	if page != nil {
+		result, err := buildFolderPage(files, func(item libregraph.DriveItem) string { return item.GetId() }, storagespace.FormatResourceID(&driveItemID), *page)
+		if err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, errPageChanged) {
+				status = http.StatusConflict
+			}
+			errorcode.InvalidRequest.Render(w, r, status, err.Error())
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		render.Status(r, http.StatusOK)
+		render.JSON(w, r, result)
+		return
+	}
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, &ListResponse{Value: files})
 }

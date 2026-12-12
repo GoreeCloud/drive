@@ -16,9 +16,9 @@ case-insensitive NFC substring matches names (not file contents). The
 search term is not sent to the server; only the existing authenticated
 Graph children GET requests to the connected origin are used. Up to 32 folder
 listings, 5,000 inspected items, 100 matches, 15 levels below the starting
-folder and a 30-second search deadline are permitted. The existing
-per-response limits also apply. At a count/depth limit the interface
-explicitly labels results partial; an incomplete, invalid, paginated,
+folder and a 30-second search deadline are permitted. The existing per-response limits also apply; Android assembles supported
+Drive folder pages before scanning each listing. At a count/depth limit the interface
+explicitly labels results partial; an incomplete, invalid, unsupported paginated,
 denied or timed-out response does not produce a misleading complete
 result. A cancellation discards the result without closing a healthy
 session. Remote/unsupported facets are never traversed; unsupported or
