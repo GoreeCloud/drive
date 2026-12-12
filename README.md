@@ -4,7 +4,7 @@ Independent, self-hosted file storage, sharing and synchronization for personal 
 
 **Classification:** Rebranded Import. **Status:** development import candidate; not a release or a production deployment.
 
-GoreeCloud Drive is maintained independently by GoreeCloud, based on the Apache-2.0 OpenCloud server v9.3.0. It is not an official OpenCloud release. The original backend architecture, Go module path, configuration names and protocol interfaces are retained initially to avoid breaking clients, data or vendored dependencies. GoreeCloud will develop its own native front-end and signature features; the original web and identity-provider components are compatibility material, not the final product experience.
+GoreeCloud Drive is maintained independently by GoreeCloud, based on the Apache-2.0 OpenCloud server v9.3.0. It is not an official OpenCloud release. The original backend architecture, Go module path, configuration names and protocol interfaces are retained initially to avoid breaking clients, data or vendored dependencies. Independent web and native Android development clients now support local integrity checks, read-only Graph browsing, bounded nested-folder name search and integrity-verified downloads. Production sign-in, sharing, durable synchronization and release qualification remain incomplete; the original web and identity-provider components are compatibility material, not the final product experience.
 
 ## Source and development
 
@@ -22,4 +22,5 @@ The source is licensed under [Apache License 2.0](LICENSE), with separate compon
 
 - [Web and Android development clients](docs/CLIENTS.md)
 - [Read-only development Graph explorer](docs/GRAPH-EXPLORER.md)
+- [File organization, nested search and verified previews](docs/ORGANIZATION.md)
 - [OpenCloud replacement qualification](docs/REPLACEMENT.md)

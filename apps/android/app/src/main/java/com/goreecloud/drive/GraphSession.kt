@@ -173,13 +173,14 @@ internal class GraphSession(
         if (!bearer.matches(it)) reject("invalid", "Enter a valid development access token.")
     }
     private var closed = false
+    private var currentFolder: Pair<String, String>? = null
     private val allowed = HashMap<String, MutableSet<String>>()
     private data class AdmittedFile(val space: String, val size: Int)
     private val files = HashMap<String, AdmittedFile>()
     private var continuity: ContinuityCheckpoint? = null
     private fun discardContinuity() { continuity?.discard(); continuity = null }
     fun clearContinuity() = synchronized(lock) { if (!busy.get()) discardContinuity() }
-    fun close() = synchronized(lock) { closed = true; secret = ""; allowed.clear(); files.clear(); discardContinuity() }
+    fun close() = synchronized(lock) { closed = true; secret = ""; currentFolder = null; allowed.clear(); files.clear(); discardContinuity() }
     fun canResume(space: String, item: String): Boolean = synchronized(lock) {
         !closed && files[item]?.let { it.space == space && it.size > 0 } == true
     }
@@ -212,7 +213,7 @@ internal class GraphSession(
         }
     }
     fun listSpaces(checkActive: () -> Unit = {}): List<GraphSpace> = serial {
-        synchronized(lock) { ensureOpen(); allowed.clear(); files.clear(); discardContinuity() }
+        synchronized(lock) { ensureOpen(); currentFolder = null; allowed.clear(); files.clear(); discardContinuity() }
         val result = entries(request("/me/drives", checkActive), true).map {
             val root = it.opt("root") as? JSONObject ?: reject("invalid", "Missing space root.")
             GraphSpace(id(it.opt("id")), label(it.opt("name")), id(root.opt("id")))
@@ -228,10 +229,29 @@ internal class GraphSession(
         synchronized(lock) {
             ensureOpen()
             if (allowed[space]?.contains(folder) != true) reject("denied", "Choose a discovered space and folder.")
-            files.clear(); discardContinuity()
+            currentFolder = null; files.clear(); discardContinuity()
         }
+        val result = readChildren(space, folder, checkActive)
+        synchronized(lock) {
+            ensureOpen()
+            val scope = allowed[space] ?: reject("session", "Space discovery changed.")
+            val additions = result.filter { it.kind == GraphKind.Folder && it.id !in scope }
+            if (allowed.values.sumOf { it.size } + additions.size > 50000) reject("invalid", "Session folder limit reached.")
+            scope.addAll(additions.map { it.id })
+            for (entry in result) {
+                val suffix = entry.id.removePrefix("$space!")
+                if (entry.kind == GraphKind.File && entry.size != null && entry.size in 0..DOWNLOAD_MAX_BYTES.toLong() &&
+                    space.count { it == '$' } == 1 && !space.startsWith('$') && !space.endsWith('$') && '!' !in space &&
+                    entry.id.startsWith("$space!") && suffix.isNotEmpty() && '!' !in suffix && '$' !in suffix)
+                    files[entry.id] = AdmittedFile(space, entry.size.toInt())
+            }
+            currentFolder = space to folder
+        }
+        result
+    }
+    private fun readChildren(space: String, folder: String, checkActive: () -> Unit): List<GraphEntry> {
         val path = "/drives/${segment(space)}/items/${segment(folder)}/children"
-        val result = entries(request(path, checkActive), false).map {
+        return entries(request(path, checkActive), false).map {
             val isFolder = it.opt("folder") is JSONObject
             val isFile = it.opt("file") is JSONObject
             val remote = it.has("remoteItem") && !it.isNull("remoteItem")
@@ -248,21 +268,29 @@ internal class GraphSession(
             if (size != null && size < 0) reject("invalid", "Invalid resource size.")
             GraphEntry(id(it.opt("id")), label(it.opt("name")), kind, size)
         }
+    }
+
+    // Discovery is transactional: no nested folder is admitted on failure or cancellation.
+    // Existing file-transfer admission is never changed by a search.
+    fun searchSubtree(space: String, folder: String, query: String, checkActive: () -> Unit = {}): SubtreeReport = serial {
         synchronized(lock) {
             ensureOpen()
-            val scope = allowed[space] ?: reject("session", "Space discovery changed.")
-            val additions = result.filter { it.kind == GraphKind.Folder && it.id !in scope }
-            if (allowed.values.sumOf { it.size } + additions.size > 50000) reject("invalid", "Session folder limit reached.")
-            scope.addAll(additions.map { it.id })
-            for (entry in result) {
-                val suffix = entry.id.removePrefix("$space!")
-                if (entry.kind == GraphKind.File && entry.size != null && entry.size in 0..DOWNLOAD_MAX_BYTES.toLong() &&
-                    space.count { it == '$' } == 1 && !space.startsWith('$') && !space.endsWith('$') && '!' !in space &&
-                    entry.id.startsWith("$space!") && suffix.isNotEmpty() && '!' !in suffix && '$' !in suffix)
-                    files[entry.id] = AdmittedFile(space, entry.size.toInt())
-            }
+            if (currentFolder != (space to folder))
+                reject("denied", "Open the folder to search first.")
         }
-        result
+        val report = scanSubtree(space, folder, query, checkActive = { checkActive(); ensureOpen() }) {
+            parent, guard -> readChildren(space, parent, guard)
+        }
+        synchronized(lock) {
+            checkActive(); ensureOpen()
+            if (currentFolder != (space to folder)) reject("session", "Search context changed.")
+            val scope = allowed[space] ?: reject("session", "Space discovery changed.")
+            val additions = report.discovered.count { it !in scope }
+            if (allowed.values.sumOf { it.size } + additions > 50000)
+                reject("invalid", "Session folder limit reached.")
+            scope.addAll(report.discovered)
+        }
+        report
     }
     fun resumeVerified(space: String, item: String, expected: String,
         onProgress: (TransferProgress) -> Unit = {}, paused: () -> Boolean = { false },

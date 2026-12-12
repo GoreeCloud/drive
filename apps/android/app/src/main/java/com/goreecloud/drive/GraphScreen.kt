@@ -52,11 +52,17 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     var pauseFlag by remember { mutableStateOf<AtomicBoolean?>(null) }
     var resumeAvailable by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var nestedQuery by remember { mutableStateOf("") }
+    var nestedReport by remember { mutableStateOf<SubtreeReport?>(null) }
+    var searchCancel by remember { mutableStateOf<AtomicBoolean?>(null) }
     var type by remember { mutableStateOf(FolderType.All) }
     var sort by remember { mutableStateOf(FolderSort.Name) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var favorites by remember { mutableStateOf(emptySet<FavoriteKey>()) }
-    fun resetFilters() { query = ""; type = FolderType.All; sort = FolderSort.Name; favoritesOnly = false }
+    fun resetFilters() {
+        query = ""; type = FolderType.All; sort = FolderSort.Name; favoritesOnly = false
+        nestedQuery = ""; nestedReport = null; searchCancel = null
+    }
 
     fun clearDownload() {
         session?.clearContinuity(); pauseFlag = null; resumeAvailable = false
@@ -113,6 +119,44 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                 if (operation == generation && session === active) { error = true; status = "Unable to load entries." }
             } finally {
                 if (operation == generation && session === active) busy = false
+            }
+        }
+    }
+
+    fun searchNested() {
+        val active = session ?: return
+        val space = currentSpace ?: return
+        val folder = stack.lastOrNull() ?: return
+        if (busy || nestedQuery.isBlank()) return
+        val term = nestedQuery
+        val cancelled = AtomicBoolean(false)
+        val operation = ++generation
+        clearDownload(); nestedReport = null; searchCancel = cancelled
+        busy = true; error = false; status = "Searching nested folders…"
+        request = scope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) {
+                    val io = this
+                    active.searchSubtree(space.id, folder.id, term) {
+                        io.ensureActive()
+                        if (cancelled.get()) throw GraphFailure("network", "Search cancelled.")
+                    }
+                }
+                if (operation == generation && session === active && !cancelled.get()) {
+                    nestedReport = report
+                    status = if (report.limited) "Partial search results — limit reached."
+                        else "Search complete: ${report.results.size} matches."
+                } else if (operation == generation && session === active) status = "Search cancelled."
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: GraphFailure) {
+                if (operation == generation && session === active) {
+                    if (failure.code == "session") disconnect("Session expired or closed. Connect again.", true)
+                    else { error = !cancelled.get(); status = if (cancelled.get()) "Search cancelled." else failure.message ?: "Search failed." }
+                }
+            } catch (_: Exception) {
+                if (operation == generation && session === active) { error = true; status = "Search failed." }
+            } finally {
+                if (operation == generation && session === active) { searchCancel = null; busy = false }
             }
         }
     }
@@ -273,6 +317,41 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                         enabled = !busy, label = { Text("Session favorites only") })
                     Text("Viewing " + visibleRows.size + " of " + rows.size + " items", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     Text("Filters use file extensions. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (currentSpace != null) {
+                    item {
+                        OutlinedTextField(value = nestedQuery, onValueChange = {
+                            if (it.length <= 256) { nestedQuery = it; nestedReport = null }
+                        }, enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Search nested folders") })
+                        OutlinedButton(enabled = !busy && nestedQuery.isNotBlank(), onClick = { searchNested() }) {
+                            Text("Search this subtree")
+                        }
+                        searchCancel?.let { flag ->
+                            TextButton(onClick = { flag.set(true); status = "Cancelling search…" }) { Text("Cancel search") }
+                        }
+                        Text("Names only. The search stays in this session; results may change.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    nestedReport?.let { report ->
+                        item {
+                            Text(if (report.limited) "Partial nested results" else "Nested results",
+                                style = MaterialTheme.typography.titleMedium)
+                            Text("${report.results.size} matches · ${report.folders} folders · ${report.inspected} items")
+                        }
+                        items(report.results, key = { "nested:" + it.record.id }) { match ->
+                            val target = stack + match.path.map { FolderStep(it.id, it.name) }
+                            val safe = target.size <= 64 && target.map { it.id }.distinct().size == target.size &&
+                                target.lastOrNull()?.id == match.parentId
+                            OutlinedButton(enabled = !busy && safe, modifier = Modifier.fillMaxWidth(),
+                                onClick = { load(currentSpace, target) }) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(match.record.name)
+                                    Text("Open containing folder: " + target.joinToString(" / ") { it.name },
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
                 }
                 items(visibleRows, key = { it.id }) { row ->
                     if (row.folder) {
