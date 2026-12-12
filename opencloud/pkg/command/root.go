@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	"github.com/opencloud-eu/opencloud/pkg/clihelper"
 	"github.com/opencloud-eu/opencloud/pkg/config"
 	oclog "github.com/opencloud-eu/opencloud/pkg/log"
+	"github.com/opencloud-eu/opencloud/pkg/version"
 )
 
 // Execute is the entry point for the opencloud command.
@@ -21,8 +23,10 @@ func Execute() error {
 
 	app := clihelper.DefaultApp(&cobra.Command{
 		Use:   "opencloud",
-		Short: "opencloud",
+		Short: "GoreeCloud Drive — independent self-hosted file storage",
 	})
+
+	app.Version = fmt.Sprintf("%s (GoreeCloud Drive; OpenCloud-derived)", version.GetString())
 
 	for _, commandFactory := range register.Commands {
 		command := commandFactory(cfg)

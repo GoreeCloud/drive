@@ -12,6 +12,7 @@ GoreeCloud Drive is maintained independently by GoreeCloud, based on the Apache-
 - [Architecture and component boundaries](docs/ARCHITECTURE.md)
 - [Objectives](docs/OBJECTIVES.md) · [Features](docs/FEATURES.md) · [Roadmap](docs/ROADMAP.md)
 - [Build and development](docs/BUILD.md)
+- [Offline integrity CLI](docs/INTEGRITY.md)
 - [Security](SECURITY.md)
 - [Upstream README](docs/upstream/README.md) · [Upstream contribution guidance](docs/upstream/CONTRIBUTING.md)
 

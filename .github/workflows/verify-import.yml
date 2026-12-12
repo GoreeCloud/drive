@@ -27,3 +27,20 @@ jobs:
         run: go build -mod=vendor -tags disable_crypt -trimpath -o "$RUNNER_TEMP/goreecloud-drive" ./opencloud/cmd/opencloud
       - name: Focused configuration tests
         run: go test -mod=vendor -tags disable_crypt -count=1 ./pkg/config/envdecode/...
+      - name: Independent Drive integrity tests
+        run: go test -mod=vendor -race -count=1 ./opencloud/pkg/driveintegrity
+      - name: Compiled Drive CLI smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive"
+          expected=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e --arg digest "$expected" '.sha256 == $digest and .bytes == 3'
+          printf abc | "$bin" integrity verify --max-bytes 3 --sha256 "$expected" | jq -e --arg digest "$expected" '.sha256 == $digest and .bytes == 3'
+          if printf abd | "$bin" integrity verify --max-bytes 3 --sha256 "$expected" > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+          if printf abcd | "$bin" integrity digest --max-bytes 3 > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+          if printf abc | "$bin" integrity verify --sha256 invalid > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
