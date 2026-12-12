@@ -3,12 +3,15 @@ import {applyTheme} from "./gc-ui/foundation.js";
 import {createGraphClient} from "./graph.mjs";
 import {organize,favoriteKey,toggleFavorite} from "./organize.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
+import {isLocalWriteOrigin} from "./workspace.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
 const $=id=>document.getElementById(id);
+$("test-writes-label").hidden=!isLocalWriteOrigin(location.origin);
 let client=null, generation=0, stack=[], space=null, busy=false;
 let selectedFile=null, downloadUrl=null, transferController=null, verifiedBlob=null;
 function clearPreview(){verifiedBlob=null;$("preview-open").hidden=true;$("preview-panel").hidden=true;$("preview-text").textContent="";}
 let inventory=[], renderEntry=null;
+function workspaceControls(){const folder=stack.at(-1);$("refresh-folder").hidden=!folder;$("refresh-folder").disabled=busy;$("workspace-panel").hidden=!folder||!client?.canCreateFolder(space?.id,folder.id);$("new-folder-name").disabled=busy;$("create-folder").disabled=busy;}
 const favorites=new Set();
 function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value="name";$("folder-favorites").checked=false; }
 function repaint(){
@@ -34,9 +37,10 @@ function reset(message="Disconnected.") {
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";
   $("file-panel").hidden=true; $("connect-panel").hidden=false;
-  $("access-token").value=""; status(message);
+  $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();status(message);
 }
 function controls() {
+  workspaceControls();
   $("spaces").disabled=busy; $("back").disabled=busy||stack.length<2;
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=busy);
@@ -47,14 +51,14 @@ function controls() {
 async function load(title,fn,render) {
   if(!client || busy) return;
   const current=++generation, active=client;
-  clearDownload();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";
+  clearDownload();inventory=[];renderEntry=null;resetFilters();$("new-folder-name").value="";$("folder-count").textContent="";
   busy=true; $("entries").replaceChildren(); controls();status("Loading…");
   try {
     const records=await fn(active);
     if(current!==generation||client!==active)return;
     $("files-title").textContent=title;render(records);
     status(records.length?records.length+" entries":"No entries.");
-    $("files-title").focus();
+    $("files-title").focus();return true;
   } catch(error) {
     if(current!==generation||client!==active)return;
     if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
@@ -96,7 +100,7 @@ function showSpaces() {
 function showFolder() {
   if(!space||!stack.length||busy)return;
   const selected=space,folder=stack.at(-1);
-  load(folder.name,c=>c.listChildren(selected.id,folder.id),records=>{
+  return load(folder.name,c=>c.listChildren(selected.id,folder.id),records=>{
     inventory=records;
     renderEntry=record=>{
       const traversable=record.kind==="folder"&&!stack.some(s=>s.id===record.id)&&stack.length<64;
@@ -109,7 +113,7 @@ function showFolder() {
 $("connect-form").addEventListener("submit",event=>{
   event.preventDefault();
   const input=$("access-token");
-  try { client=createGraphClient({origin:location.origin,token:input.value}); }
+  try { client=createGraphClient({origin:location.origin,token:input.value,developmentWrites:$("test-writes").checked}); }
   catch(error){status(error.message,"negative");return;}
   finally{input.value="";}
   $("connect-panel").hidden=true;$("file-panel").hidden=false;showSpaces();
@@ -188,5 +192,30 @@ $("preview-open").addEventListener("click",async()=>{
     $("preview-text").textContent=text;$("preview-panel").hidden=false;$("preview-text").focus();
   }catch{
     if(verifiedBlob===blob&&generation===current)status("Verified file cannot be previewed as plain UTF-8 text.","negative");
+  }
+});
+
+$("refresh-folder").addEventListener("click",showFolder);
+$("folder-create-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const folder=stack.at(-1);
+  if(busy||!folder||!client?.canCreateFolder(space?.id,folder.id))return;
+  const active=client,current=++generation,name=$("new-folder-name").value;
+  clearDownload();busy=true;controls();status("Creating test folder…");
+  let outcome=null;
+  try{
+    const created=await active.createFolder(space.id,folder.id,name);
+    if(current!==generation||client!==active)return;
+    outcome="Folder created and verified in refreshed listing: "+created.name;
+  }catch(error){
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    status(error.message||"Folder creation not confirmed.","negative");
+  }finally{
+    if(current===generation&&client===active){busy=false;controls();}
+  }
+  if(current===generation&&client===active&&outcome!==null){
+    const refreshed=await showFolder();
+    if(refreshed&&client===active&&space&&stack.at(-1)?.id===folder.id)status(outcome,"positive");
   }
 });

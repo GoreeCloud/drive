@@ -27,6 +27,12 @@ jobs:
         run: go build -mod=vendor -tags disable_crypt -trimpath -o "$RUNNER_TEMP/goreecloud-drive" ./opencloud/cmd/opencloud
       - name: Focused configuration tests
         run: go test -mod=vendor -tags disable_crypt -count=1 ./pkg/config/envdecode/...
+      - name: Conditional WebDAV download tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/utils/download github.com/opencloud-eu/reva/v3/internal/http/services/owncloud/ocdav
+      - name: Exclusive upload admission tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider
+      - name: Transfer gateway admission tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/internal/http/services/datagateway github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/simple
       - name: Independent Drive integrity tests
         run: go test -mod=vendor -race -count=1 ./opencloud/pkg/driveintegrity
       - name: Compiled Drive CLI smoke tests

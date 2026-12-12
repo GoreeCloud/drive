@@ -163,7 +163,8 @@ private fun entries(reply: GraphReply, spaces: Boolean): List<JSONObject> {
 }
 internal class GraphSession(
     origin: String, token: String, private val transport: GraphTransport = HttpsGraphTransport,
-    private val downloadTransport: DownloadTransport = HttpsDownloadTransport
+    private val downloadTransport: DownloadTransport = HttpsDownloadTransport,
+    private val rangeTransport: RangeTransport = HttpsRangeTransport
 ) {
     private val origin = graphOrigin(origin)
     private val lock = Any()
@@ -175,7 +176,13 @@ internal class GraphSession(
     private val allowed = HashMap<String, MutableSet<String>>()
     private data class AdmittedFile(val space: String, val size: Int)
     private val files = HashMap<String, AdmittedFile>()
-    fun close() = synchronized(lock) { closed = true; secret = ""; allowed.clear(); files.clear() }
+    private var continuity: ContinuityCheckpoint? = null
+    private fun discardContinuity() { continuity?.discard(); continuity = null }
+    fun clearContinuity() = synchronized(lock) { if (!busy.get()) discardContinuity() }
+    fun close() = synchronized(lock) { closed = true; secret = ""; allowed.clear(); files.clear(); discardContinuity() }
+    fun canResume(space: String, item: String): Boolean = synchronized(lock) {
+        !closed && files[item]?.let { it.space == space && it.size > 0 } == true
+    }
     fun canDownload(space: String, item: String): Boolean = synchronized(lock) {
         !closed && files[item]?.space == space
     }
@@ -205,7 +212,7 @@ internal class GraphSession(
         }
     }
     fun listSpaces(checkActive: () -> Unit = {}): List<GraphSpace> = serial {
-        synchronized(lock) { ensureOpen(); allowed.clear(); files.clear() }
+        synchronized(lock) { ensureOpen(); allowed.clear(); files.clear(); discardContinuity() }
         val result = entries(request("/me/drives", checkActive), true).map {
             val root = it.opt("root") as? JSONObject ?: reject("invalid", "Missing space root.")
             GraphSpace(id(it.opt("id")), label(it.opt("name")), id(root.opt("id")))
@@ -221,7 +228,7 @@ internal class GraphSession(
         synchronized(lock) {
             ensureOpen()
             if (allowed[space]?.contains(folder) != true) reject("denied", "Choose a discovered space and folder.")
-            files.clear()
+            files.clear(); discardContinuity()
         }
         val path = "/drives/${segment(space)}/items/${segment(folder)}/children"
         val result = entries(request(path, checkActive), false).map {
@@ -257,11 +264,65 @@ internal class GraphSession(
         }
         result
     }
+    fun resumeVerified(space: String, item: String, expected: String,
+        onProgress: (TransferProgress) -> Unit = {}, paused: () -> Boolean = { false },
+        checkActive: () -> Unit = {}): VerifiedDownload = serial {
+        id(space); id(item)
+        if (!expected.matches(Regex("[a-fA-F0-9]{64}"))) reject("invalid", "A trusted SHA-256 fingerprint is required.")
+        val digest = expected.lowercase(java.util.Locale.ROOT)
+        val (transfer, token) = synchronized(lock) {
+            ensureOpen()
+            val admitted = files[item]?.takeIf { it.space == space && it.size > 0 }
+                ?: reject("denied", "Choose an eligible nonempty file in the current folder.")
+            if (continuity?.let { it.space == space && it.item == item && it.size == admitted.size && it.expected == digest } != true) {
+                discardContinuity()
+                continuity = ContinuityCheckpoint(space, item, admitted.size, digest)
+            }
+            continuity!! to secret
+        }
+        val guard = {
+            checkActive(); ensureOpen()
+            if (paused()) reject("network", "Transfer paused; retry available.")
+        }
+        val path = URI(origin.toString() + "/dav/spaces/" + segment(item))
+        try {
+            onProgress(transfer.progress())
+            while (true) {
+                guard()
+                val range = transfer.next() ?: break
+                val reply = try { rangeTransport.get(path, token, range, guard) }
+                catch (e: GraphFailure) { throw e }
+                catch (e: java.util.concurrent.CancellationException) { throw e }
+                catch (_: java.io.IOException) { reject("network", "Range interrupted; retry available.") }
+                guard()
+                when (reply.status) {
+                    206 -> Unit
+                    401 -> { close(); reject("session", "Access token rejected or expired.") }
+                    403, 404 -> reject("denied", "Resource unavailable or access denied.")
+                    200, 412, 416 -> reject("stale", "Server did not honor range or version; restart transfer.")
+                    408, 429, 500, 502, 503, 504 -> reject("network", "Range interrupted; retry available.")
+                    else -> reject("invalid", "Unexpected range response.")
+                }
+                onProgress(transfer.commit(range, reply))
+            }
+            guard()
+            val result = transfer.finish()
+            guard()
+            synchronized(lock) { ensureOpen(); discardContinuity() }
+            result
+        } catch (failure: Exception) {
+            if (failure !is GraphFailure || failure.code != "network") synchronized(lock) {
+                if (continuity === transfer) discardContinuity()
+            }
+            throw failure
+        }
+    }
     fun downloadVerified(space: String, item: String, expected: String, checkActive: () -> Unit = {}): VerifiedDownload = serial {
         id(space); id(item)
         if (!expected.matches(Regex("[a-fA-F0-9]{64}"))) reject("invalid", "A trusted SHA-256 fingerprint is required.")
         val (file, token) = synchronized(lock) {
             ensureOpen()
+            discardContinuity()
             val admitted = files[item]?.takeIf { it.space == space }
                 ?: reject("denied", "Choose an eligible file in the current folder.")
             admitted to secret

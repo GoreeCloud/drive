@@ -144,10 +144,18 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	createOnly := r.Header.Get(net.HeaderIfNoneMatch) == "*"
 	length, err := getContentLength(r)
 	if err != nil {
 		log.Error().Err(err).Msg("error getting the content length")
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	// TouchFile and legacy zero-length paths do not carry the exclusive
+	// creation contract. Reject rather than silently dropping a condition.
+	if (createOnly && length <= 0) || (length == 0 && r.Header.Get(net.HeaderIfMatch) != "") {
+		w.WriteHeader(http.StatusNotImplemented)
 		return
 	}
 
@@ -162,6 +170,12 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	tokenStatInfo, ok := TokenStatInfoFromContext(ctx)
 	// We assume that when the uploader can create containers, but is not allowed to list them, it is a secret file drop
 	if ok && tokenStatInfo.GetPermissionSet().CreateContainer && !tokenStatInfo.GetPermissionSet().ListContainer {
+		if createOnly {
+			// A secret filedrop can silently choose another filename. That
+			// cannot fulfill an exclusive request for this exact resource.
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		// TODO we can skip this stat if the tokenStatInfo is the direct parent
 		sReq := &provider.StatRequest{
 			Ref: ref,
@@ -280,7 +294,9 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		Opaque: opaque,
 		LockId: requestLock(r),
 	}
-	if ifMatch := r.Header.Get(net.HeaderIfMatch); ifMatch != "" {
+	if createOnly {
+		uReq.Options = &provider.InitiateFileUploadRequest_IfNotExist{IfNotExist: true}
+	} else if ifMatch := r.Header.Get(net.HeaderIfMatch); ifMatch != "" {
 		uReq.Options = &provider.InitiateFileUploadRequest_IfMatch{IfMatch: ifMatch}
 	}
 
@@ -325,8 +341,18 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			errors.HandleWebdavError(&log, w, b, err)
 		case rpc.Code_CODE_ABORTED:
 			w.WriteHeader(http.StatusPreconditionFailed)
+		case rpc.Code_CODE_ALREADY_EXISTS:
+			if createOnly {
+				w.WriteHeader(http.StatusPreconditionFailed)
+			} else {
+				errors.HandleErrorStatus(&log, w, uRes.Status)
+			}
 		case rpc.Code_CODE_FAILED_PRECONDITION:
-			w.WriteHeader(http.StatusConflict)
+			if createOnly {
+				w.WriteHeader(http.StatusPreconditionFailed)
+			} else {
+				w.WriteHeader(http.StatusConflict)
+			}
 		default:
 			errors.HandleErrorStatus(&log, w, uRes.Status)
 		}
@@ -431,7 +457,27 @@ func (s *svc) handleSpacesPut(w http.ResponseWriter, r *http.Request, spaceID st
 	s.handlePut(ctx, w, r, &ref, sublog)
 }
 
+// Only the exclusive wildcard form of If-None-Match is supported for PUT.
+// Reject conditions the upload protocol cannot faithfully represent.
+func checkCreateOnlyCondition(w http.ResponseWriter, r *http.Request) bool {
+	values := r.Header.Values(net.HeaderIfNoneMatch)
+	if len(values) == 0 {
+		return true
+	}
+	if len(values) != 1 || strings.Trim(values[0], " \t") != "*" ||
+		len(r.Header.Values(net.HeaderIfMatch)) != 0 ||
+		len(r.Header.Values("If-Unmodified-Since")) != 0 {
+		w.WriteHeader(http.StatusNotImplemented)
+		return false
+	}
+	r.Header.Set(net.HeaderIfNoneMatch, "*")
+	return true
+}
+
 func checkPreconditions(w http.ResponseWriter, r *http.Request, log zerolog.Logger) bool {
+	if !checkCreateOnlyCondition(w, r) {
+		return false
+	}
 	if isContentRange(r) {
 		log.Debug().Msg("Content-Range not supported for PUT")
 		w.WriteHeader(http.StatusNotImplemented)

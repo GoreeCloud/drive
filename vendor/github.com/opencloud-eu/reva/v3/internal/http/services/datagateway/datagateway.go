@@ -128,7 +128,6 @@ func (s *svc) setHandler() {
 		defer span.End()
 		span.SetAttributes(
 			semconv.HTTPRequestMethodKey.String(r.Method),
-			semconv.URLFullKey.String(r.URL.String()),
 		)
 		r = r.WithContext(ctx)
 		s.doRequest(w, r)
@@ -138,6 +137,10 @@ func (s *svc) setHandler() {
 // verify extracts the transfer token from the request
 // If it is not set as header we assume that it's the last path segment instead.
 func (s *svc) verify(ctx context.Context, r *http.Request) (*transferClaims, error) {
+	values := r.Header.Values(TokenTransportHeader)
+	if len(values) > 1 {
+		return nil, errtypes.InvalidCredentials("ambiguous transfer token")
+	}
 	token := r.Header.Get(TokenTransportHeader)
 	if token == "" {
 		token = path.Base(r.URL.Path)
@@ -146,13 +149,13 @@ func (s *svc) verify(ctx context.Context, r *http.Request) (*transferClaims, err
 
 	j, err := jwt.ParseWithClaims(token, &transferClaims{}, func(token *jwt.Token) (interface{}, error) {
 		return []byte(s.conf.TransferSharedSecret), nil
-	})
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithAudience("reva"), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
 
 	if err != nil {
 		return nil, errors.Wrap(err, "error parsing token")
 	}
 
-	if claims, ok := j.Claims.(*transferClaims); ok && j.Valid {
+	if claims, ok := j.Claims.(*transferClaims); ok && j.Valid && claims.IssuedAt != nil && claims.Target != "" {
 		return claims, nil
 	}
 
@@ -166,8 +169,7 @@ func (s *svc) doRequest(w http.ResponseWriter, r *http.Request) {
 
 	claims, err := s.verify(ctx, r)
 	if err != nil {
-		err = errors.Wrap(err, "datagateway: error validating transfer token")
-		log.Err(err).Str("token", r.Header.Get(TokenTransportHeader)).Msg("invalid transfer token")
+		log.Warn().Msg("invalid transfer token")
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}

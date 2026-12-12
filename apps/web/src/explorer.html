@@ -18,13 +18,14 @@
 </header>
 <main class="drive-main">
 <h1 class="gc-display">Files</h1>
-<p class="drive-note">Read-only development explorer. Connect only to a dedicated test deployment on this same origin. Production sign-in and file operations are not yet qualified. Verified test downloads require a trusted SHA-256 fingerprint.</p>
+<p class="drive-note">Development explorer. Test writes are disabled by default. Connect only to a dedicated test deployment on this same origin. Production sign-in and file operations are not yet qualified. Verified test downloads require a trusted SHA-256 fingerprint.</p>
 <section id="connect-panel" aria-labelledby="connect-title">
 <h2 id="connect-title" class="gc-section-title">Connect a test session</h2>
 <form id="connect-form" autocomplete="off">
 <div class="gc-field"><label for="access-token">Short-lived development access token</label>
 <input class="gc-input" id="access-token" type="password" maxlength="8194" autocomplete="off" spellcheck="false" required>
 <span class="gc-field__hint">Memory only; never saved by Drive. Do not use production credentials here.</span></div>
+<label id="test-writes-label" hidden><input id="test-writes" type="checkbox"> Enable folder creation on this disposable loopback test server (never use production credentials)</label>
 <button class="gc-button" type="submit">Connect</button>
 </form>
 </section>
@@ -41,6 +42,13 @@
 <p id="folder-count" role="status" aria-live="polite"></p>
 <p class="gc-field__hint">Search and favorites stay in this session. No server-side index or saved stars.</p>
 </section>
+<section id="workspace-panel" hidden aria-labelledby="workspace-title">
+<h3 id="workspace-title">Create test folder</h3>
+<form id="folder-create-form" autocomplete="off"><div class="gc-field"><label for="new-folder-name">New folder name</label><input id="new-folder-name" class="gc-input" maxlength="255" required></div>
+<button id="create-folder" class="gc-button" type="submit">Create folder</button></form>
+<p class="gc-field__hint">Creates one folder in the current test destination. Existing items are not replaced.</p>
+</section>
+<button class="gc-button gc-button--quiet" type="button" id="refresh-folder" hidden>Refresh folder</button>
 <div id="entries" class="drive-entries"></div>
 <section id="download-panel" hidden aria-labelledby="download-title">
 <h3 id="download-title">Verified download</h3>

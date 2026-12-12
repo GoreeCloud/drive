@@ -6,6 +6,7 @@ import java.io.OutputStream
 import java.net.Proxy
 import java.net.URI
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import javax.net.ssl.HttpsURLConnection
 
 internal const val DOWNLOAD_MAX_BYTES = 16 * 1024 * 1024
@@ -96,15 +97,74 @@ internal class VerifiedDownload private constructor(private val bytes: ByteArray
         return text
     }
     fun writeTo(output: OutputStream, checkActive: () -> Unit = {}) {
+        val chunk = ByteArray(minOf(65536, bytes.size))
         var offset = 0
-        while (offset < bytes.size) {
+        try {
+            while (offset < bytes.size) {
+                checkActive()
+                val count = minOf(chunk.size, bytes.size - offset)
+                bytes.copyInto(chunk, 0, offset, offset + count)
+                output.write(chunk, 0, count)
+                offset += count
+            }
             checkActive()
-            val count = minOf(65536, bytes.size - offset)
-            output.write(bytes, offset, count)
-            offset += count
+            output.flush()
+            checkActive()
+        } finally { chunk.fill(0) }
+    }
+
+    // Stream the selected destination, never trusting a provider's reported size.
+    fun verifyPersisted(input: InputStream, checkActive: () -> Unit = {}) {
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(65536)
+        var total = 0
+        var stalls = 0
+        try {
+            while (total < size) {
+                checkActive()
+                val requested = minOf(buffer.size, size - total)
+                val n = input.read(buffer, 0, requested)
+                if (n < 0) downloadFailure("save-readback", "Saved file is shorter than expected.")
+                if (n > requested) downloadFailure("save-readback", "Invalid destination read.")
+                if (n == 0) {
+                    if (++stalls >= 100) downloadFailure("save-readback", "Destination read made no progress.")
+                    continue
+                }
+                stalls = 0
+                hash.update(buffer, 0, n)
+                total += n
+            }
+            checkActive()
+            if (input.read() != -1) downloadFailure("save-readback", "Saved file is larger than expected.")
+            checkActive()
+            val actual = hash.digest().joinToString("") { "%02x".format(it) }
+            if (actual != digest) downloadFailure("save-readback", "Saved file fingerprint differs.")
+        } finally { buffer.fill(0) }
+    }
+
+    // Close output before reopening the exact selected document for verification.
+    // No deletion, rollback, or automatic retry on an uncertain provider result.
+    fun saveAndVerify(openOutput: () -> OutputStream?, openInput: () -> InputStream?,
+        checkActive: () -> Unit = {}) {
+        checkActive()
+        try {
+            (openOutput() ?: downloadFailure("save-write", "Destination unavailable.")).use {
+                writeTo(it, checkActive)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            downloadFailure("save-write", "Save failed. The provider may contain an incomplete file.")
         }
         checkActive()
-        output.flush()
+        try {
+            (openInput() ?: downloadFailure("save-readback", "Destination cannot be reopened.")).use {
+                verifyPersisted(it, checkActive)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: GraphFailure) { throw failure }
+        catch (_: Exception) {
+            downloadFailure("save-readback", "Destination readback failed; saved content is unconfirmed.")
+        }
         checkActive()
     }
     companion object {

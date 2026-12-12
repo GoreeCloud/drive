@@ -30,6 +30,29 @@ func (fs *Decomposedfs) PrepareCreatesNode() bool {
 	return true
 }
 
+// Exclusive creation is initially admitted only for the separate-blob
+// implementation that publishes a new node with an exclusive symlink.
+func (fs *Decomposedfs) SupportsExclusiveUpload() bool {
+	return fs.separateBlobs
+}
+
+// exclusivePrepareAdmission is checked before registering rollback or purge.
+func exclusivePrepareAdmission(supported, exists bool, info storage.UploadInfo) error {
+	if info.IfNoneMatch != "*" {
+		return nil
+	}
+	if !supported {
+		return errtypes.NotSupported("exclusive creation not supported")
+	}
+	if exists || info.NodeExisted {
+		return errtypes.Aborted("exclusive upload target already exists")
+	}
+	if info.ParentID == "" || info.Name == "" {
+		return errtypes.BadRequest("exclusive upload lacks a new destination")
+	}
+	return nil
+}
+
 // PrepareUpload finalizes node metadata after bytes are received, before postprocessing,
 // and marks the node as processing for sessionID. A new file's node is created here, under
 // the id the ref carries. CommitUpload is called after postprocessing completes.
@@ -52,6 +75,11 @@ func (fs *Decomposedfs) PrepareUpload(ctx context.Context, ref *provider.Referen
 	if err != nil {
 		appctx.GetLogger(ctx).Error().Err(err).Msg("PrepareUpload: unexpected NodeFromResource failure")
 		return nil, errtypes.InternalError("PrepareUpload: node lookup failed unexpectedly")
+	}
+	// Refuse an occupied placeholder before registering any purge or
+	// rollback handlers. Never let exclusive creation adopt an existing node.
+	if err := exclusivePrepareAdmission(fs.SupportsExclusiveUpload(), n.Exists, info); err != nil {
+		return nil, err
 	}
 	// a new file nobody has created yet: PrepareUpload creates it
 	create := !n.Exists && !info.NodeExisted && info.ParentID != "" && info.Name != ""

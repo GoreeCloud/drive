@@ -100,16 +100,20 @@ func GetOrHeadFile(w http.ResponseWriter, r *http.Request, fs storage.FS, spaceI
 			Path: utils.MakeRelativePath(fn),
 		}
 	}
-	// TODO check preconditions like If-Range, If-Match ...
+	// Evaluate explicit version conditions at the storage read boundary.
 
 	var md *provider.ResourceInfo
 	var content io.ReadCloser
 	var err error
 	var notModified bool
+	var initialNotModified bool
 
 	// do a stat to set Content-Length and etag headers
 
 	md, content, err = fs.Download(ctx, ref, func(md *provider.ResourceInfo) bool {
+		if !ifMatch(r.Header, md.Etag) {
+			return false
+		}
 		// range requests always need to open the reader to check if it is seekable
 		if r.Header.Get("Range") != "" {
 			return true
@@ -127,7 +131,7 @@ func GetOrHeadFile(w http.ResponseWriter, r *http.Request, fs storage.FS, spaceI
 				// 304 response MUST generate any of the following header fields that would have
 				// been sent in a 200 (OK) response to the same request:
 				// Cache-Control, Content-Location, Date, ETag, Expires, and Vary.
-				notModified = true
+				initialNotModified = true
 				return false
 			}
 		}
@@ -144,6 +148,24 @@ func GetOrHeadFile(w http.ResponseWriter, r *http.Request, fs storage.FS, spaceI
 	if content != nil {
 		defer content.Close()
 	}
+	if md == nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	// Some drivers can refresh metadata when reopening a replaced blob.
+	// Re-evaluate after Download returns, before headers or bytes are sent.
+	if !ifMatch(r.Header, md.Etag) {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
+	if initialNotModified {
+		for _, tag := range r.Header.Values(net.HeaderIfNoneMatch) {
+			if md.Etag == tag {
+				notModified = true
+				break
+			}
+		}
+	}
 	if notModified {
 		w.Header().Set(net.HeaderETag, md.Etag)
 		w.WriteHeader(http.StatusNotModified)
@@ -157,7 +179,9 @@ func GetOrHeadFile(w http.ResponseWriter, r *http.Request, fs storage.FS, spaceI
 
 	var ranges []HTTPRange
 
-	if r.Header.Get("Range") != "" {
+	// Stale, weak or ambiguous If-Range validators request a full response,
+	// never partial bytes tagged as the requested version.
+	if r.Header.Get("Range") != "" && ifRange(r.Header, md.Etag) {
 		ranges, err = ParseRange(r.Header.Get("Range"), int64(md.Size))
 		if err != nil {
 			if err == ErrNoOverlap {
@@ -175,6 +199,11 @@ func GetOrHeadFile(w http.ResponseWriter, r *http.Request, fs storage.FS, spaceI
 			// dumb client. Ignore the range request.
 			ranges = nil
 		}
+	}
+
+	if r.Method != http.MethodHead && content == nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
 
 	code := http.StatusOK

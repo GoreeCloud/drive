@@ -68,6 +68,13 @@ type NodeCreator interface {
 	PrepareCreatesNode() bool
 }
 
+// ExclusiveUploadCreator opts into create-only publication at PrepareUpload.
+// Unlike NodeCreator, this explicitly requires refusal of an occupied name
+// without overwriting or removing the existing resource.
+type ExclusiveUploadCreator interface {
+	SupportsExclusiveUpload() bool
+}
+
 // UploadFinishedHandler defines the interface for FS implementations that act once an
 // upload has finished: its content is committed and the node no longer marked as being
 // processed by it. The coordinator calls it for every successful upload, inline or after

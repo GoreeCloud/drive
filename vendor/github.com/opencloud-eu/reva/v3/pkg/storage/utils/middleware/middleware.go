@@ -68,6 +68,12 @@ func (f *FS) PrepareCreatesNode() bool {
 	return ok && nc.PrepareCreatesNode()
 }
 
+// SupportsExclusiveUpload preserves the wrapped driver's explicit capability.
+func (f *FS) SupportsExclusiveUpload() bool {
+	capable, ok := f.next.(storage.ExclusiveUploadCreator)
+	return ok && capable.SupportsExclusiveUpload()
+}
+
 // HandleUploadFinished passes the end of an upload on to the wrapped driver, if it
 // handles it, see storage.UploadFinishedHandler.
 func (f *FS) HandleUploadFinished(ctx context.Context, ref *provider.Reference, sessionID string, versionCreated bool) {

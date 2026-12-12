@@ -148,6 +148,10 @@ func (m *manager) Handler(coord upload.Coordinator, driver storage.FS) (http.Han
 					w.Header().Set(net.HeaderLastModified, lastModifiedString)
 				}
 				w.WriteHeader(http.StatusOK)
+			case errtypes.BadRequest:
+				w.WriteHeader(http.StatusBadRequest)
+			case errtypes.NotSupported:
+				w.WriteHeader(http.StatusNotImplemented)
 			case errtypes.PartialContent:
 				w.WriteHeader(http.StatusPartialContent)
 			case errtypes.ChecksumMismatch:

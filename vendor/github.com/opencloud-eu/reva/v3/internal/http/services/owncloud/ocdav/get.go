@@ -122,9 +122,7 @@ func (s *svc) handleGet(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		httpReq.Header.Set(audit.Header, v)
 	}
 
-	if r.Header.Get(net.HeaderRange) != "" {
-		httpReq.Header.Set(net.HeaderRange, r.Header.Get(net.HeaderRange))
-	}
+	forwardDownloadConditions(httpReq.Header, r.Header)
 
 	httpClient := s.client
 
@@ -149,13 +147,17 @@ func (s *svc) handleGet(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	copyHeader(w.Header(), httpRes.Header, net.HeaderAcceptRanges)
 	copyHeader(w.Header(), httpRes.Header, net.HeaderContentDisposistion)
 
-	w.WriteHeader(httpRes.StatusCode)
-
 	if httpRes.StatusCode != http.StatusOK && httpRes.StatusCode != http.StatusPartialContent {
-		// swallow the body and set content-length to 0 to prevent reverse proxies from trying to read from it
-		w.Header().Set("Content-Length", "0")
+		// Do not advertise a body that the proxy intentionally does not forward.
+		if httpRes.StatusCode == http.StatusNotModified || httpRes.StatusCode == http.StatusNoContent {
+			w.Header().Del("Content-Length")
+		} else {
+			w.Header().Set("Content-Length", "0")
+		}
+		w.WriteHeader(httpRes.StatusCode)
 		return
 	}
+	w.WriteHeader(httpRes.StatusCode)
 
 	var c int64
 	if c, err = io.Copy(w, httpRes.Body); err != nil {
@@ -170,7 +172,17 @@ func (s *svc) handleGet(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			log.Error().Int64("content-length", i).Int64("transferred-bytes", c).Msg("content length vs transferred bytes mismatch")
 		}
 	}
-	// TODO we need to send the If-Match etag in the GET to the datagateway to prevent race conditions between stating and reading the file
+	// Explicit client validators are forwarded; unconditional reads still need storage-level snapshot qualification.
+}
+
+// Preserve repeated conditions: collapsing them to Header.Get can silently
+// discard a validator or turn an ambiguous If-Range into an accepted one.
+func forwardDownloadConditions(dst, src http.Header) {
+	for _, header := range []string{net.HeaderRange, net.HeaderIfMatch, "If-Range"} {
+		for _, value := range src.Values(header) {
+			dst.Add(header, value)
+		}
+	}
 }
 
 func copyHeader(dist, src http.Header, header string) {

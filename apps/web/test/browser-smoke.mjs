@@ -12,19 +12,29 @@ const root = fileURLToPath(new URL("../dist/", import.meta.url));
 const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
 const resumeData=Buffer.alloc(1048579,97), resumeHash=createHash("sha256").update(resumeData).digest("hex");
 const resumeRequests=[];
+const folderWrites=[];
+let newFolder=false;
 const server = createServer(async (req,res)=>{
   try {
+    if(req.method==="MKCOL"){
+      if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
+      if(decodeURIComponent(req.url)!=="/dav/spaces/storage$space/Test folder"){res.writeHead(404);res.end();return;}
+      folderWrites.push(req.url);
+      if(newFolder){res.writeHead(405);res.end();return;}
+      newFolder=true;res.writeHead(201);res.end();return;
+    }
     if (req.method !== "GET") throw Error("method");
     if (req.url.startsWith("/dav/spaces/")) {
       if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
       if(decodeURIComponent(req.url)==="/dav/spaces/storage$space!resume"){
         const range=req.headers.range,version=req.headers["if-range"];
-        resumeRequests.push({range,version});
+        const match=req.headers["if-match"];
+        resumeRequests.push({range,version,match});
         const bounds=/^bytes=(\d+)-(\d+)$/.exec(range||"");
         if(!bounds){res.writeHead(400);res.end();return;}
         const start=Number(bounds[1]),end=Number(bounds[2]);
         if(start===1048576&&resumeRequests.length===2){res.writeHead(503);res.end();return;}
-        if(start<0||end>=resumeData.length||start>end||start>0&&version!=='"fixture-v1"'){res.writeHead(412);res.end();return;}
+        if(start<0||end>=resumeData.length||start>end||start>0&&(version!=='"fixture-v1"'||match!=='"fixture-v1"')){res.writeHead(412);res.end();return;}
         res.writeHead(206,{"Content-Type":"application/octet-stream","Content-Length":String(end-start+1),"Content-Range":"bytes "+start+"-"+end+"/"+resumeData.length,"OC-FileId":"storage$space!resume","ETag":'"fixture-v1"',"Cache-Control":"no-store"});
         res.end(resumeData.subarray(start,end+1));return;
       }
@@ -38,7 +48,7 @@ const server = createServer(async (req,res)=>{
       if(req.headers.authorization!=="Bearer fixture.test-token") {send(401,{error:"test only"});return;}
       if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:"storage$space",name:"Fixture space",root:{id:"storage$space"}}]});return;}
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space/children"){
-        send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length}]});return;
+        send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[])]});return;
       }
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!folder/children"){
         send(200,{value:[]});return;
@@ -181,11 +191,28 @@ try {
     const resumed=!$("download-save").hidden&&$("download-save").href.startsWith("blob:");
     $("disconnect").click();
     const downloadCleared=$("preview-panel").hidden&&$("preview-text").textContent===""&&$("download-panel").hidden&&$("download-save").hidden&&!$("download-save").hasAttribute("href")&&$("download-hash").value==="";
-    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
+    const cleared=$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden;
+    const defaultOff=!$("test-writes").checked&&$("workspace-panel").hidden;
+    $("test-writes").checked=true;connect("fixture.test-token");
+    await wait(()=>$("entries").textContent.includes("Fixture space")&&!$("spaces").disabled);
+    $("entries").querySelector("button").click();
+    await wait(()=>!$("workspace-panel").hidden&&!$("create-folder").disabled);
+    $("new-folder-name").value="Test folder";
+    $("folder-create-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("Folder created and verified")&&!$("create-folder").disabled);
+    const created=$("entries").textContent.includes("Test folder");
+    $("new-folder-name").value="Test folder";
+    $("folder-create-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("already listed"));
+    const collision=$("entries").textContent.includes("Test folder");
+    $("disconnect").click();
+    const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden;
+    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,layout:true});
-  assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"'}]);
-  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, memory-only session, verified download, interrupted range resume and disconnect PASS");
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,writeCleared:true,layout:true});
+  assert.deepEqual(folderWrites,["/dav/spaces/storage%24space/Test%20folder"]);
+  assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined,match:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'}]);
+  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, memory-only session, verified download, interrupted range resume, opt-in folder creation, collision refusal and disconnect PASS");
 
 } finally {
   socket?.close();

@@ -16,3 +16,9 @@
 Preserve upstream license, copyright headers, dependency licenses, historical changelog and source identity. Upstream Git history remains accessible at the pinned commit. The Go module path is a compatibility identity, not a claim that GoreeCloud is the upstream project. Original GitHub automation is archived under docs/upstream/github and is not active. The source tree is not a complete distributable binary; generated web and identity assets and their independent license obligations must be qualified before distribution. No upstream trademarks or logos are adopted as the new product identity. Historical upstream assets remain for provenance and compatibility pending replacement.
 
 The initial redacted source scan reported 12 potential matches in public upstream documentation examples, test fixtures and example comments. Test fixtures are preserved; illustrative documentation tokens are not production credentials. No GoreeCloud private source or credentials are imported. A full security, dependency and license qualification remains required before release.
+
+## Maintained downstream vendor changes
+
+The initial exact upstream snapshot remains the provenance baseline. GoreeCloud now maintains a scoped patch to the vendored Reva WebDAV download handler and data-transfer helper for explicit conditional requests. Preserve original copyright notices, include regression tests, review the patch when refreshing vendor dependencies, and retain the limitations in [Server consistency](SERVER-CONSISTENCY.md). No upstream version or license is changed.
+
+The downstream Reva changes also carry exclusive upload conditions through WebDAV/CS3, upload coordination and the separate-blob preparation path. See [Exclusive upload](EXCLUSIVE-UPLOAD.md). Maintain these patches and tests on future imports; no upstream license or protocol replacement is implied.

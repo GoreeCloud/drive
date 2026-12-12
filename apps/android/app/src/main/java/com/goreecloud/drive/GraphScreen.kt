@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +49,8 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     var verified by remember { mutableStateOf<VerifiedDownload?>(null) }
     var preview by remember(verified) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var pauseFlag by remember { mutableStateOf<AtomicBoolean?>(null) }
+    var resumeAvailable by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(FolderType.All) }
     var sort by remember { mutableStateOf(FolderSort.Name) }
@@ -56,6 +59,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     fun resetFilters() { query = ""; type = FolderType.All; sort = FolderSort.Name; favoritesOnly = false }
 
     fun clearDownload() {
+        session?.clearContinuity(); pauseFlag = null; resumeAvailable = false
         selectedFile = null; fingerprint = ""; verified = null
     }
     fun disconnect(message: String = "Disconnected.", failed: Boolean = false) {
@@ -113,19 +117,28 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         }
     }
 
-    fun verifySelected() {
+    fun verifySelected(resumable: Boolean = false) {
         val active = session ?: return
         val selected = selectedFile ?: return
         val space = currentSpace ?: return
         if (busy) return
         val expected = fingerprint
         val operation = ++generation
+        val pause = if (resumable) AtomicBoolean(false) else null
+        pauseFlag = pause; resumeAvailable = false
         verified = null; busy = true; error = false; status = "Downloading and verifying…"
         request = scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val io = this
-                    active.downloadVerified(space.id, selected.id, expected) { io.ensureActive() }
+                    if (pause == null) active.downloadVerified(space.id, selected.id, expected) { io.ensureActive() }
+                    else active.resumeVerified(space.id, selected.id, expected,
+                        onProgress = { progress ->
+                            scope.launch {
+                                if (operation == generation && session === active && pauseFlag === pause && busy)
+                                    status = "Drive Continuity: " + progress.received + " / " + progress.total + " bytes"
+                            }
+                        }, paused = { pause.get() }, checkActive = { io.ensureActive() })
                 }
                 if (operation == generation && session === active && selectedFile === selected) {
                     verified = result; status = "Verified ${result.size} bytes. Ready to save."
@@ -134,11 +147,16 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
             catch (failure: GraphFailure) {
                 if (operation == generation && session === active) {
                     if (failure.code == "session") disconnect("Session expired or closed. Connect again.", true)
-                    else { error = true; status = failure.message ?: "Download failed." }
+                    else {
+                        resumeAvailable = resumable && failure.code == "network"
+                        error = true; status = failure.message ?: "Download failed."
+                    }
                 }
             } catch (_: Exception) {
                 if (operation == generation && session === active) { error = true; status = "Download failed." }
-            } finally { if (operation == generation && session === active) busy = false }
+            } finally {
+                if (operation == generation && session === active) { pauseFlag = null; busy = false }
+            }
         }
     }
     val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -149,20 +167,30 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                 saving = false; busy = false; status = "Save cancelled. Verified file is still available."
             } else {
                 val operation = ++generation
-                status = "Saving verified file…"
+                status = "Saving and verifying destination…"
                 request = scope.launch {
                     try {
                         withContext(Dispatchers.IO) {
                             val io = this
                             if (uri.scheme != "content") throw IllegalStateException("Unsupported provider URI")
-                            resolver.openOutputStream(uri, "wt")?.use { output ->
-                                result.writeTo(output) { io.ensureActive() }
-                            } ?: throw IllegalStateException("Destination unavailable")
+                            result.saveAndVerify(
+                                openOutput = { resolver.openOutputStream(uri, "wt") },
+                                openInput = { resolver.openInputStream(uri) },
+                                checkActive = { io.ensureActive() }
+                            )
                         }
                         if (operation == generation && session === active) {
-                            clearDownload(); status = "Verified bytes written to selected destination."; error = false
+                            clearDownload(); status = "Saved and verified: destination size and SHA-256 match."; error = false
                         }
                     } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: GraphFailure) {
+                        if (operation == generation && session === active) {
+                            error = true
+                            status = if (failure.code == "save-readback")
+                                "Saved content unconfirmed: " + (failure.message ?: "Readback failed.") + " Check the destination before retrying."
+                            else "Save failed. The selected provider may contain an incomplete file."
+                        }
+                    }
                     catch (_: Exception) {
                         if (operation == generation && session === active) {
                             error = true; status = "Save failed. The selected provider may contain an incomplete file."
@@ -284,13 +312,25 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     Text(selected.name)
                     OutlinedTextField(
                         value = fingerprint,
-                        onValueChange = { if (it.length <= 64) { fingerprint = it; verified = null } },
+                        onValueChange = { if (it.length <= 64) { fingerprint = it; verified = null; session?.clearContinuity(); resumeAvailable = false } },
                         enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Trusted SHA-256 fingerprint") },
                         supportingText = { Text("From an independently trusted source. Maximum 16 MiB.") }
                     )
                     Button(enabled = !busy && fingerprint.matches(Regex("[a-fA-F0-9]{64}")),
                         modifier = Modifier.fillMaxWidth(), onClick = { verifySelected() }) { Text("Verify download") }
+                    val canResume = currentSpace?.let { session?.canResume(it.id, selected.id) } == true
+                    if (canResume) {
+                        OutlinedButton(enabled = !busy && fingerprint.matches(Regex("[a-fA-F0-9]{64}")),
+                            modifier = Modifier.fillMaxWidth(), onClick = { verifySelected(true) }) {
+                            Text(if (resumeAvailable) "Retry / resume" else "Resume-capable transfer")
+                        }
+                        Text("Completed ranges stay in memory until navigation or disconnect. Restarting the app clears them.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    pauseFlag?.let { pause ->
+                        TextButton(onClick = { pause.set(true); status = "Pausing after current network operation…" }) { Text("Pause") }
+                    }
                     if (verified != null) {
                         if ((verified?.size ?: Int.MAX_VALUE) <= 65536) {
                             TextButton(enabled = !busy, onClick = {

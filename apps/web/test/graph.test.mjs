@@ -198,6 +198,8 @@ test("Graph continuation resumes exactly after last complete chunk",async()=>{
  assert.equal(result.digest,largeHash);
  assert.deepEqual(calls.slice(2).map(c=>c.options.headers.Range),["bytes=0-1048575","bytes=1048576-1048578","bytes=1048576-1048578"]);
  assert.equal(calls[4].options.headers["If-Range"],'"v1"');
+ assert.equal(calls[4].options.headers["If-Match"],'"v1"');
+ assert.equal(calls[2].options.headers["If-Match"],undefined);
 });
 test("changed version discards checkpoint and requires restart",async()=>{
  const {client,calls}=await resumeFixture(rangeResponse(0,1048575),rangeResponse(1048576,1048578,'"v2"'),rangeResponse(0,1048575),rangeResponse(1048576,1048578));

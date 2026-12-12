@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {checkIntegrity, MAX_BYTES} from "./integrity.mjs";
 import {createContinuity} from "./continuity.mjs";
+import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
 const PREFIX = "/graph/v1.0";
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_ENTRIES = 5000;
@@ -77,17 +78,18 @@ async function readJSON(response) {
     reader.releaseLock();
   }
 }
-export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
+export function createGraphClient({origin, token, fetcher=globalThis.fetch, developmentWrites=false}) {
   let base;
   try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
   if (base.origin!==origin || !(base.protocol==="https:" || loopback))
     fail("invalid","A secure same-origin deployment is required.");
   if (typeof token!=="string" || !TOKEN.test(token)) fail("invalid","Enter a valid development access token.");
+  const writesEnabled=developmentWrites===true&&isLocalWriteOrigin(origin);
   let secret=token;
   token=null;
   let closed=false, busy=false, session=new AbortController(), spaces=new Map(), allowed=new Map(), files=new Map();
-  let continuity=null;
+  let continuity=null, currentFolder=null;
   function clearContinuity(){continuity?.transfer.discard();continuity=null;}
   async function serial(action) {
     if (closed) fail("session", "Session is closed.");
@@ -102,7 +104,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
     const requestSignal=AbortSignal.any([session.signal,deadline,...(signal?[signal]:[])]);
     let response;
     try {
-      response=await fetcher(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret,...(range?{Range:"bytes="+range.start+"-"+range.end,...(range.etag?{"If-Range":range.etag}:{})}:{})},
+      response=await fetcher(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret,...(range?{Range:"bytes="+range.start+"-"+range.end,...(range.etag?{"If-Range":range.etag,"If-Match":range.etag}:{})}:{})},
         credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});
     } catch { fail("network","Graph request failed or was cancelled."); }
     if (closed || requestSignal.aborted) {
@@ -129,7 +131,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
     return body;
   }
   function close() {
-    closed=true; secret=""; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
+    closed=true; secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
   }
   return Object.freeze({
     close,
@@ -137,7 +139,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
     canDownload(spaceId,itemId) { return !closed && files.get(itemId)?.spaceId===spaceId; },
     async listSpaces(signal) { return serial(async()=>{
       // Reset all traversal permissions before starting a new discovery.
-      clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
+      clearContinuity(); currentFolder=null; spaces.clear(); allowed.clear(); files.clear();
       const records=validateList(await request("/me/drives",signal),true);
       for(const record of records) {
         spaces.set(record.id,record);
@@ -150,7 +152,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
       if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))
         fail("denied","Choose a discovered space and folder.");
       const path="/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId)+"/children";
-      clearContinuity(); files.clear();
+      clearContinuity(); currentFolder=null; files.clear();
       const records=validateList(await request(path,signal),false);
       const scope=allowed.get(spaceId);
       if(!scope) fail("session","Space discovery changed.");
@@ -165,7 +167,51 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
            !/[$!]/.test(entry.id.slice(spaceId.length+1)))
           files.set(entry.id,{spaceId,size:entry.size});
       }
+      currentFolder={spaceId,itemId,records:[...records]};
       return records;
+    }); },
+    canCreateFolder(spaceId,itemId) {
+      if(closed||!writesEnabled||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)return false;
+      try{folderPath(spaceId,itemId,"probe");return true;}catch{return false;}
+    },
+    async createFolder(spaceId,itemId,name,signal) { return serial(async()=>{
+      if(!writesEnabled||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)
+        fail("denied","Enable test writes and open the destination folder first.");
+      let path;
+      try{validateFolderName(name);path=folderPath(spaceId,itemId,name);}catch(error){fail("invalid",error.message);}
+      if(currentFolder.records.some(record=>nameKey(record.name)===nameKey(name)))
+        fail("conflict","An item with this name is already listed.");
+      // Invalidate the listing and any transfer before attempting a mutation.
+      // Even a network error may have committed; only a fresh listing re-admits writes.
+      const previousIds=new Set(currentFolder.records.map(r=>r.id));
+      currentFolder=null;files.clear();clearContinuity();
+      const url=new URL(path,base);
+      const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(15000),...(signal?[signal]:[])]);
+      let response;
+      try {
+        response=await fetcher(url.href,{method:"MKCOL",headers:{Authorization:"Bearer "+secret,Accept:"application/xml"},
+          credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});
+      }catch{if(closed)fail("session","Session closed.");fail("uncertain","Folder creation outcome unknown. Refresh before retrying.");}
+      try{
+        if(closed)fail("session","Session closed.");
+        if(requestSignal.aborted||response.redirected||(response.url&&response.url!==url.href))
+          fail("uncertain","Folder creation outcome unknown. Refresh before retrying.");
+        if(response.status===401){close();fail("session","Access token rejected or expired.");}
+        if(response.status===403||response.status===404)fail("denied","Destination unavailable or access denied.");
+        if([405,409,412].includes(response.status))fail("conflict","Folder exists or destination changed. Refresh before retrying.");
+        if(response.status!==201)fail("uncertain","Folder creation not confirmed. Refresh before retrying.");
+      }finally{try{await response.body?.cancel();}catch{}}
+      if(closed)fail("session","Session closed.");
+      // A successful status alone is not proof of a visible folder.
+      let records;
+      try{records=validateList(await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId)+"/children",signal),false);}
+      catch(error){if(error.code==="session")throw error;fail("uncertain","Creation acknowledged; readback failed. Refresh before retrying.");}
+      const matches=records.filter(r=>{
+        if(r.name!==name||r.kind!=="folder"||r.id===spaceId||r.id===itemId||previousIds.has(r.id))return false;
+        try{folderPath(spaceId,r.id,"probe");return true;}catch{return false;}
+      });
+      if(matches.length!==1)fail("uncertain","Server acknowledged creation but folder readback did not match.");
+      return matches[0];
     }); },
     async resumeVerified(spaceId,itemId,expected,signal,onProgress=()=>{}) { return serial(async()=>{
       validId(spaceId); validId(itemId);
