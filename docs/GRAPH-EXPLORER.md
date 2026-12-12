@@ -8,7 +8,7 @@ Serve the built web files on a dedicated HTTPS test origin which routes /graph/v
 
 - GET /graph/v1.0/me/drives discovers spaces visible to the authenticated user.
 - GET /graph/v1.0/drives/{driveID}/items/{driveItemID}/children enumerates a previously discovered root or folder.
-- Users can navigate to nested folders, return to the parent, return to space discovery, and disconnect. Web and Android support bounded verified downloads of eligible file entries as described below. No upload, rename, delete, sharing, remote-item traversal, or background activity.
+- Users can navigate to nested folders, return to the parent, return to space discovery, and disconnect. Web and Android support bounded verified downloads of eligible file entries as described below. Web also supports explicit loopback test folder creation and bounded create-only upload; no production uploads, rename, published-file deletion, sharing, remote-item traversal, or background activity.
 - The local integrity page remains separate and retains its connect-src 'none' policy. The explorer's CSP allows same-origin connections only.
 
 The server remains the authorization authority. Client traversal admission limits unexpected local requests but is not access control. Clients refuse external origins, redirects, unissued identifiers, unsupported or incomplete pagination, and malformed or oversized inventories. Clients cap JSON bodies at 4 MiB, lists at 5,000 entries, tracked folders across all spaces at 50,000, nesting at 64 and requests at 15 seconds. Unsupported ID syntax and remote items fail closed rather than becoming navigable. Empty Graph lists (null from space listing or omitted value in an empty object) follow current upstream behavior. Both first-party clients consume the opt-in backend folder continuation contract below; space discovery still rejects pagination.
@@ -29,7 +29,7 @@ The native Compose explorer uses GC UI's Material 3 Expressive theme, in-memory 
 
 The web explorer permits an explicitly selected file in the current directory to be downloaded only when its inventory includes a size of at most 32 MiB and a full resource ID matching the discovered storage/space identity. It builds a fixed same-origin GET /dav/spaces/{resourceID}, never a server-supplied URL. The imported server's default WebDAV path and vendor Reva MakeStorageSpaceReference/handleSpacesGet accept a full resource ID. The actual data gateway emits OC-FileId, which must equal the selected ID. External redirects, 401, denial, partial responses, missing/mismatched identity, inconsistent size and interrupted bodies fail closed. No server-provided Content-Disposition is trusted.
 
-The user must enter a SHA-256 fingerprint obtained independently from a trusted source. A bounded in-memory buffer is hashed through existing WebCrypto integrity functions. Only a complete matching result can be offered through an inert application/octet-stream Blob and an explicit save link with a sanitized prefixed filename. Mismatches cannot be saved through this workflow. Navigation, disconnect, replacement and input changes revoke any previously offered object URL. Saving a file transfers responsibility to the browser/OS; it cannot retract a file already saved. No automatic opening, uploads, persistent application storage, or background transfer.
+The user must enter a SHA-256 fingerprint obtained independently from a trusted source. A bounded in-memory buffer is hashed through existing WebCrypto integrity functions. Only a complete matching result can be offered through an inert application/octet-stream Blob and an explicit save link with a sanitized prefixed filename. Mismatches cannot be saved through this workflow. Navigation, disconnect, replacement and input changes revoke any previously offered object URL. Saving a file transfers responsibility to the browser/OS; it cannot retract a file already saved. No automatic opening, persistent application storage, or background transfer. The separate web test upload workflow is described below.
 
 The imported Reva GET implementation documents a remaining race: the conditional ETag is not forwarded to the data gateway. This workflow therefore does not claim a snapshot-consistent transfer or independent proof of origin. It establishes byte equality with the separately trusted fingerprint. Real server integration, authenticated download acceptance, large streaming transfers, resume, server-side version locking, production Identity are still unqualified. The local synthetic browser test exercises wrong and correct fingerprints and save-link invalidation; it does not save to a physical user's filesystem.
 
@@ -90,3 +90,65 @@ readback remains uncertain without repeating the mutation.
 Real authenticated backend interaction, runtime Android testing, and
 performance qualification remain outstanding. Rollback is a reviewed revert
 of the pagination change; existing unpaginated clients remain compatible.
+
+## Resumable create-only web test uploads
+
+The existing explicit development-write checkbox is off by default
+and is visible only on a loopback origin. Opening a fully enumerated
+folder enables selection of one nonempty local file (1 byte through
+32 MiB). Remote/non-loopback origins and Android do not get this
+control. Real Graph initiation currently requires a configured HTTPS
+public origin; the browser fixture uses disposable HTTP loopback
+only. Never connect production credentials or a production backend
+through a loopback tunnel.
+
+The client validates a portable NFC name, rejects existing names
+case-insensitively, calculates SHA-256 locally, and sends one
+exclusive Graph initiation POST. The response must match the fixed
+bounded JSON receipt and a relative /data JWT capability with the
+expected length and TUS protocol. No Graph bearer token, cookies
+or referrer are sent to the transfer capability. Requests are
+same-origin, no-store and redirect-refusing with a 15-second
+request timeout. No URL or credential is persisted, rendered or
+logged. Only one upload may be pending per session.
+
+The in-memory engine uses sequential 1 MiB PATCHes. It checks HEAD
+length and offsets before each explicit start/resume, rejects offsets
+outside the acknowledged/attempted range, and requires the same
+previously unlisted, space-scoped OC-FileId on PATCH receipts.
+A lost acknowledgement can resume only from a reconciled HEAD.
+If the final response is lost and the session disappeared, completion
+can be checked only using an earlier validated resource identity;
+otherwise the outcome is uncertain. The client does not automatically
+retry an uncertain initiation, nor does it blindly retry PATCH.
+Pause aborts the current request. Explicit cancellation reconciles
+HEAD and sends DELETE only for an incomplete session. A lost or
+unconfirmed cancellation acknowledgement blocks further writes;
+disconnect is not server-side cancellation.
+
+Success requires a fresh bounded complete folder enumeration with
+exactly one matching name, file facet, new resource identity and size,
+followed by a full authenticated DAV GET with matching OC-FileId,
+Content-Length, no Content-Range and matching locally computed
+SHA-256. Readback retries after transient errors issue only reads.
+An identity/integrity mismatch blocks further uploads until the
+session is discarded and the destination reconciled. No automatic
+overwrite, published-file deletion, durable queue, multi-file upload,
+token renewal, background activity, persistent upload state or
+cryptographic erasure is promised. In-memory file hashing and
+readback can temporarily allocate multiple bounded buffers.
+Navigation and other mutations are disabled while an upload is
+pending in the explorer. Disconnect/page exit discards local state
+and may leave server-side staged data; reconcile before retrying.
+
+Local verification: 97/97 web unit tests (12 new upload tests)
+and the existing GC UI source-checked build passed. The mobile-width
+Chromium fixture exercised exclusive POST, an interrupted final
+PATCH that advanced the server offset, explicit HEAD-based resume,
+independent readback, memory-only state and refreshed listing,
+alongside existing download, folder, pagination and search
+regressions. The existing CI runs the new tests without a new
+dependency. This is a synthetic browser fixture, not a browser
+connected to the real backend integration environment. Production
+Identity, asynchronous postprocessing, real HTTPS/proxy browser
+integration, crash recovery and platform release gates remain open.

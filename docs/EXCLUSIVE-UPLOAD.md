@@ -369,3 +369,20 @@ before a coordinated deployment. A reviewed source revert is the
 rollback, subject to preserving security at both gateways.
 Client upload controls remain disabled pending a qualified client
 implementation and remaining integration gates.
+
+## Web client development checkpoint — 2026-12-12
+
+The earlier disabled-client-control statements describe preceding
+checkpoints. The web explorer now has an explicit, default-off
+disposable-loopback-only create-only upload workflow. It uses the
+existing Graph/TUS contract, bounded in-memory bytes, HEAD offset
+reconciliation, explicit pause/resume and incomplete-session
+cancellation, followed by independent authenticated inventory and
+HTTP SHA-256 readback. The browser uses a synthetic fixture;
+the prior real component integration is separate evidence.
+Production upload controls and Android upload remain disabled.
+See [Graph explorer](GRAPH-EXPLORER.md) for the complete development
+contract, safety limits, test coverage and reconciliation behavior.
+No production configuration or storage-authority change is made.
+Rollback is a reviewed client source revert; it does not undo
+previous server mutations.

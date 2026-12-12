@@ -15,6 +15,9 @@ const resumeRequests=[];
 const folderWrites=[];
 const folderPages=[];
 let newFolder=false;
+const uploadRequests=[],uploadData=Buffer.alloc(1048579,98),uploadId="storage$space!uploaded";
+let uploadOffset=0,uploadAttempted=false,uploaded=false,uploadInitiations=0;
+const uploadCapability="/data/upload.fixture.signature";
 const server = createServer(async (req,res)=>{
   try {
     if(req.method==="MKCOL"){
@@ -24,9 +27,33 @@ const server = createServer(async (req,res)=>{
       if(newFolder){res.writeHead(405);res.end();return;}
       newFolder=true;res.writeHead(201);res.end();return;
     }
+    if(req.url===uploadCapability){
+      if(req.headers.authorization||req.headers.cookie||req.headers["tus-resumable"]!=="1.0.0"){res.writeHead(403);res.end();return;}
+      uploadRequests.push([req.method,req.headers["upload-offset"]||null]);
+      if(req.method==="HEAD"){res.writeHead(uploaded?404:200,{"Tus-Resumable":"1.0.0","Upload-Offset":String(uploadOffset),"Upload-Length":String(uploadData.length)});res.end();return;}
+      if(req.method==="PATCH"){
+        const parts=[];for await(const part of req)parts.push(part);
+        const data=Buffer.concat(parts),end=uploadOffset+data.length;
+        if(uploaded||req.headers["upload-offset"]!==String(uploadOffset)||req.headers["content-type"]!=="application/offset+octet-stream"||end>uploadData.length||!data.equals(uploadData.subarray(uploadOffset,end))){res.writeHead(409);res.end();return;}
+        if(uploadOffset===1048576&&!uploadAttempted){uploadAttempted=true;uploadOffset++;res.writeHead(503);res.end();return;}
+        uploadOffset=end;uploaded=end===uploadData.length;
+        res.writeHead(204,{"Tus-Resumable":"1.0.0","Upload-Offset":String(uploadOffset),"OC-FileId":uploadId});res.end();return;
+      }
+      res.writeHead(405);res.end();return;
+    }
+    if(req.method==="POST"&&decodeURIComponent(req.url)==="/graph/v1.0/drives/storage$space/items/storage$space/createUploadSession"){
+      if(req.headers.authorization!=="Bearer fixture.test-token"||req.headers["if-none-match"]!=="*"){res.writeHead(403);res.end();return;}
+      const parts=[];for await(const part of req)parts.push(part);
+      const item=JSON.parse(Buffer.concat(parts)).item;
+      if(item.name!=="Uploaded test.txt"||item.fileSize!==uploadData.length||item["@microsoft.graph.conflictBehavior"]!=="fail"||uploadInitiations++){res.writeHead(412);res.end();return;}
+      res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify({uploadUrl:uploadCapability,protocol:"tus",uploadLength:uploadData.length}));return;
+    }
     if (req.method !== "GET") throw Error("method");
     if (req.url.startsWith("/dav/spaces/")) {
       if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
+      if(decodeURIComponent(req.url)==="/dav/spaces/"+uploadId&&uploaded){
+        res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Length":String(uploadData.length),"OC-FileId":uploadId,"Cache-Control":"no-store","ETag":'"fixture-uploaded"'});res.end(uploadData);return;
+      }
       if(decodeURIComponent(req.url)==="/dav/spaces/storage$space!resume"){
         const range=req.headers.range,version=req.headers["if-range"];
         const match=req.headers["if-match"];
@@ -51,7 +78,7 @@ const server = createServer(async (req,res)=>{
       if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:"storage$space",name:"Fixture space",root:{id:"storage$space"}}]});return;}
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space/children"){
         // Small synthetic pages exercise the real browser continuation path.
-        const records=[{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!folder",name:"Projects",folder:{}},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[]),{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length}];
+        const records=[{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!folder",name:"Projects",folder:{}},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[]),{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length},...(uploaded?[{id:uploadId,name:"Uploaded test.txt",file:{},size:uploadData.length}]:[])];
         const digest=createHash("sha256").update(JSON.stringify(records)).digest("hex");
         const next="?gc-page-size=200&gc-page-token=2."+digest;
         folderPages.push(requestURL.search);
@@ -217,7 +244,7 @@ try {
     $("disconnect").click();
     const downloadCleared=$("preview-panel").hidden&&$("preview-text").textContent===""&&$("download-panel").hidden&&$("download-save").hidden&&!$("download-save").hasAttribute("href")&&$("download-hash").value==="";
     const cleared=$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden;
-    const defaultOff=!$("test-writes").checked&&$("workspace-panel").hidden;
+    const defaultOff=!$("test-writes").checked&&$("workspace-panel").hidden&&$("upload-panel").hidden;
     $("test-writes").checked=true;connect("fixture.test-token");
     await wait(()=>$("entries").textContent.includes("Fixture space")&&!$("spaces").disabled);
     $("entries").querySelector("button").click();
@@ -230,11 +257,23 @@ try {
     $("folder-create-form").requestSubmit();
     await wait(()=>$("graph-status").textContent.includes("already listed"));
     const collision=$("entries").textContent.includes("Test folder");
+    const uploadDefaultGate=!$("upload-panel").hidden;
+    const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(1048579).fill(98)],"Uploaded test.txt"));
+    $("upload-file").files=dt.files;
+    $("upload-form").requestSubmit();
+    await wait(()=>!$("upload-resume").hidden&&!$("upload-resume").disabled);
+    const uploadPaused=$("spaces").disabled&&$("upload-start").disabled&&$("upload-status").textContent.includes("Upload paused");
+    $("upload-resume").click();
+    await wait(()=>$("graph-status").textContent.includes("Uploaded and SHA-256 verified")&&!$("upload-start").disabled);
+    const uploadVerified=$("entries").textContent.includes("Uploaded test.txt")&&$("upload-file").files.length===0&&$("upload-resume").hidden&&localStorage.length===0&&sessionStorage.length===0;
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden;
-    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,subtreeOK,jumpOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,subtreeOK,jumpOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadVerified,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadVerified:true,writeCleared:true,layout:true});
+  assert.equal(uploadInitiations,1);
+  assert.deepEqual(uploadRequests,[["HEAD",null],["PATCH","0"],["PATCH","1048576"],["HEAD",null],["PATCH","1048577"]]);
+  console.log("Chromium synthetic upload: exclusive POST, interrupted PATCH, offset recovery, and independent readback PASS");
   assert.deepEqual(folderWrites,["/dav/spaces/storage%24space/Test%20folder"]);
   assert.ok(folderPages.length>=12&&folderPages.length%2===0,"expected complete paginated root enumerations");
   for(let i=0;i<folderPages.length;i+=2){

@@ -25,7 +25,7 @@
 <div class="gc-field"><label for="access-token">Short-lived development access token</label>
 <input class="gc-input" id="access-token" type="password" maxlength="8194" autocomplete="off" spellcheck="false" required>
 <span class="gc-field__hint">Memory only; never saved by Drive. Do not use production credentials here.</span></div>
-<label id="test-writes-label" hidden><input id="test-writes" type="checkbox"> Enable folder creation on this disposable loopback test server (never use production credentials)</label>
+<label id="test-writes-label" hidden><input id="test-writes" type="checkbox"> Enable folder creation and uploads on this disposable loopback test server (never use production credentials)</label>
 <button class="gc-button" type="submit">Connect</button>
 </form>
 </section>
@@ -47,6 +47,16 @@
 <form id="folder-create-form" autocomplete="off"><div class="gc-field"><label for="new-folder-name">New folder name</label><input id="new-folder-name" class="gc-input" maxlength="255" required></div>
 <button id="create-folder" class="gc-button" type="submit">Create folder</button></form>
 <p class="gc-field__hint">Creates one folder in the current test destination. Existing items are not replaced.</p>
+</section>
+<section id="upload-panel" hidden aria-labelledby="upload-title">
+<h3 id="upload-title">Upload test file</h3>
+<form id="upload-form" autocomplete="off">
+<div class="gc-field"><label for="upload-file">File (1 byte–32 MiB)</label><input class="gc-input" id="upload-file" type="file" required></div>
+<div class="drive-actions"><button class="gc-button" id="upload-start" type="submit">Upload and verify</button><button class="gc-button gc-button--outline" id="upload-resume" type="button" hidden>Resume upload</button><button class="gc-button gc-button--quiet" id="upload-pause" type="button" hidden>Pause upload</button><button class="gc-button gc-button--quiet" id="upload-cancel" type="button" hidden>Cancel staged upload</button></div>
+</form>
+<p class="gc-field__hint">Create-only. Local test use only. File bytes and transfer credentials stay in memory. Disconnecting or leaving this page can leave staged data requiring reconciliation.</p>
+<progress id="upload-progress" max="1" value="0" aria-label="Upload progress" hidden></progress>
+<p id="upload-status" role="status" aria-live="polite"></p>
 </section>
 <section id="subtree-panel" hidden aria-labelledby="subtree-title">
 <h3 id="subtree-title">Search nested folders</h3>

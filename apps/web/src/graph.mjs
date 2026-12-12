@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {checkIntegrity, MAX_BYTES} from "./integrity.mjs";
+import {createUploadEngine} from "./upload.mjs";
 import {createContinuity} from "./continuity.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
 const PREFIX = "/graph/v1.0";
@@ -191,8 +192,50 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
       throw error;
     }
   }
+  function uploadGuard(signal){
+    if(closed)fail("session","Session closed.");
+    if(signal?.aborted)fail("network","Upload paused.");
+  }
+  async function uploadRequest(path,{method,signal,body,headers,auth=false}){
+    uploadGuard(signal);
+    const url=new URL(path,base);
+    if(url.origin!==origin)fail("invalid","Unexpected transfer destination.");
+    const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(15000),...(signal?[signal]:[])]);
+    let r;
+    try{r=await fetcher(url.href,{method,body,headers:{...headers,...(auth?{Authorization:"Bearer "+secret,Accept:"application/json"}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});}
+    catch{if(closed)fail("session","Session closed.");fail("network","Transfer request interrupted.");}
+    if(closed||requestSignal.aborted||r.redirected||(r.url&&r.url!==url.href)){
+      try{await r.body?.cancel();}catch{}
+      uploadGuard(signal);fail("network","Transfer response not confirmed.");
+    }
+    if(auth&&r.status===401){try{await r.body?.cancel();}catch{}close();fail("session","Access token rejected or expired.");}
+    return r;
+  }
+  async function uploadReadback(id,size,digest,signal){
+    const {response,requestSignal}=await requestResponse("/dav/spaces/"+encodeURIComponent(id),signal,true);
+    const reader=response.body?.getReader();
+    if(!reader)fail("integrity","Missing upload readback.");
+    try{
+      if(response.headers.get("OC-FileId")!==id||response.headers.has("Content-Range")||response.headers.get("Content-Length")!==String(size))
+        fail("integrity","Upload readback identity or size differs.");
+      const bytes=new Uint8Array(size);let received=0;
+      for(;;){
+        uploadGuard(requestSignal);
+        const {done,value}=await reader.read();if(done)break;
+        if(received+value.byteLength>size)fail("integrity","Upload readback exceeds size.");
+        bytes.set(value,received);received+=value.byteLength;
+      }
+      if(received!==size)fail("integrity","Upload readback incomplete.");
+      const result=await checkIntegrity(new Blob([bytes]),digest);
+      uploadGuard(requestSignal);
+      if(!result.match)fail("integrity","Upload readback SHA-256 mismatch.");
+      return result;
+    }catch(e){if(e instanceof GraphError)throw e;fail("network","Upload readback interrupted.");}
+    finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+  }
+  const upload=createUploadEngine({request:uploadRequest,list:readChildren,readback:uploadReadback,guard:uploadGuard});
   function close() {
-    closed=true; secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
+    closed=true; upload.discard(); secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
   }
   return Object.freeze({
     close,
@@ -296,12 +339,22 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
       for(const id of discovered)scope.add(id);
       return Object.freeze({results:Object.freeze(results),folders,inspected,limited});
     }); },
+    uploadState:upload.state,
+    canUpload(spaceId,itemId){
+      return writesEnabled&&!closed&&!upload.state()&&currentFolder?.spaceId===spaceId&&currentFolder?.itemId===itemId;
+    },
+    async startUpload(spaceId,itemId,file,signal,onProgress) {return serial(async()=>{
+      if(!writesEnabled||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)fail("denied","Open a disposable test destination first.");
+      return upload.start({space:spaceId,parent:itemId,records:currentFolder.records,file,signal,onProgress,invalidate(){currentFolder=null;files.clear();clearContinuity();}});
+    });},
+    async resumeUpload(signal,onProgress){return serial(()=>upload.resume(signal,onProgress));},
+    async cancelUpload(signal){return serial(()=>upload.cancel(signal));},
     canCreateFolder(spaceId,itemId) {
-      if(closed||!writesEnabled||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)return false;
+      if(closed||!writesEnabled||upload.state()||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)return false;
       try{folderPath(spaceId,itemId,"probe");return true;}catch{return false;}
     },
     async createFolder(spaceId,itemId,name,signal) { return serial(async()=>{
-      if(!writesEnabled||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)
+      if(!writesEnabled||upload.state()||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)
         fail("denied","Enable test writes and open the destination folder first.");
       let path;
       try{validateFolderName(name);path=folderPath(spaceId,itemId,name);}catch(error){fail("invalid",error.message);}
