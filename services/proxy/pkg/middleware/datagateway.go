@@ -79,6 +79,10 @@ func (m *DataGatewayMiddleware) Handler(next http.Handler) http.Handler {
 			r.URL.Host = targetURL.Host
 			r.URL.Path = targetURL.Path
 			r.URL.RawPath = targetURL.RawPath
+			if claims.Scope == rhttp.TransferRead {
+				r.URL.RawQuery = targetURL.RawQuery
+				r.URL.ForceQuery = targetURL.ForceQuery
+			}
 			r.Host = targetURL.Host
 			r.Header.Del(TokenTransportHeader)
 

@@ -84,5 +84,11 @@ func VerifyTransfer(token, secret string, r *http.Request) (*TransferClaims, err
 	if err != nil || j == nil || !j.Valid || claims.IssuedAt == nil || claims.Target == "" || !claims.Allows(r.Method) {
 		return nil, errTransfer
 	}
+	// Download routing must be bound to the signed target. In particular,
+	// the storage download handler interprets a filename query as a path.
+	// Legacy upload query metadata is a separate contract.
+	if claims.Scope == TransferRead && (r.URL == nil || r.URL.RawQuery != "" || r.URL.ForceQuery) {
+		return nil, errTransfer
+	}
 	return claims, nil
 }

@@ -116,3 +116,31 @@ func TestDataGatewayLocationScope(t *testing.T) {
 		t.Fatal("already signed capability was re-signed")
 	}
 }
+
+func TestDataGatewayReadQueryBinding(t *testing.T) {
+	const secret = "synthetic-proxy-query"
+	token, err := rhttp.SignTransfer("http://storage.invalid/data/file?filename=original", rhttp.TransferRead, secret, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	handler := NewDataGatewayMiddleware("/data", secret, time.Minute).Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.RawQuery != "filename=original" {
+			t.Error("signed query not preserved")
+		}
+		w.WriteHeader(200)
+	}))
+	for _, q := range []string{"?", "?filename=other", "?%66ilename=other", "?filename=original&filename=other"} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest("GET", "/data/"+token+q, nil))
+		if rr.Code != 403 || calls != 0 {
+			t.Fatal("unsigned query routed")
+		}
+	}
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest("GET", "/data/"+token, nil))
+	if rr.Code != 200 || calls != 1 {
+		t.Fatal("signed target refused")
+	}
+}

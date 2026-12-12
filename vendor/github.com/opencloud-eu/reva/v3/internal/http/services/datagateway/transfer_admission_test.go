@@ -167,3 +167,34 @@ func TestTransferMethodAndRedirectBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestTransferReadQueryBinding(t *testing.T) {
+	const secret = "synthetic-internal-query"
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.RawQuery != "filename=original" {
+			t.Error("signed query not preserved")
+		}
+		w.WriteHeader(200)
+	}))
+	defer upstream.Close()
+	s := &svc{conf: &config{TransferSharedSecret: secret}, client: upstream.Client()}
+	s.setHandler()
+	token, err := rhttp.SignTransfer(upstream.URL+"/file?filename=original", rhttp.TransferRead, secret, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"?", "?filename=other", "?%66ilename=other", "?filename=original&filename=other"} {
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/"+token+q, nil))
+		if rr.Code != 403 || calls.Load() != 0 {
+			t.Fatal("unsigned query routed")
+		}
+	}
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/"+token, nil))
+	if rr.Code != 200 || calls.Load() != 1 {
+		t.Fatal("signed target refused")
+	}
+}

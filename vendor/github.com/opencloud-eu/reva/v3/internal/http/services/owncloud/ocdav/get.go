@@ -178,7 +178,7 @@ func (s *svc) handleGet(ctx context.Context, w http.ResponseWriter, r *http.Requ
 // Preserve repeated conditions: collapsing them to Header.Get can silently
 // discard a validator or turn an ambiguous If-Range into an accepted one.
 func forwardDownloadConditions(dst, src http.Header) {
-	for _, header := range []string{net.HeaderRange, net.HeaderIfMatch, "If-Range"} {
+	for _, header := range []string{net.HeaderRange, net.HeaderIfMatch, net.HeaderIfNoneMatch, "If-Range"} {
 		for _, value := range src.Values(header) {
 			dst.Add(header, value)
 		}

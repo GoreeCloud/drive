@@ -156,7 +156,7 @@ func (s *svc) doRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	target := claims.Target
-	// add query params to target, clients can send checksums and other information.
+	// Only legacy upload transfers accept caller query metadata.
 	targetURL, err := url.Parse(target)
 	if err != nil || targetURL.Host == "" || (targetURL.Scheme != "http" && targetURL.Scheme != "https") || targetURL.User != nil || targetURL.Opaque != "" || targetURL.Fragment != "" {
 		log.Warn().Msg("datagateway: invalid target url")
@@ -164,7 +164,10 @@ func (s *svc) doRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetURL.RawQuery = r.URL.RawQuery
+	if claims.Scope != rhttp.TransferRead {
+		targetURL.RawQuery = r.URL.RawQuery
+		targetURL.ForceQuery = r.URL.ForceQuery
+	}
 	target = targetURL.String()
 
 	log.Debug().Str("target", target).Msg("sending request to internal data server")

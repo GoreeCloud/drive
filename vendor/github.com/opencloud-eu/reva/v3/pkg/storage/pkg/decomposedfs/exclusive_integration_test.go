@@ -37,10 +37,10 @@ import (
 
 // Only the test permission decisions are synthetic. Metadata, node locks,
 // quota checks, symlink publication and blobs use the real local driver.
-type fixtureItemPermissions struct{ denied atomic.Bool }
+type fixtureItemPermissions struct{ denied, downloadDenied atomic.Bool }
 
 func (p *fixtureItemPermissions) AssemblePermissions(context.Context, *node.Node) (*provider.ResourcePermissions, error) {
-	return &provider.ResourcePermissions{Stat: true, GetPath: true, ListContainer: true, InitiateFileDownload: true, InitiateFileUpload: !p.denied.Load()}, nil
+	return &provider.ResourcePermissions{Stat: true, GetPath: true, ListContainer: true, InitiateFileDownload: !p.downloadDenied.Load(), InitiateFileUpload: !p.denied.Load()}, nil
 }
 func (p *fixtureItemPermissions) AssembleTrashPermissions(ctx context.Context, n *node.Node) (*provider.ResourcePermissions, error) {
 	return p.AssemblePermissions(ctx, n)

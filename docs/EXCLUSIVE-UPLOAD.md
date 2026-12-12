@@ -317,3 +317,55 @@ and a reused variable declaration; corrected without removing tests.
 The previous exact revision 4f81010a passed all three hosted jobs.
 The three focused upload unit tests also passed with Go's race detector;
 this is not a cross-process or distributed filesystem race qualification.
+
+## Authenticated DAV content readback and signed download target binding — 2026-12-12
+
+Readback now exercises the existing DAV resource-ID URL used by the web
+client in the combined Graph/TUS fixture. The real DAV handler performs
+Stat and download initiation through the in-process real CS3 provider,
+whose endpoint is signed by the existing read-scope helper. The real
+internal gateway and spaces data manager return actual local stored
+bytes over loopback HTTP to the DAV handler, which serves the external
+fixture client over HTTPS. User authentication, provider actor context,
+service dispatch and permission decisions remain synthetic; no real
+account or live storage is contacted. No TLS verification is disabled
+and no production service configuration is changed.
+
+The complete HTTP response must contain the exact upload resource ID,
+expected content length, a non-weak ETag, no Content-Range, and the
+expected SHA-256 independently calculated from received bytes. The
+fixture also checks a matching conditional range (206, exact range,
+identity, validator and content), stale If-Match (412), matching
+If-None-Match (304), unauthenticated request (401) and revoked download
+permission (403) without response bytes. DAV now forwards repeated
+If-None-Match headers alongside the existing Range/If-Match/If-Range
+conditions. This is not a new general HTTP conditional implementation.
+
+Inspection found that unsigned request query metadata could modify
+the effective signed download target: the storage download utility
+interprets a filename query as a resource path. The shared verifier
+now refuses all caller query strings (including an empty query marker)
+on read-scoped transfer requests; both gateways preserve the exact
+signed query of the issuer instead. Legacy upload query metadata is
+unchanged. Tests check both gateway boundaries independently, including
+encoded and repeated query names, and the real storage readback fixture
+verifies that a rejected query cannot retrieve bytes. A normal signed
+read still returns the correct resource identity and hash. No new
+cryptography, API endpoint or dependencies are introduced.
+
+Five focused package tests passed 20 repetitions each; nine affected
+full package suites passed, including existing upload and download
+regressions. The initial DAV condition test failed because the test
+fixture did not supply the new header; corrected to exercise repeated
+If-None-Match values. The existing hosted backend workflow already
+runs these packages. The tests establish component integration with
+synthetic authentication, not production Identity, end-to-end live
+proxy routing, direct-provider isolation, browser CORS, external
+client compatibility, async postprocessing, arbitrary query semantics
+or concurrent storage snapshot guarantees. The tested payload is
+small; maximum transfer size and performance remain unqualified.
+Signed read callers using unsigned query metadata must be reviewed
+before a coordinated deployment. A reviewed source revert is the
+rollback, subject to preserving security at both gateways.
+Client upload controls remain disabled pending a qualified client
+implementation and remaining integration gates.

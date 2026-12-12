@@ -61,3 +61,27 @@ func TestTransferScopeMatrix(t *testing.T) {
 		t.Fatal("unknown upload protocol")
 	}
 }
+
+func TestTransferReadQueryBinding(t *testing.T) {
+	const secret = "synthetic-query-binding"
+	token, err := SignTransfer("https://fixture.invalid/data/file?filename=original", TransferRead, secret, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"?", "?filename=other", "?%66ilename=other", "?filename=original&filename=other", "?%zz", "?unused=1"} {
+		if _, err := VerifyTransfer(token, secret, httptest.NewRequest("GET", "/data"+query, nil)); err == nil {
+			t.Fatalf("unsigned query accepted: %q", query)
+		}
+	}
+	c, err := VerifyTransfer(token, secret, httptest.NewRequest("GET", "/data", nil))
+	if err != nil || c.Target != "https://fixture.invalid/data/file?filename=original" {
+		t.Fatal("signed query lost")
+	}
+	upload, err := SignTransfer("https://fixture.invalid/data/session", TransferSimpleUpload, secret, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyTransfer(upload, secret, httptest.NewRequest("PUT", "/data?checksum=fixture", nil)); err != nil {
+		t.Fatal("legacy upload query refused")
+	}
+}

@@ -33,10 +33,14 @@ import (
 	graph "github.com/opencloud-eu/opencloud/services/graph/pkg/service/v0"
 	"github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider"
 	"github.com/opencloud-eu/reva/v3/internal/http/services/datagateway"
+	"github.com/opencloud-eu/reva/v3/internal/http/services/owncloud/ocdav"
+	davconfig "github.com/opencloud-eu/reva/v3/internal/http/services/owncloud/ocdav/config"
 	ctxpkg "github.com/opencloud-eu/reva/v3/pkg/ctx"
 	"github.com/opencloud-eu/reva/v3/pkg/errtypes"
 	"github.com/opencloud-eu/reva/v3/pkg/events"
 	"github.com/opencloud-eu/reva/v3/pkg/rgrpc/todo/pool"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/spaces"
 	"github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/tus"
 	"github.com/opencloud-eu/reva/v3/pkg/storage"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/registry"
@@ -52,8 +56,8 @@ import (
 // registry, key or account is contacted.
 type graphTusBridge struct {
 	gateway.GatewayAPIClient
-	provider              *storageprovider.Service
-	origin, secret, space string
+	provider                            *storageprovider.Service
+	origin, secret, space, readEndpoint string
 }
 
 func (b graphTusBridge) InitiateFileUpload(ctx context.Context, req *provider.InitiateFileUploadRequest, _ ...grpc.CallOption) (*gateway.InitiateFileUploadResponse, error) {
@@ -79,6 +83,39 @@ func (b graphTusBridge) InitiateFileUpload(ctx context.Context, req *provider.In
 			return nil, err
 		}
 		out.Protocols = append(out.Protocols, &gateway.FileUploadProtocol{Protocol: p.GetProtocol(), UploadEndpoint: b.origin + "/data", Token: token})
+	}
+	return out, nil
+}
+
+// The fixture dispatches real provider RPC implementations in-process and
+// signs the returned download endpoint with the production signing helper.
+func (b graphTusBridge) Stat(ctx context.Context, req *provider.StatRequest, _ ...grpc.CallOption) (*provider.StatResponse, error) {
+	if _, ok := ctxpkg.ContextGetUser(ctx); !ok {
+		return &provider.StatResponse{Status: &rpc.Status{Code: rpc.Code_CODE_UNAUTHENTICATED}}, nil
+	}
+	if req.GetRef().GetResourceId().GetStorageId() != "fixture" || req.GetRef().GetResourceId().GetSpaceId() != b.space {
+		return &provider.StatResponse{Status: &rpc.Status{Code: rpc.Code_CODE_NOT_FOUND}}, nil
+	}
+	return b.provider.Stat(ctx, req)
+}
+func (b graphTusBridge) InitiateFileDownload(ctx context.Context, req *provider.InitiateFileDownloadRequest, _ ...grpc.CallOption) (*gateway.InitiateFileDownloadResponse, error) {
+	if _, ok := ctxpkg.ContextGetUser(ctx); !ok {
+		return &gateway.InitiateFileDownloadResponse{Status: &rpc.Status{Code: rpc.Code_CODE_UNAUTHENTICATED}}, nil
+	}
+	if req.GetRef().GetResourceId().GetStorageId() != "fixture" || req.GetRef().GetResourceId().GetSpaceId() != b.space {
+		return &gateway.InitiateFileDownloadResponse{Status: &rpc.Status{Code: rpc.Code_CODE_NOT_FOUND}}, nil
+	}
+	res, err := b.provider.InitiateFileDownload(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	out := &gateway.InitiateFileDownloadResponse{Status: res.GetStatus()}
+	for _, p := range res.GetProtocols() {
+		token, err := rhttp.SignTransfer(p.GetDownloadEndpoint(), rhttp.TransferRead, b.secret, time.Now().Add(time.Minute))
+		if err != nil {
+			return nil, err
+		}
+		out.Protocols = append(out.Protocols, &gateway.FileDownloadProtocol{Protocol: p.GetProtocol(), DownloadEndpoint: b.readEndpoint, Token: token})
 	}
 	return out, nil
 }
@@ -110,10 +147,24 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 		return h
 	}
 	receiver := makeReceiver(upload.NewCoordinator(fs, store, "", nil))
+	readManager, err := spaces.New(nil, nil, nil, &logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readHandler, err := readManager.Handler(upload.NewCoordinator(fs, store, "", nil), fs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var mu sync.RWMutex
 	storageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.RLock()
 		defer mu.RUnlock()
+		if strings.HasPrefix(r.URL.Path, "/spaces/") {
+			// Fixture-only provider user context, not production auth middleware.
+			// The real driver still evaluates its permission decision.
+			http.StripPrefix("/spaces", readHandler).ServeHTTP(w, r.WithContext(ctxpkg.ContextSetUser(r.Context(), user)))
+			return
+		}
 		// Match the imported dataprovider's protocol-prefix dispatch.
 		// The TUS manager expects the remaining session path, not /tus/id.
 		if !strings.HasPrefix(r.URL.Path, "/tus/") {
@@ -150,6 +201,8 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer transfer.Close()
+	readGateway := httptest.NewServer(transfer.Handler())
+	defer readGateway.Close()
 	router := chi.NewRouter()
 	server := httptest.NewTLSServer(router)
 	defer server.Close()
@@ -167,8 +220,9 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bridge := graphTusBridge{provider: providerService, origin: server.URL, secret: secret, space: space, readEndpoint: readGateway.URL}
 	graphService, err := graph.NewService(graph.Config(cfg), graph.Logger(gl), graph.Metrics(m),
-		graph.WithGatewaySelector(graphTusSelector{graphTusBridge{provider: providerService, origin: server.URL, secret: secret, space: space}}),
+		graph.WithGatewaySelector(graphTusSelector{bridge}),
 		graph.EventsPublisher(&mocks.Publisher{}), graph.WithIdentityBackend(&identitymocks.Backend{}))
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +234,18 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 		graphService.CreateUploadSession(w, r)
 	})
 	router.Handle("/data/*", transfer.Handler())
+	dav, err := ocdav.NewWith(&davconfig.Config{Timeout: 5, PublicURL: server.URL}, nil, &logger, graphTusSelector{bridge})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dav.Close()
+	router.Handle("/dav/spaces/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture-user" {
+			w.WriteHeader(401)
+			return
+		}
+		dav.Handler().ServeHTTP(w, r.WithContext(ctxpkg.ContextSetUser(r.Context(), user)))
+	}))
 	request := func(method, path string, headers map[string]string, body []byte) (int, http.Header, []byte) {
 		t.Helper()
 		req, err := http.NewRequest(method, server.URL+path, bytes.NewReader(body))
@@ -295,6 +361,53 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 	id, hash := readExclusiveFixture(t, ctx, fs, space, "resume.txt")
 	if admittedID != sid+"!"+id || hash != sha256.Sum256([]byte("abcdef")) {
 		t.Fatal("readback mismatch")
+	}
+	// Exercise the same DAV resource URL used by the web client, across
+	// real DAV, CS3 storageprovider, signed gateway, spaces manager and blob.
+	davPath := "/dav/spaces/" + admittedID
+	code, _, body := request("GET", davPath, nil, nil)
+	if code != 401 || len(body) != 0 {
+		t.Fatal("unauthenticated read admitted")
+	}
+	auth := map[string]string{"Authorization": "Bearer fixture-user"}
+	code, h, body := request("GET", davPath, auth, nil)
+	tag := h.Get("ETag")
+	if code != 200 || h.Get("OC-FileId") != admittedID || h.Get("Content-Length") != "6" || h.Get("Content-Range") != "" || tag == "" || strings.HasPrefix(tag, "W/") || sha256.Sum256(body) != sha256.Sum256([]byte("abcdef")) {
+		t.Fatalf("HTTP readback identity/length/hash mismatch: status %d", code)
+	}
+	code, h, body = request("GET", davPath, map[string]string{"Authorization": "Bearer fixture-user", "If-Match": tag, "Range": "bytes=2-4", "If-Range": tag}, nil)
+	if code != 206 || h.Get("OC-FileId") != admittedID || h.Get("ETag") != tag || h.Get("Content-Range") != "bytes 2-4/6" || string(body) != "cde" {
+		t.Fatalf("HTTP range mismatch: %d", code)
+	}
+	code, _, body = request("GET", davPath, map[string]string{"Authorization": "Bearer fixture-user", "If-Match": "fixture-stale"}, nil)
+	if code != 412 || len(body) != 0 {
+		t.Fatalf("stale read status=%d", code)
+	}
+	code, _, body = request("GET", davPath, map[string]string{"Authorization": "Bearer fixture-user", "If-None-Match": tag}, nil)
+	if code != 304 || len(body) != 0 {
+		t.Fatalf("conditional read status=%d", code)
+	}
+	permissions.downloadDenied.Store(true)
+	code, _, body = request("GET", davPath, auth, nil)
+	permissions.downloadDenied.Store(false)
+	if code != 403 || len(body) != 0 {
+		t.Fatalf("revoked read status=%d", code)
+	}
+	// Issue a real provider read target then try to alter it at the data boundary.
+	dl, err := bridge.InitiateFileDownload(ctx, &provider.InitiateFileDownloadRequest{Ref: &provider.Reference{ResourceId: &provider.ResourceId{StorageId: "fixture", SpaceId: space, OpaqueId: id}, Path: "."}})
+	if err != nil || dl.GetStatus().GetCode() != rpc.Code_CODE_OK || len(dl.GetProtocols()) != 1 {
+		t.Fatal("read capability unavailable")
+	}
+	readPath := "/data/" + dl.GetProtocols()[0].GetToken()
+	for _, q := range []string{"?filename=../race.txt", "?%66ilename=other", "?filename=one&filename=two"} {
+		code, _, body = request("GET", readPath+q, nil, nil)
+		if code != 403 || len(body) != 0 {
+			t.Fatal("unsigned download query admitted")
+		}
+	}
+	code, h, body = request("GET", readPath, nil, nil)
+	if code != 200 || h.Get("OC-FileId") != admittedID || sha256.Sum256(body) != hash {
+		t.Fatal("signed download readback mismatch")
 	}
 	empty()
 	if code, _ := patch(path, 3, "def"); code >= 200 && code < 300 {
