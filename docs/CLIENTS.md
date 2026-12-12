@@ -1,0 +1,22 @@
+# First-party Drive clients
+
+The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Neither client has connected account, cloud explorer, upload, sync, sharing or production release capability yet.
+
+## Verified shared UI input
+
+- Source: GoreeCloud/gc-ui protected main, revision 9ed54a850e84b0ded6dfe03d71efe1db07d65e74, resolved through authenticated GitHub metadata on 2026-12-12.
+- All 46 consumed files are copied verbatim, including complete web source, canonical tokens, complete Android Material 3 Expressive source project, and original MIT license. See third_party/gc-ui/SOURCE.json.
+- Web uses actual shared CSS and theme functions; Android compiles the shared expressive module as a source composite, not an invented published Maven coordinate. Android uses the opt-in Lagoon palette; web uses neutral with OS appearance. These design choices are development defaults pending founder visual acceptance.
+- Re-resolve protected main before qualification, compare exact upstream files, check current upstream CI, review changes, rebuild, test accessibility and upgrade through a reviewed dependency update. Never fetch mutable UI code at application runtime. A stale pin is not release eligible.
+
+## Development
+
+Web: Node 24, no package downloads. Run node --test apps/web/test/integrity.test.mjs and node apps/web/build.mjs, then serve only apps/web/dist on a private local HTTP loopback origin for development or HTTPS for a qualified deployment. WebCrypto needs a secure context. The current 32 MiB cap bounds whole-file browser buffering. No service worker, persistence, external runtime calls or telemetry.
+
+Android: JDK 17, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.2.10 (matches the imported library), Android SDK 37.1, min SDK 26. Run gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug. The 1 GiB cap, 64 KiB streaming buffer, coroutine IO dispatcher and cancellation checks bound local processing. The chosen Android document provider may independently fetch a file; Drive has no INTERNET permission, persistent URI grant, analytics or broad storage permission. Cleartext traffic and Android backup are disabled. The original Drive Apache-2.0 and GC UI MIT license texts are included in the development APK; complete transitive dependency notices remain a release gate. Debug signing is not release signing. AGP emits a compatibility warning for SDK 37.1; do not suppress it as a substitute for qualification.
+
+The initial APK is not a production cloud client. Device/emulator interaction, screen reader, adaptive layouts, font scaling, accessibility and independent visual review remain release gates.
+
+## Integration order
+
+Use existing authenticated Graph and WebDAV interfaces, verified Identity login and scoped tokens; implement account isolation, paginated browsing and permissions first. Add conditional transfer and verified resumption, explicit offline state, durable sync journal, conflict preservation, revisions and trash; do not bypass the backend authorization layer. Follow MIPS and privacy-by-design requirements. No private endpoint, credential or family data is compiled into a public client.

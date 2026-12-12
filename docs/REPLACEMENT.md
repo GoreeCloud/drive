@@ -1,0 +1,34 @@
+# OpenCloud replacement qualification
+
+Drive will replace a functioning self-hosted OpenCloud installation only after independent Stable qualification and explicit founder acceptance. This development repository must contain no production endpoints, credentials, volume paths, backups or personal inventory. Exact source environment and migration evidence belong to authorized private canonical records.
+
+## Migration evidence
+
+An offline read-only content parity comparator is implemented:
+
+    python3 -B scripts/drive/migration_compare.py source.json target.json
+
+Each independently collected, complete file inventory must use schema 1 with a files array; each record has path (exact relative POSIX path), size (nonnegative integer bytes), sha256 (64 lowercase hex). Example fictional manifest:
+
+    {"schema":1,"files":[{"path":"example.txt","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}
+
+The utility rejects duplicate fields and paths, invalid path segments, invalid digest/size, oversized inventories and malformed schema. It outputs aggregate counts only and exits 0 for content parity, 1 for differences, 2 for invalid/unreadable inputs. It does not generate inventories, establish their completeness, scan live data, verify directories, symlinks, ACLs, owners, IDs, links, revisions, trash, timestamps or metadata. Matching two empty/incomplete inventories is not a successful migration. Use independently collected frozen-source and restored-target inventories, private immutable evidence, and separately verify all metadata and recovery gates. For a large inventory beyond limits, design independently validated partition/coverage reconciliation before use.
+
+## Required cutover gates (not yet satisfied)
+
+1. Inventory actual deployment and dependencies, storage format, version compatibility, authentication, app tokens, permissions, external integrations, backups and restoration rights; do not change live storage.
+2. Build fully packaged independently branded server, including required generated assets and supported cryptographic build configuration; audit dependencies, licenses, vulnerabilities and secrets. Validate both new native clients and existing integrations.
+3. Create independent encrypted backup and prove restoration into a separate environment. Use a consistent point-in-time snapshot with preserved storage ownership, metadata, revisions, trash, permissions, identities and sharing semantics. Never mount the live data volume read-write from a candidate.
+4. Rehearse version transition in an isolated, non-public environment; independently verify full file content and metadata, auth denial, identity/permission boundaries, user-visible behavior, transfers, concurrency, recovery, performance and all six MIPS.
+5. Verify rollback including handling of writes after cutover. Keep old authoritative service and recovery snapshots until approved controlled maintenance window; freeze or reconcile writers, repeat parity, prove restored access and monitor. Separate explicit founder acceptance changes canonical authority. Retirement/destruction is a separate exact-target authorization; no automatic deletion.
+
+## Competitive acceptance objectives
+
+These are engineering objectives, not unsupported claims of superiority.
+
+- Dropbox documents selective sync, offline files and version recovery: https://help.dropbox.com/en-us/sync/selective-sync-overview and https://help.dropbox.com/delete-restore/version-history-overview. Require explicit offline state, never silently delete local files to resolve sync and test independently recoverable conflicts.
+- Google Drive documents offline access and version history: https://support.google.com/drive/answer/2375012 and https://support.google.com/drive/answer/2409045. Require predictable offline and account separation with visible recovery state and safe content portability.
+- OpenCloud documents Spaces, WebDAV and other interoperability protocols: https://docs.opencloud.eu/docs/admin/features/. Preserve practical feature compatibility and test upgrades and migration rather than replacing working protocol contracts.
+- MEGA's published app describes user-controlled encryption and recovery-key dependence: https://play.google.com/store/apps/details?id=mega.privacy.android.app. Require a reviewed private-space threat model and recoverable, opt-in end-to-end encryption based on established libraries/protocols, never homemade cryptography.
+
+Measure improvements with reproducible workloads: large files, interrupted transfer recovery, simultaneous updates, selective sync, offline reopen, full restore, storage overhead, client responsiveness, access-control negatives and accessibility. No advertising, tracking or artificial feature paywalls. Actual hardware/storage limits and optional encryption tradeoffs remain explicit.

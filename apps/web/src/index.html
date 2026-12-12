@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GoreeCloud Drive · Integrity</title>
+<link rel="stylesheet" href="./gc-ui/tokens.css">
+<link rel="stylesheet" href="./gc-ui/components.css">
+<link rel="stylesheet" href="./drive.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body class="gc-app">
+<header class="drive-header">
+  <div><strong>GoreeCloud Drive</strong><p>Private file workspace</p></div>
+  <span class="gc-badge">Local-only development</span>
+</header>
+<main class="drive-main">
+  <div class="drive-intro">
+    <p class="drive-eyebrow">Drive Integrity</p>
+    <h1 class="gc-display">Know your files are intact.</h1>
+    <p>Calculate a file fingerprint or compare it with a trusted SHA-256 value. Your selected file is processed on this device, never uploaded by this app.</p>
+  </div>
+  <section class="drive-workspace" aria-labelledby="verify-title">
+    <h2 id="verify-title" class="gc-section-title">Verify a file</h2>
+    <form id="verify-form">
+      <div class="gc-field">
+        <label for="file">Choose file</label>
+        <input class="gc-input" id="file" type="file" required aria-describedby="file-hint">
+        <span id="file-hint" class="gc-field__hint">Up to 32 MiB in this browser build.</span>
+      </div>
+      <div class="gc-field">
+        <label for="expected">Expected SHA-256 (optional)</label>
+        <input class="gc-input" id="expected" autocomplete="off" spellcheck="false" maxlength="64" placeholder="64 hexadecimal characters">
+        <span class="gc-field__hint">Leave blank to calculate the fingerprint only.</span>
+      </div>
+      <div class="drive-actions">
+        <button class="gc-button" type="submit" id="run">Check integrity</button>
+        <button class="gc-button gc-button--outline" type="button" id="clear">Clear</button>
+      </div>
+    </form>
+    <div id="status" class="gc-alert" role="status" aria-live="polite">Choose a file to begin.</div>
+    <section id="result" hidden aria-labelledby="result-title">
+      <h3 id="result-title">Fingerprint</h3>
+      <output id="digest" class="drive-digest"></output>
+      <p id="size"></p>
+    </section>
+  </section>
+  <p class="drive-note">This is an offline integrity tool, not a connected cloud file manager. A hash is not a digital signature or proof of origin.</p>
+</main>
+</body>
+</html>

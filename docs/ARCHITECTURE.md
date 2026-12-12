@@ -10,13 +10,16 @@ Preserve the tested upstream directory and Go package relationships during initi
 | vendor/ | Vendored Go dependencies and notices |
 | tests/ | Existing upstream test suites and fixtures |
 | deployments/, scripts/, devtools/ | Existing developer and deployment support; review before execution |
+| apps/web/ and apps/android/ | Independent native client development foundations |
+| third_party/gc-ui/ | Immutable shared UI sources and original license |
+| scripts/drive/ | Offline migration and shared UI source verification |
 | docs/ | GoreeCloud architecture and product documentation plus retained upstream ADRs |
 | docs/upstream/ | Original README, contribution guidance and inactive GitHub configuration |
 
-Future native applications belong in separately identified app directories when real implementation is introduced. They consume authenticated service APIs (WebDAV, graph and supported sharing/transfer contracts), never access storage internals directly. Preserve authorization at the service boundary and test client interoperability. Upstream web assets and built-in identity UI remain compatibility components; no new native interface is implemented in this import.
+The initial native clients have local file integrity functionality. Future connected capabilities consume authenticated service APIs (WebDAV, graph and supported sharing/transfer contracts), never access storage internals directly. Preserve authorization at the service boundary and test client interoperability. Upstream web assets and built-in identity UI remain compatibility components; the independent client foundations are implemented but not connected to the cloud.
 
 ## Mandatory Integrated Platform Systems
 
-All six require qualification before Anchor eligibility. GoreeCloud UI applies to future native and web experiences; Mesh to scoped interoperability and service discovery; Identity to authentication and authorization; Open Sync to applicable application state, without duplicating file synchronization authority; Wardveil to cybersecurity and vulnerability management; GoreeShield to privacy and data protection. Integration of each is pending and must be tested, not inferred from upstream functionality.
+All six require qualification before Anchor eligibility. GoreeCloud UI applies to future native and web experiences; Mesh to scoped interoperability and service discovery; Identity to authentication and authorization; Open Sync to applicable application state, without duplicating file synchronization authority; Wardveil to cybersecurity and vulnerability management; GoreeShield to privacy and data protection. Shared UI source integration exists for both local client foundations; visual and device acceptance remain pending. The other five MIPS are not yet qualified.
 
 External installations must be independently configured. Do not embed private endpoints, credentials, family data or production service access.

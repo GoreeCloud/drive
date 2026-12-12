@@ -1,0 +1,10 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { checkIntegrity, MAX_BYTES } from "../src/integrity.mjs";
+const abc="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+test("known SHA-256", async()=>assert.deepEqual(await checkIntegrity(new Blob(["abc"])),{digest:abc,bytes:3,match:null}));
+test("uppercase expected matches", async()=>assert.equal((await checkIntegrity(new Blob(["abc"]),abc.toUpperCase())).match,true));
+test("mismatch is not success", async()=>assert.equal((await checkIntegrity(new Blob(["abd"]),abc)).match,false));
+test("invalid digest rejects before reading", async()=>await assert.rejects(checkIntegrity(new Blob(["abc"]),"bad"),/64 hexadecimal/));
+test("oversized file rejected", async()=>await assert.rejects(checkIntegrity(new Blob([new Uint8Array(MAX_BYTES+1)])),/32 MiB/));
+test("empty file", async()=>assert.equal((await checkIntegrity(new Blob([]))).digest,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));

@@ -17,3 +17,8 @@ GoreeCloud Drive is maintained independently by GoreeCloud, based on the Apache-
 - [Upstream README](docs/upstream/README.md) · [Upstream contribution guidance](docs/upstream/CONTRIBUTING.md)
 
 The source is licensed under [Apache License 2.0](LICENSE), with separate component and dependency licenses preserved where applicable. External deployments must use their own infrastructure, accounts, identity provider, storage, credentials and configuration. Public source access does not grant access to GoreeCloud's private services. No production migration, runtime qualification, Stable or Anchor status is claimed.
+
+## First-party clients and replacement qualification
+
+- [Web and Android development clients](docs/CLIENTS.md)
+- [OpenCloud replacement qualification](docs/REPLACEMENT.md)
