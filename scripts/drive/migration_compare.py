@@ -10,6 +10,9 @@ import unicodedata
 
 MAX_ENTRIES = 200_000
 MAX_DEPTH = 64
+MAX_XATTRS = 128
+MAX_XATTR_BYTES = 65536
+MAX_TOTAL_XATTR_BYTES = 64 * 1024 * 1024
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_FILES = 100_000
@@ -65,20 +68,46 @@ def compare(source, target):
             "content_parity": changed == missing == extra == 0}
 
 
-def load_metadata_manifest(stream):
+def valid_xattr_name(name):
+    return (isinstance(name, str) and 0 < len(name.encode("utf-8")) <= 255
+            and "." in name and all(name.split(".", 1))
+            and all(unicodedata.category(c) not in ("Cc", "Cs") for c in name))
+
+
+def validate_xattrs(attributes):
+    if not isinstance(attributes, list) or len(attributes) > MAX_XATTRS:
+        raise ValueError("invalid extended attributes")
+    previous = None
+    total = 0
+    for attr in attributes:
+        if not isinstance(attr, dict) or set(attr) != {"name", "size", "sha256"}:
+            raise ValueError("invalid extended attribute fields")
+        name, size, digest = attr["name"], attr["size"], attr["sha256"]
+        if (not valid_xattr_name(name) or (previous is not None and name <= previous)
+                or type(size) is not int or not 0 <= size <= MAX_XATTR_BYTES
+                or not isinstance(digest, str) or not SHA256.fullmatch(digest)):
+            raise ValueError("invalid extended attribute")
+        previous = name
+        total += size
+    return total
+
+
+def load_metadata_manifest(stream, *, xattrs=False):
     data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError("manifest exceeds size limit")
     manifest = json.loads(data, object_pairs_hook=unique_object)
     if (not isinstance(manifest, dict) or set(manifest) != {"schema", "entries"}
-            or type(manifest["schema"]) is not int or manifest["schema"] != 2):
+            or type(manifest["schema"]) is not int or manifest["schema"] != (3 if xattrs else 2)):
         raise ValueError("unsupported metadata manifest schema")
     entries = manifest["entries"]
     if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_ENTRIES + 1:
         raise ValueError("invalid entry inventory")
     records = {}
-    files = 0
+    files = total_attrs = 0
     common = {"path", "kind", "mode", "uid", "gid", "mtime_ns"}
+    if xattrs:
+        common.add("xattrs")
     for record in entries:
         if not isinstance(record, dict) or record.get("kind") not in ("file", "directory"):
             raise ValueError("invalid entry type")
@@ -104,6 +133,10 @@ def load_metadata_manifest(stream):
                     or not isinstance(record["sha256"], str)
                     or not SHA256.fullmatch(record["sha256"])):
                 raise ValueError("invalid file metadata")
+        if xattrs:
+            total_attrs += validate_xattrs(record["xattrs"])
+            if total_attrs > MAX_TOTAL_XATTR_BYTES:
+                raise ValueError("extended attribute budget exceeded")
         records[path] = record
     if "" not in records or records[""]["kind"] != "directory":
         raise ValueError("missing root directory")
@@ -116,9 +149,9 @@ def load_metadata_manifest(stream):
     return records
 
 
-def compare_metadata(source, target):
+def compare_metadata(source, target, *, xattrs=False):
     common = set(source) & set(target)
-    type_changed = content_changed = metadata_changed = 0
+    type_changed = content_changed = metadata_changed = xattr_changed = acl_changed = 0
     for path in common:
         a, b = source[path], target[path]
         if a["kind"] != b["kind"]:
@@ -128,31 +161,47 @@ def compare_metadata(source, target):
             content_changed += 1
         if any(a[field] != b[field] for field in ("mode", "uid", "gid", "mtime_ns")):
             metadata_changed += 1
+        if xattrs:
+            aa = {v["name"]: v for v in a["xattrs"]}
+            bb = {v["name"]: v for v in b["xattrs"]}
+            changed = {name for name in aa.keys() | bb.keys() if aa.get(name) != bb.get(name)}
+            if changed:
+                xattr_changed += 1
+            if changed & {"system.posix_acl_access", "system.posix_acl_default"}:
+                acl_changed += 1
     missing, extra = len(set(source) - set(target)), len(set(target) - set(source))
-    return {"source_entries": len(source), "target_entries": len(target),
+    result = {"source_entries": len(source), "target_entries": len(target),
             "missing": missing, "extra": extra, "type_changed": type_changed,
             "content_changed": content_changed, "metadata_changed": metadata_changed,
             "posix_parity": not any((missing, extra, type_changed, content_changed, metadata_changed))}
+    if xattrs:
+        result.update(xattr_changed=xattr_changed, acl_changed=acl_changed,
+                      visible_metadata_parity=result["posix_parity"] and xattr_changed == 0)
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=pathlib.Path)
     parser.add_argument("target", type=pathlib.Path)
-    parser.add_argument("--metadata", action="store_true", help="require schema 2 POSIX manifests")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--metadata", action="store_true", help="require schema 2 POSIX manifests")
+    mode.add_argument("--xattrs", action="store_true", help="require schema 3 visible Linux attributes")
     args = parser.parse_args()
-    loader = load_metadata_manifest if args.metadata else load_manifest
+    metadata = args.metadata or args.xattrs
+    loader = (lambda stream: load_metadata_manifest(stream, xattrs=args.xattrs)) if metadata else load_manifest
     try:
         with args.source.open("rb") as stream:
             source = loader(stream)
         with args.target.open("rb") as stream:
             target = loader(stream)
-        result = compare_metadata(source, target) if args.metadata else compare(source, target)
+        result = compare_metadata(source, target, xattrs=args.xattrs) if metadata else compare(source, target)
     except (OSError, ValueError, RecursionError, UnicodeError):
         print("Invalid or unreadable migration manifest.", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True))
-    return 0 if result["posix_parity" if args.metadata else "content_parity"] else 1
+    key = "visible_metadata_parity" if args.xattrs else "posix_parity" if metadata else "content_parity"
+    return 0 if result[key] else 1
 
 if __name__ == "__main__":
     sys.exit(main())

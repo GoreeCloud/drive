@@ -86,3 +86,26 @@ this contract. Metadata mode does not make a changing filesystem a snapshot.
 Do not grant broader access, change ownership or repair files automatically.
 Root input containing a parent traversal component is now rejected before
 opening anything, avoiding lexical normalization of a symlink/parent path.
+
+## Opt-in Linux visible extended attributes and POSIX ACLs (schema 3)
+
+Use --xattrs instead of --metadata for both collectors and the comparator.
+Schema 3 includes schema 2 fields plus a sorted inventory of every extended
+attribute visible to the invoking Linux identity, with byte length and SHA-256
+of its raw value; raw values are never printed. Linux access/default POSIX ACL
+xattrs are compared byte-for-byte, not translated into a different identity
+namespace. The aggregate report separately counts entries with changed
+attributes and entries with changed POSIX ACL attributes; these counts overlap.
+Exit 0 requires visible_metadata_parity, not merely posix_parity. Missing attributes are reported as differences. Failed reads, reported unsupported
+filesystem operations, duplicate names and resource budget violations refuse
+collection or comparison. Bounds: 128 attributes per
+entry, 64 KiB per value and 64 MiB aggregate raw attribute bytes, in addition
+to existing manifest and content limits. Keep attribute names and hashes
+private; hashes are not encryption and may reveal low-entropy values.
+
+Linux can hide namespaces from unprivileged callers, and an empty listing is
+not proof that all security/trusted attributes are absent. Establish equivalent
+authorized identities and filesystem capabilities independently; do not elevate
+privilege merely to run this tool. This does not verify effective access,
+application ACLs, security policy behavior or all backup metadata. Tests use
+disposable synthetic Linux xattrs and native POSIX ACLs; no live volume writes.
