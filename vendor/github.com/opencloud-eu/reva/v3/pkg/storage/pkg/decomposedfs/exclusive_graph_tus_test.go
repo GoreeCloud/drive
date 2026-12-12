@@ -22,6 +22,7 @@ import (
 	rpc "github.com/cs3org/go-cs3apis/cs3/rpc/v1beta1"
 	provider "github.com/cs3org/go-cs3apis/cs3/storage/provider/v1beta1"
 	"github.com/go-chi/chi/v5"
+	"github.com/gofrs/flock"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/opencloud-eu/opencloud/pkg/log"
 	"github.com/opencloud-eu/opencloud/pkg/shared"
@@ -133,7 +134,7 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 	// only the already-created test directory.
 	svc, err := storageprovider.New(map[string]interface{}{
 		"driver": driverName, "drivers": map[string]interface{}{driverName: map[string]interface{}{}},
-		"mount_id": "fixture", "data_server_url": storageServer.URL, "upload_directory": dir,
+		"mount_id": "fixture", "data_server_url": storageServer.URL, "upload_directory": dir, "upload_expiration": 3600,
 	}, nil, &logger)
 	if err != nil {
 		t.Fatal(err)
@@ -333,4 +334,100 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 	permissions.denied.Store(false)
 	missing("revoked.txt")
 	empty()
+	canceled := create("cancel.txt", "Bearer fixture-user", 200)
+	if code, _ := patch(canceled, 0, "abc"); code != 204 {
+		t.Fatalf("partial cancellation fixture: %d", code)
+	}
+	sessions, err := store.List(ctx)
+	if err != nil || len(sessions) != 1 {
+		t.Fatal("expected one staging session")
+	}
+	staged := sessions[0]
+	lock := flock.New(staged.BinPath(), flock.SetFlag(os.O_RDWR))
+	locked, err := lock.TryLock()
+	if err != nil || !locked {
+		t.Fatal("fixture disk lock unavailable")
+	}
+	code, _, _ = request("DELETE", canceled, map[string]string{"Tus-Resumable": "1.0.0"}, nil)
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if code != 423 {
+		t.Fatalf("locked cancellation status=%d", code)
+	}
+	head(canceled, "3")
+	if code, _, _ := request("DELETE", canceled, map[string]string{"Tus-Resumable": "1.0.0"}, nil); code != 204 {
+		t.Fatalf("cancel status=%d", code)
+	}
+	missing("cancel.txt")
+	empty()
+	if code, _, _ := request("DELETE", canceled, map[string]string{"Tus-Resumable": "1.0.0"}, nil); code != 404 {
+		t.Fatalf("cancel replay status=%d", code)
+	}
+	if code, _ := patch(canceled, 3, "def"); code != 404 {
+		t.Fatalf("canceled PATCH status=%d", code)
+	}
+	if code, _, _ := request("DELETE", path, map[string]string{"Tus-Resumable": "1.0.0"}, nil); code != 404 {
+		t.Fatalf("published cancellation status=%d", code)
+	}
+	got, hash = readExclusiveFixture(t, ctx, fs, space, "resume.txt")
+	if got != id || hash != sha256.Sum256([]byte("abcdef")) {
+		t.Fatal("published data changed on cancellation")
+	}
+	first := create("cancel-race.txt", "Bearer fixture-user", 200)
+	second := create("cancel-race.txt", "Bearer fixture-user", 200)
+	if code, _ := patch(second, 0, "bbb"); code != 204 {
+		t.Fatal("second session staging failed")
+	}
+	if code, _ := patch(first, 0, "aaaaaa"); code != 204 {
+		t.Fatal("first session publication failed")
+	}
+	raceID, raceHash := readExclusiveFixture(t, ctx, fs, space, "cancel-race.txt")
+	if code, _, _ := request("DELETE", second, map[string]string{"Tus-Resumable": "1.0.0"}, nil); code != 204 {
+		t.Fatalf("competing cancellation status=%d", code)
+	}
+	got, hash = readExclusiveFixture(t, ctx, fs, space, "cancel-race.txt")
+	if got != raceID || hash != raceHash || hash != sha256.Sum256([]byte("aaaaaa")) {
+		t.Fatal("cancellation modified winner")
+	}
+	empty()
+	expired := create("expired.txt", "Bearer fixture-user", 200)
+	if code, _ := patch(expired, 0, "abc"); code != 204 {
+		t.Fatal("expiry fixture staging failed")
+	}
+	sessions, err = store.List(ctx)
+	if err != nil || len(sessions) != 1 {
+		t.Fatal("expected persisted expiry fixture")
+	}
+	staged = sessions[0]
+	if !staged.Expires().After(time.Now()) {
+		t.Fatal("provider expiry absent")
+	}
+	// Set an elapsed persisted deadline deterministically while keeping the
+	// signed transport capability valid, then reconstruct the receiver.
+	staged.SetMetadata("expires", "1")
+	if err := staged.Persist(ctx); err != nil {
+		t.Fatal(err)
+	}
+	replacement = makeReceiver(upload.NewCoordinator(fs, upload.NewFileStore(dir, upload.TokenOptions{}, &logger), "", nil))
+	mu.Lock()
+	receiver = replacement
+	mu.Unlock()
+	for _, method := range []string{"HEAD", "PATCH", "DELETE"} {
+		headers := map[string]string{"Tus-Resumable": "1.0.0"}
+		var body []byte
+		if method == "PATCH" {
+			headers["Upload-Offset"] = "3"
+			headers["Content-Type"] = "application/offset+octet-stream"
+			body = []byte("def")
+		}
+		if code, _, _ := request(method, expired, headers, body); code != 410 {
+			t.Fatalf("expired %s status=%d", method, code)
+		}
+	}
+	missing("expired.txt")
+	if b, err := os.ReadFile(staged.BinPath()); err != nil || string(b) != "abc" {
+		t.Fatal("expired staged data changed")
+	}
+	// No automatic garbage collection: fixture cleanup is owned by t.TempDir.
 }

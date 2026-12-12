@@ -117,6 +117,9 @@ func NewCoordinatorFromConfig(uploadDir string, driverConf map[string]interface{
 // InitiateUpload resolves the target, then creates and persists the session that
 // bytes are appended to.
 func (c *coordinator) InitiateUpload(ctx context.Context, ref *provider.Reference, uploadLength int64, metadata map[string]string) (map[string]string, error) {
+	if sessionExpired(metadata, time.Now()) {
+		return nil, errtypes.BadRequest("invalid or expired upload deadline")
+	}
 	if err := c.checkExclusiveUpload(metadata["if-none-match"], chunking.IsChunked(ref.GetPath())); err != nil {
 		return nil, err
 	}
@@ -243,6 +246,12 @@ func (c *coordinator) Upload(ctx context.Context, req Request, uff FinishedFunc)
 	if err != nil {
 		return nil, err
 	}
+	if sessionExpired(session.Metadata(), time.Now()) {
+		return nil, errtypes.PermissionDenied("upload session expired")
+	}
+	if session.Status() != SessionStatusUploading {
+		return nil, errtypes.Aborted("upload is not accepting bytes")
+	}
 	if err := c.checkExclusiveUpload(session.Metadata()["if-none-match"], session.Chunk() != ""); err != nil {
 		return nil, err
 	}
@@ -316,6 +325,12 @@ func (c *coordinator) Upload(ctx context.Context, req Request, uff FinishedFunc)
 func (c *coordinator) finishUpload(ctx context.Context, session Session) (*provider.ResourceInfo, error) {
 	// a client that goes away must not leave the upload half finished
 	ctx = context.WithoutCancel(ctx)
+	if sessionExpired(session.Metadata(), time.Now()) {
+		return nil, errtypes.PermissionDenied("upload session expired")
+	}
+	if session.Status() != SessionStatusUploading {
+		return nil, errtypes.Aborted("upload is not accepting bytes")
+	}
 	// Check the real staged size before checksum calculation and storage
 	// preparation. Both simple and resumable exclusive paths reach here.
 	if session.Metadata()["if-none-match"] == "*" {
@@ -348,6 +363,10 @@ func (c *coordinator) finishUpload(ctx context.Context, session Session) (*provi
 	if info.IfNoneMatch == "*" && info.NodeExisted {
 		session.Cleanup(ctx, true, true)
 		return nil, errtypes.Aborted("exclusive upload target already exists")
+	}
+	// Recheck after checksum calculation, before touching or preparing a node.
+	if sessionExpired(session.Metadata(), time.Now()) {
+		return nil, errtypes.PermissionDenied("upload session expired")
 	}
 	// A driver whose PrepareUpload creates a new file's node is told where it goes,
 	// under the id minted at initiate. Any other is handed one TouchFile created.

@@ -248,3 +248,72 @@ unused imports after refactoring; corrected without relaxing tests.
 The previous exact revisions 4258f3b3 and c0086129 (attempt 2) both
 passed all three hosted jobs. The expanded backend workflow runs the
 shared scope, issuer and proxy regressions.
+
+## Persisted deadline and incomplete-session cancellation — 2026-12-12
+
+The storage provider already records the configured upload expiration as
+Unix seconds, but the transfer coordinator did not enforce that persisted
+deadline independently of the signed capability. New admission rejects
+malformed or elapsed deadlines, including exact equality with current
+time. Missing expiration remains the existing configuration-disabled
+contract. Present values must be canonical positive integer seconds.
+The persisted deadline is now carried through the session metadata view.
+Simple PUT, TUS lookup/info/read, chunk admission and completion check
+the deadline; the completion path rechecks before node preparation after
+checksum work. An expired unprocessed TUS session returns 410 when reached
+with a still-valid transfer credential, and an expired simple PUT is
+permission-denied (403 at the existing simple HTTP handler). An expired
+JWT can be rejected before session lookup. No new expiry configuration
+or token format is introduced.
+
+Mutation requires uploading status. Processing sessions can still be
+read under the separate read-scoped postprocessing capability, but
+cannot be modified or cancelled through the TUS adapter. The exclusive
+path rejects deferred-length mutation and concatenation. Exclusive
+cancellation takes the existing staging-file flock without creating
+the file, reloads the latest persisted state and size while locked,
+and removes only incomplete staging bytes and metadata. It refuses
+fully staged, processing, inconsistent or expired sessions. It never
+calls node rollback or file deletion for exclusive cancellation.
+Chunk writes open the lock without creation and check that the open
+file still matches the staging inode. Cancellation success requires
+confirmed removal of the session metadata. Nonexclusive cancellation
+retains the existing rollback path for active incomplete sessions
+with reconstructed actor context; legacy/deferred client compatibility
+is not independently qualified.
+
+The loopback Graph/TUS fixture uses the storage provider's configured
+future deadline, then deterministically sets an elapsed persisted
+deadline and reconstructs the receiver while its synthetic transfer
+credential remains valid. HEAD/PATCH/DELETE return 410 and the staged
+bytes and destination absence remain unchanged. Cancellation while the
+file lock is held returns 423, then succeeds with 204 after release;
+replay and subsequent PATCH return 404. A completed upload's DELETE
+returns 404, and cancellation of an incomplete competitor preserves
+the published winner's exact resource identity and SHA-256. Unit tests
+exercise the exact deadline boundary, malformed metadata, reloaded
+expiry, simple PUT and finish refusal, processing reads and mutation
+refusal, and stale-adapter cancellation of a fully staged session.
+
+No automatic expired-session garbage collection is introduced. Expired
+or ambiguously completed staged data stays available for authorized
+reconciliation; cancellation cannot safely claim success for partial
+cleanup failure. A request that began before expiry may stage bytes
+after the deadline, but cannot enter node preparation after the final
+deadline check. An already-admitted commit or postprocessing operation
+is not forcibly interrupted. The local lock tests do not qualify
+distributed filesystem locking, process crash recovery, every legacy
+driver, asynchronous cleanup or production token renewal. Existing
+administrative expiration filtering and purge behavior are unchanged.
+Keep client upload controls disabled pending remaining security and
+authenticated HTTP readback gates. Rollback requires a reviewed source
+revert and session reconciliation before deployment.
+
+Validation: three deadline/cancellation unit tests plus the expanded
+Graph/TUS lifecycle test passed 20 repetitions in two packages; eight
+affected package suites and focused upload/decomposedfs vet passed.
+Initial test compilation failed on a non-comparable TUS error struct
+and a reused variable declaration; corrected without removing tests.
+The previous exact revision 4f81010a passed all three hosted jobs.
+The three focused upload unit tests also passed with Go's race detector;
+this is not a cross-process or distributed filesystem race qualification.

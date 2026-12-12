@@ -113,6 +113,9 @@ func (s *FileSession) GetReader(_ context.Context) (io.ReadCloser, error) {
 }
 
 func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reader) (int64, error) {
+	if sessionExpired(s.Metadata(), time.Now()) {
+		return 0, errtypes.PermissionDenied("upload session expired")
+	}
 	log := appctx.GetLogger(ctx)
 	file, err := os.OpenFile(s.binPath(), os.O_WRONLY|os.O_APPEND, defaultFilePerm)
 	if err != nil {
@@ -123,7 +126,7 @@ func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reade
 	// upload that another process handles on shared storage are kept out by a file lock.
 	// It is released only after the data is synced and the file closed, so the next
 	// holder sees the new size.
-	lock := flock.New(s.binPath())
+	lock := flock.New(s.binPath(), flock.SetFlag(os.O_RDWR))
 	locked, err := lock.TryLock()
 	if err != nil || !locked {
 		_ = file.Close()
@@ -145,6 +148,15 @@ func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reade
 	if err != nil {
 		log.Error().Err(err).Str("uploadid", s.info.ID).Msg("WriteChunk: error stating upload file")
 		return 0, err
+	}
+	// A cancellation may have removed the staging path between open and lock.
+	// Never write an unlinked or replaced staging inode.
+	current, err := os.Stat(s.binPath())
+	if err != nil || !os.SameFile(stat, current) {
+		return 0, tusd.ErrNotFound
+	}
+	if sessionExpired(s.Metadata(), time.Now()) {
+		return 0, errtypes.PermissionDenied("upload session expired")
 	}
 	if stat.Size() != offset {
 		log.Error().Str("uploadid", s.info.ID).Int64("offset", offset).Int64("size", stat.Size()).Msg("WriteChunk: upload file size does not match the offset")
@@ -279,6 +291,20 @@ func (s *FileSession) Executant() userpb.UserId {
 	}
 }
 
+// sessionExpired checks the persisted deadline, independently of transfer JWT
+// expiry. Missing metadata is the existing disabled-expiration contract.
+func sessionExpired(metadata map[string]string, now time.Time) bool {
+	raw, present := metadata["expires"]
+	if !present {
+		return false
+	}
+	seconds, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || seconds <= 0 || strconv.FormatInt(seconds, 10) != raw {
+		return true
+	}
+	return !now.Before(time.Unix(seconds, 0))
+}
+
 // Expires returns the upload expiry time.
 func (s *FileSession) Expires() time.Time {
 	var t time.Time
@@ -314,7 +340,7 @@ func (s *FileSession) Checksums() storage.UploadChecksums {
 
 // Metadata returns the upload metadata the coordinator passes to the driver.
 func (s *FileSession) Metadata() map[string]string {
-	return map[string]string{
+	metadata := map[string]string{
 		"providerID":          s.info.MetaData["providerID"],
 		"mtime":               s.info.MetaData["mtime"],
 		"nodeExists":          s.info.Storage["NodeExists"],
@@ -323,6 +349,10 @@ func (s *FileSession) Metadata() map[string]string {
 		"if-none-match":       s.info.MetaData["if-none-match"],
 		"if-unmodified-since": s.info.MetaData["if-unmodified-since"],
 	}
+	if expires, present := s.info.MetaData["expires"]; present {
+		metadata["expires"] = expires
+	}
+	return metadata
 }
 
 // SizeDiff returns the tree size change PrepareUpload propagated optimistically.
