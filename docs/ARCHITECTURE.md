@@ -1,0 +1,22 @@
+# Architecture and component boundaries
+
+Preserve the tested upstream directory and Go package relationships during initial import. Keep native client work separate from storage and authorization internals. Avoid wholesale renaming of module paths, environment variables, on-disk formats and protocol identifiers until compatibility and migration tests justify the change.
+
+| Component | Responsibility |
+| --- | --- |
+| opencloud/ | Server command and composition |
+| services/ | Storage, sharing, identity, WebDAV, graph, proxy, search and other upstream service implementations |
+| pkg/, internal/, protogen/ | Shared server libraries, internal implementation and generated protocol bindings |
+| vendor/ | Vendored Go dependencies and notices |
+| tests/ | Existing upstream test suites and fixtures |
+| deployments/, scripts/, devtools/ | Existing developer and deployment support; review before execution |
+| docs/ | GoreeCloud architecture and product documentation plus retained upstream ADRs |
+| docs/upstream/ | Original README, contribution guidance and inactive GitHub configuration |
+
+Future native applications belong in separately identified app directories when real implementation is introduced. They consume authenticated service APIs (WebDAV, graph and supported sharing/transfer contracts), never access storage internals directly. Preserve authorization at the service boundary and test client interoperability. Upstream web assets and built-in identity UI remain compatibility components; no new native interface is implemented in this import.
+
+## Mandatory Integrated Platform Systems
+
+All six require qualification before Anchor eligibility. GoreeCloud UI applies to future native and web experiences; Mesh to scoped interoperability and service discovery; Identity to authentication and authorization; Open Sync to applicable application state, without duplicating file synchronization authority; Wardveil to cybersecurity and vulnerability management; GoreeShield to privacy and data protection. Integration of each is pending and must be tested, not inferred from upstream functionality.
+
+External installations must be independently configured. Do not embed private endpoints, credentials, family data or production service access.

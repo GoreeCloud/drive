@@ -1,0 +1,18 @@
+# Import provenance
+
+| Field | Value |
+| --- | --- |
+| Product | GoreeCloud Drive |
+| Classification | Rebranded Import |
+| Owner | GoreeCloud |
+| Upstream | https://github.com/opencloud-eu/opencloud |
+| Release | v9.3.0 (2026-12-08) |
+| Commit | c7e987da9836e5542db0efd81ea54cc2ccba8b4d |
+| Git tree | 825683c679a8535926673049acb3bf7e08126347 |
+| Source license | Apache-2.0 |
+| Import method | Tracked source snapshot from exact release commit; independent Git history |
+| State | Development candidate; no release or deployment |
+
+Preserve upstream license, copyright headers, dependency licenses, historical changelog and source identity. Upstream Git history remains accessible at the pinned commit. The Go module path is a compatibility identity, not a claim that GoreeCloud is the upstream project. Original GitHub automation is archived under docs/upstream/github and is not active. The source tree is not a complete distributable binary; generated web and identity assets and their independent license obligations must be qualified before distribution. No upstream trademarks or logos are adopted as the new product identity. Historical upstream assets remain for provenance and compatibility pending replacement.
+
+The initial redacted source scan reported 12 potential matches in public upstream documentation examples, test fixtures and example comments. Test fixtures are preserved; illustrative documentation tokens are not production credentials. No GoreeCloud private source or credentials are imported. A full security, dependency and license qualification remains required before release.
