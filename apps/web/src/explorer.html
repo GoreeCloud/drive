@@ -18,7 +18,7 @@
 </header>
 <main class="drive-main">
 <h1 class="gc-display">Files</h1>
-<p class="drive-note">Read-only development explorer. Connect only to a dedicated test deployment on this same origin. Production sign-in and file operations are not yet qualified.</p>
+<p class="drive-note">Read-only development explorer. Connect only to a dedicated test deployment on this same origin. Production sign-in and file operations are not yet qualified. Verified test downloads require a trusted SHA-256 fingerprint.</p>
 <section id="connect-panel" aria-labelledby="connect-title">
 <h2 id="connect-title" class="gc-section-title">Connect a test session</h2>
 <form id="connect-form" autocomplete="off">
@@ -32,6 +32,17 @@
 <div class="gc-toolbar"><button class="gc-button gc-button--quiet" id="spaces" type="button">Spaces</button><button class="gc-button gc-button--quiet" id="back" type="button" disabled>Back</button><button class="gc-button gc-button--outline" id="disconnect" type="button">Disconnect</button></div>
 <h2 id="files-title" class="gc-section-title" tabindex="-1">Spaces</h2>
 <div id="entries" class="drive-entries"></div>
+<section id="download-panel" hidden aria-labelledby="download-title">
+<h3 id="download-title">Verified download</h3>
+<p id="download-name" class="drive-digest"></p>
+<form id="download-form" autocomplete="off">
+<div class="gc-field"><label for="download-hash">Trusted SHA-256 fingerprint</label>
+<input class="gc-input" id="download-hash" type="text" minlength="64" maxlength="64" pattern="[a-fA-F0-9]{64}" required autocomplete="off" spellcheck="false">
+<span class="gc-field__hint">Obtain the fingerprint from a separately trusted source. Maximum 32 MiB.</span></div>
+<div class="drive-actions"><button class="gc-button" id="download-verify" type="submit">Verify download</button><button class="gc-button gc-button--quiet" type="button" id="download-clear">Clear</button></div>
+</form>
+<a class="gc-button gc-button--outline" id="download-save" hidden>Save verified file</a>
+</section>
 </section>
 <div id="graph-status" class="gc-alert" role="status" aria-live="polite">Not connected.</div>
 </main>

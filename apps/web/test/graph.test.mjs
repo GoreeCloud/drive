@@ -99,3 +99,84 @@ test("folder limit is shared across all spaces",async()=>{
  }
  await assert.rejects(client.listChildren(other.id,other.root.id),e=>e.code==="invalid");
 });
+
+const abc="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+function binary(body="abc",headers={},status=200) {
+ return new Response(body,{status,headers:{"oc-fileid":file.id,...headers}});
+}
+async function downloadFixture(response, record=file) {
+ const f=setup(json({value:[space]}),json({value:[folder,record]}),response);
+ await f.client.listSpaces();await f.client.listChildren(space.id,space.root.id);
+ return f;
+}
+test("verified download uses exact DAV resource id and returns inert bytes",async()=>{
+ const {client,calls}=await downloadFixture(binary("abc",{"content-length":"3","content-type":"text/html"}));
+ assert.equal(client.canDownload(space.id,file.id),true);
+ const result=await client.downloadVerified(space.id,file.id,abc.toUpperCase());
+ assert.equal(result.digest,abc);assert.equal(result.bytes,3);
+ assert.equal(result.blob.type,"application/octet-stream");assert.equal(await result.blob.text(),"abc");
+ assert.equal(calls[2].url,origin+"/dav/spaces/storage%24space!file");
+ assert.equal(calls[2].options.headers.Authorization,"Bearer "+token);
+ assert.equal(calls[2].options.redirect,"error");assert.equal(calls[2].options.credentials,"omit");
+});
+test("download requires independently supplied digest before network",async()=>{
+ const {client,calls}=await downloadFixture(binary());
+ await assert.rejects(client.downloadVerified(space.id,file.id,""),e=>e.code==="invalid");
+ await assert.rejects(client.downloadVerified(space.id,file.id,"wrong"),e=>e.code==="invalid");
+ await assert.rejects(client.downloadVerified(space.id,folder.id,abc),e=>e.code==="denied");
+ await assert.rejects(client.downloadVerified("other",file.id,abc),e=>e.code==="denied");
+ assert.equal(calls.length,2);
+});
+test("mismatched digest refuses returned blob",async()=>{
+ const {client}=await downloadFixture(binary("abd"));
+ await assert.rejects(client.downloadVerified(space.id,file.id,abc),e=>e.code==="integrity");
+});
+test("wrong file identity, missing id, range and incorrect declared length refused",async()=>{
+ for(const response of [binary("abc",{"oc-fileid":"other"}),new Response("abc"),
+  binary("abc",{"content-range":"bytes 0-2/3"}),binary("abc",{"content-length":"4"}),
+  binary("abc",{},206)]){
+  const {client}=await downloadFixture(response);
+  await assert.rejects(client.downloadVerified(space.id,file.id,abc));
+ }
+});
+test("truncated and oversized bodies fail",async()=>{
+ for(const body of ["ab","abcd"]){
+  const {client}=await downloadFixture(binary(body));
+  await assert.rejects(client.downloadVerified(space.id,file.id,abc),e=>e.code==="invalid");
+ }
+});
+test("remote, oversized and cross-space file never admitted",async()=>{
+ for(const record of [{...file,remoteItem:{}},{...file,size:33554433},{...file,id:"other$space!file"},{...file,size:undefined}]){
+  const {client,calls}=await downloadFixture(binary(),record);
+  assert.equal(client.canDownload(space.id,record.id),false);
+  await assert.rejects(client.downloadVerified(space.id,record.id,abc),e=>e.code==="denied");
+  assert.equal(calls.length,2);
+ }
+});
+test("folder navigation clears prior download admission",async()=>{
+ const {client,calls}=await downloadFixture(json({}));
+ await client.listChildren(space.id,folder.id);
+ assert.equal(client.canDownload(space.id,file.id),false);
+ await assert.rejects(client.downloadVerified(space.id,file.id,abc),e=>e.code==="denied");
+ assert.equal(calls.length,3);
+});
+test("401 download invalidates session",async()=>{
+ const {client,calls}=await downloadFixture(binary("abc",{},401));
+ await assert.rejects(client.downloadVerified(space.id,file.id,abc),e=>e.code==="session");
+ assert.equal(client.canDownload(space.id,file.id),false);
+ await assert.rejects(client.listSpaces(),e=>e.code==="session");
+ assert.equal(calls.length,3);
+});
+test("disconnect during download refuses delayed body",async()=>{
+ let release, started;
+ const gate=new Promise(r=>started=r);
+ const client=createGraphClient({origin,token,fetcher:async url=>{
+  if(url.endsWith("/me/drives"))return json({value:[space]});
+  if(url.endsWith("/children"))return json({value:[file]});
+  return new Promise(r=>{release=r;started();});
+ }});
+ await client.listSpaces();await client.listChildren(space.id,space.root.id);
+ const pending=client.downloadVerified(space.id,file.id,abc);
+ await gate;client.close();release(binary());
+ await assert.rejects(pending,e=>e.code==="session");
+});

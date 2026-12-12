@@ -10,5 +10,7 @@ Web and Android local file integrity clients, immutable GC UI source integration
 
 Authenticated read-only web and Android Graph explorers for development tokens, discovered spaces and nested folder metadata; see [Graph explorer](GRAPH-EXPLORER.md). Synthetic HTTP/browser and JVM transport/unit qualification are distinct from production identity and server integration.
 
+Verified web download of eligible files (up to 32 MiB), with explicit trusted SHA-256 comparison, identity and length checks, no save on mismatch, and session-scoped save link. See [Graph explorer](GRAPH-EXPLORER.md). Android transfer support and real-server qualification remain pending.
+
 ## Planned GoreeCloud implementation
 Native front-end, resilient synchronization, resumable transfers, conflict resolution, private family spaces, independent backup and recovery, privacy controls, signature storage and integrity capabilities, platform integrations and accessibility. No claim of completion is made for these features.

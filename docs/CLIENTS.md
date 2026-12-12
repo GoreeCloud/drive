@@ -1,6 +1,6 @@
 # First-party Drive clients
 
-The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Both clients additionally include a read-only [development Graph explorer](GRAPH-EXPLORER.md); web uses a same-origin test deployment and Android uses a user-selected HTTPS test origin. Neither client has production sign-in, uploads, sync, sharing or production release capability yet.
+The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Both clients additionally include a read-only [development Graph explorer](GRAPH-EXPLORER.md); web uses a same-origin test deployment and Android uses a user-selected HTTPS test origin. The web explorer also supports bounded integrity-verified downloads using a separately trusted SHA-256 fingerprint. Neither client has production sign-in, uploads, sync, sharing or production release capability yet.
 
 ## Verified shared UI input
 

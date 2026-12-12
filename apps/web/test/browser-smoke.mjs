@@ -12,6 +12,12 @@ const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
 const server = createServer(async (req,res)=>{
   try {
     if (req.method !== "GET") throw Error("method");
+    if (req.url.startsWith("/dav/spaces/")) {
+      if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
+      if(decodeURIComponent(req.url)!=="/dav/spaces/storage$space!file"){res.writeHead(404);res.end();return;}
+      res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Length":"3","OC-FileId":"storage$space!file","Cache-Control":"no-store"});
+      res.end("abc");return;
+    }
     if (req.url.startsWith("/graph/")) {
       const path=new URL(req.url,"http://localhost").pathname;
       const send=(code,value)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value));};
@@ -120,11 +126,23 @@ try {
     await wait(()=>$("files-title").textContent==="Projects"&&$("graph-status").textContent==="No entries.");
     $("back").click();
     await wait(()=>$("entries").textContent.includes("Projects"));
+    const fileButton=[...$("entries").querySelectorAll("button")].find(button=>button.textContent==="<img src=x>");
+    fileButton.click();
+    const digest="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    $("download-hash").value="0".repeat(64);
+    $("download-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("Fingerprint mismatch"));
+    const mismatch=$("download-save").hidden&&!$("download-save").hasAttribute("href");
+    $("download-hash").value=digest;
+    $("download-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("Ready to save"));
+    const verified=!$("download-save").hidden&&$("download-save").href.startsWith("blob:")&&$("download-save").download.startsWith("drive-");
     $("disconnect").click();
-    return {rejected,memoryOnly,safeName,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
+    const downloadCleared=$("download-panel").hidden&&$("download-save").hidden&&!$("download-save").hasAttribute("href")&&$("download-hash").value==="";
+    return {rejected,memoryOnly,safeName,mismatch,verified,downloadCleared,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`);
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,cleared:true,layout:true});
-  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, memory-only session, disconnect PASS");
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,mismatch:true,verified:true,downloadCleared:true,cleared:true,layout:true});
+  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, memory-only session, verified download and disconnect PASS");
 
 } finally {
   socket?.close();

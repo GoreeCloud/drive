@@ -19,3 +19,7 @@
 .drive-entry > :first-child { min-inline-size:0; overflow-wrap:anywhere; }
 .drive-entry-button { white-space:normal; text-align:start; justify-content:flex-start; }
 .drive-entry > :last-child { flex-shrink:0; }
+
+#download-panel { margin-top:var(--gc-space-5); padding:var(--gc-space-4); border:1px solid var(--gc-outline-soft); }
+#download-form { display:grid; gap:var(--gc-space-4); margin-block:var(--gc-space-4); }
+#download-save[hidden] { display:none; }

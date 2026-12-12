@@ -4,8 +4,17 @@ import {createGraphClient} from "./graph.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
 const $=id=>document.getElementById(id);
 let client=null, generation=0, stack=[], space=null, busy=false;
+let selectedFile=null, downloadUrl=null;
 const status=(text,kind="info")=>{ $("graph-status").textContent=text; $("graph-status").dataset.kind=kind; };
+function clearDownload() {
+  if(downloadUrl)URL.revokeObjectURL(downloadUrl);
+  downloadUrl=null; selectedFile=null;
+  $("download-name").textContent=""; $("download-hash").value="";
+  $("download-save").hidden=true; $("download-save").removeAttribute("href"); $("download-save").removeAttribute("download");
+  $("download-panel").hidden=true;
+}
 function reset(message="Disconnected.") {
+  clearDownload();
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";
   $("file-panel").hidden=true; $("connect-panel").hidden=false;
@@ -15,10 +24,12 @@ function controls() {
   $("spaces").disabled=busy; $("back").disabled=busy||stack.length<2;
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=busy);
+  for(const id of ["download-hash","download-verify","download-clear"])$(id).disabled=busy;
 }
 async function load(title,fn,render) {
   if(!client || busy) return;
   const current=++generation, active=client;
+  clearDownload();
   busy=true; $("entries").replaceChildren(); controls();status("Loading…");
   try {
     const records=await fn(active);
@@ -56,7 +67,8 @@ function showFolder() {
     for(const record of records) {
       const traversable=record.kind==="folder"&&!stack.some(s=>s.id===record.id)&&stack.length<64;
       row(record.name,record.kind==="file"?(record.size===null?"File":record.size.toLocaleString()+" bytes"):record.kind==="folder"?"Folder":"Unsupported item",
-        traversable?()=>{stack.push({id:record.id,name:record.name});showFolder();}:null);
+        traversable?()=>{stack.push({id:record.id,name:record.name});showFolder();}:
+        client.canDownload(selected.id,record.id)?()=>selectDownload(record):null);
     }
   });
 }
@@ -72,3 +84,45 @@ $("spaces").addEventListener("click",showSpaces);
 $("back").addEventListener("click",()=>{if(!busy&&stack.length>1){stack.pop();showFolder();}});
 $("disconnect").addEventListener("click",()=>reset());
 addEventListener("pagehide",()=>reset());
+
+function selectDownload(record) {
+  if(busy || !space || !client?.canDownload(space.id,record.id))return;
+  clearDownload();
+  selectedFile={spaceId:space.id,record};
+  $("download-name").textContent=record.name;
+  $("download-panel").hidden=false;
+  $("download-hash").focus();
+  status("Enter an independently trusted fingerprint.");
+}
+function safeDownloadName(name) {
+  // Local filename only; never trust server Content-Disposition.
+  const clean=name.replace(/[<>:"/\\|?*]/g,"_").replace(/[. ]+$/g,"").slice(0,180);
+  return "drive-"+(clean||"file");
+}
+$("download-clear").addEventListener("click",()=>{if(!busy)clearDownload();});
+$("download-hash").addEventListener("input",()=>{
+  if(downloadUrl)URL.revokeObjectURL(downloadUrl);
+  downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
+});
+$("download-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(busy||!client||!selectedFile)return;
+  const active=client, selection=selectedFile, current=++generation, expected=$("download-hash").value;
+  if(downloadUrl)URL.revokeObjectURL(downloadUrl);
+  downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
+  busy=true;controls();status("Downloading and verifying…");
+  try {
+    const result=await active.downloadVerified(selection.spaceId,selection.record.id,expected);
+    if(current!==generation||client!==active||selectedFile!==selection)return;
+    downloadUrl=URL.createObjectURL(result.blob);
+    const save=$("download-save");
+    save.href=downloadUrl;save.download=safeDownloadName(selection.record.name);save.hidden=false;
+    status("Verified "+result.bytes.toLocaleString()+" bytes. Ready to save.","positive");
+  } catch(error) {
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    status(error.message||"Download failed.","negative");
+  } finally {
+    if(current===generation&&client===active){busy=false;controls();}
+  }
+});
