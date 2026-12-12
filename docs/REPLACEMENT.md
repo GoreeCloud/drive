@@ -144,3 +144,34 @@ content parity. Qualify a reviewed metadata-preservation mechanism, including
 effective access checks, before relying on this path for full recovery.
 The local drill measures small-fixture operation duration only, not real
 RPO/RTO, offsite independence, application consistency, or key custody.
+
+## Metadata-preserving archive candidate
+
+The same disposable drill supports an opt-in GNU tar PAX archive transport:
+
+    python3 -B scripts/drive/kopia_recovery_drill.py --kopia-binary /path/to/qualified/kopia --archive
+
+The unchanged direct Kopia mode remains a negative control. Archive mode
+creates a bounded PAX archive of the fixed synthetic source with ACLs,
+visible xattrs and numeric ownership enabled, checks the SHA-256 of each
+archive independently before uploading it into its distinct encrypted
+historical snapshot, and verifies the corresponding digest before extraction.
+Extraction only accepts the archive generated in this invocation, into a
+fresh staging parent, with no-overwrite, exact permissions and delayed
+directory restoration. The root is archived as a named directory rather than
+a precreated extraction root, preserving its nanosecond mtime. Strict schemas
+1–3 verify the resulting restored tree independently; no timestamp tolerance
+or metadata normalization is used. A wrong-revision archive and a mutated
+archive must both be rejected before extraction. Archive data and digests
+remain in disposable memory-backed storage during this exercise.
+
+This candidate is intentionally not a general archive extractor or a
+production backup service. The independent expected archive digest is held
+in memory for the synthetic invocation, not in an independently durable
+authenticated recovery catalog. Before production use qualify archive
+provenance, durable revision binding, resource limits at realistic scale,
+effective permissions, hostile archive handling, coherent provider/database
+capture, independent credentials and off-host restore. Do not extract
+untrusted archives or replace an existing destination. GNU tar 1.35 and the
+pinned Kopia 0.23.1 were used in the local qualification; no new runtime
+dependency is installed by this script.

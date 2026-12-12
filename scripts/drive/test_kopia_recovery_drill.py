@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 import copy
 import json
+import hashlib
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
 import unittest
 
-from kopia_recovery_drill import snapshot_root, metadata_differences
+from kopia_recovery_drill import (snapshot_root, metadata_differences, archive_digest,
+                                  extract_verified_archive, archive_command)
 
 
 def snapshot():
@@ -37,6 +42,43 @@ class RecoveryDrillTest(unittest.TestCase):
     def test_duplicate_key_refusal(self):
         with self.assertRaises(ValueError):
             snapshot_root('{"id":"a","id":"b"}', 3, 10, 3)
+
+    def test_archive_digest_bounds(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "payload"
+            archive.write_bytes(b"fixture")
+            self.assertEqual(archive_digest(archive), hashlib.sha256(b"fixture").hexdigest())
+            alias = root / "alias"
+            alias.symlink_to(archive)
+            for path in (root, alias, root / "missing"):
+                with self.assertRaises(ValueError):
+                    archive_digest(path)
+            archive.write_bytes(b"x" * (4 * 1024 * 1024 + 1))
+            with self.assertRaises(ValueError):
+                archive_digest(archive)
+
+    def test_archive_tamper_and_existing_target_denied(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "payload"
+            archive.write_bytes(b"fixture")
+            target = root / "restored"
+            with patch("kopia_recovery_drill.archive_command") as command:
+                with self.assertRaises(ValueError):
+                    extract_verified_archive(archive, "0"*64, target)
+                self.assertFalse(target.exists())
+                target.mkdir()
+                with self.assertRaises(ValueError):
+                    extract_verified_archive(archive, archive_digest(archive), target)
+                command.assert_not_called()
+
+    def test_archive_warning_refused(self):
+        from subprocess import CompletedProcess
+        for status, stderr in ((0, b"warning"), (1, b"")):
+            with patch("kopia_recovery_drill.subprocess.run", return_value=CompletedProcess([], status, b"", stderr)):
+                with self.assertRaises(ValueError):
+                    archive_command("--version")
 
     def test_metadata_field_counts(self):
         original = {"fixture": {"kind": "file", "mode": 0o640,
