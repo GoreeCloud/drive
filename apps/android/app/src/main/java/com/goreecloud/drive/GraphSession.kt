@@ -162,7 +162,8 @@ private fun entries(reply: GraphReply, spaces: Boolean): List<JSONObject> {
     }
 }
 internal class GraphSession(
-    origin: String, token: String, private val transport: GraphTransport = HttpsGraphTransport
+    origin: String, token: String, private val transport: GraphTransport = HttpsGraphTransport,
+    private val downloadTransport: DownloadTransport = HttpsDownloadTransport
 ) {
     private val origin = graphOrigin(origin)
     private val lock = Any()
@@ -172,7 +173,12 @@ internal class GraphSession(
     }
     private var closed = false
     private val allowed = HashMap<String, MutableSet<String>>()
-    fun close() = synchronized(lock) { closed = true; secret = ""; allowed.clear() }
+    private data class AdmittedFile(val space: String, val size: Int)
+    private val files = HashMap<String, AdmittedFile>()
+    fun close() = synchronized(lock) { closed = true; secret = ""; allowed.clear(); files.clear() }
+    fun canDownload(space: String, item: String): Boolean = synchronized(lock) {
+        !closed && files[item]?.space == space
+    }
     private fun ensureOpen() = synchronized(lock) {
         if (closed) reject("session", "Session closed.")
     }
@@ -199,7 +205,7 @@ internal class GraphSession(
         }
     }
     fun listSpaces(checkActive: () -> Unit = {}): List<GraphSpace> = serial {
-        synchronized(lock) { ensureOpen(); allowed.clear() }
+        synchronized(lock) { ensureOpen(); allowed.clear(); files.clear() }
         val result = entries(request("/me/drives", checkActive), true).map {
             val root = it.opt("root") as? JSONObject ?: reject("invalid", "Missing space root.")
             GraphSpace(id(it.opt("id")), label(it.opt("name")), id(root.opt("id")))
@@ -215,6 +221,7 @@ internal class GraphSession(
         synchronized(lock) {
             ensureOpen()
             if (allowed[space]?.contains(folder) != true) reject("denied", "Choose a discovered space and folder.")
+            files.clear()
         }
         val path = "/drives/${segment(space)}/items/${segment(folder)}/children"
         val result = entries(request(path, checkActive), false).map {
@@ -240,7 +247,43 @@ internal class GraphSession(
             val additions = result.filter { it.kind == GraphKind.Folder && it.id !in scope }
             if (allowed.values.sumOf { it.size } + additions.size > 50000) reject("invalid", "Session folder limit reached.")
             scope.addAll(additions.map { it.id })
+            for (entry in result) {
+                val suffix = entry.id.removePrefix("$space!")
+                if (entry.kind == GraphKind.File && entry.size != null && entry.size in 0..DOWNLOAD_MAX_BYTES.toLong() &&
+                    space.count { it == '$' } == 1 && !space.startsWith('$') && !space.endsWith('$') && '!' !in space &&
+                    entry.id.startsWith("$space!") && suffix.isNotEmpty() && '!' !in suffix && '$' !in suffix)
+                    files[entry.id] = AdmittedFile(space, entry.size.toInt())
+            }
         }
+        result
+    }
+    fun downloadVerified(space: String, item: String, expected: String, checkActive: () -> Unit = {}): VerifiedDownload = serial {
+        id(space); id(item)
+        if (!expected.matches(Regex("[a-fA-F0-9]{64}"))) reject("invalid", "A trusted SHA-256 fingerprint is required.")
+        val (file, token) = synchronized(lock) {
+            ensureOpen()
+            val admitted = files[item]?.takeIf { it.space == space }
+                ?: reject("denied", "Choose an eligible file in the current folder.")
+            admitted to secret
+        }
+        val guard = { checkActive(); ensureOpen() }
+        guard()
+        val reply = try {
+            downloadTransport.get(URI(origin.toString() + "/dav/spaces/" + segment(item)), token, file.size, guard)
+        } catch (e: GraphFailure) { throw e }
+        catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (_: Exception) { reject("network", "Download request failed.") }
+        guard()
+        when (reply.status) {
+            200 -> Unit
+            401 -> { close(); reject("session", "Access token rejected or expired.") }
+            403, 404 -> reject("denied", "Resource unavailable or access denied.")
+            else -> reject("network", "Unexpected download response (HTTP ${reply.status}).")
+        }
+        validateDownloadHeaders(reply, item, file.size)
+        if (reply.body.size != file.size) reject("invalid", "Download size differs from inventory.")
+        val result = VerifiedDownload.verify(reply.body, expected)
+        guard()
         result
     }
 }

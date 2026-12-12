@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.drive
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,11 +25,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class FolderStep(val id: String, val name: String)
-private data class ExplorerRow(val id: String, val name: String, val description: String, val folder: Boolean, val space: GraphSpace? = null)
+private data class ExplorerRow(val id: String, val name: String, val description: String, val folder: Boolean, val space: GraphSpace? = null, val downloadable: Boolean = false)
 
 @Composable
 internal fun GraphScreen(onIntegrity: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
     var origin by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var session by remember { mutableStateOf<GraphSession?>(null) }
@@ -39,8 +43,16 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var generation by remember { mutableStateOf(0L) }
+    var selectedFile by remember { mutableStateOf<ExplorerRow?>(null) }
+    var fingerprint by remember { mutableStateOf("") }
+    var verified by remember { mutableStateOf<VerifiedDownload?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    fun clearDownload() {
+        selectedFile = null; fingerprint = ""; verified = null
+    }
     fun disconnect(message: String = "Disconnected.", failed: Boolean = false) {
         generation++
+        clearDownload(); saving = false
         session?.close(); session = null
         request?.cancel(); request = null
         token = ""; origin = ""; rows = emptyList(); stack = emptyList(); currentSpace = null
@@ -54,6 +66,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     fun load(nextSpace: GraphSpace?, nextStack: List<FolderStep>) {
         val active = session ?: return
         if (busy) return
+        clearDownload()
         val operation = ++generation
         busy = true; error = false; rows = emptyList(); status = "Loading…"
         currentSpace = nextSpace; stack = nextStack
@@ -71,7 +84,8 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             GraphKind.Other -> "Unsupported item"
                         }
                         ExplorerRow(it.id, it.name, description,
-                            it.kind == GraphKind.Folder && nextStack.size < 64 && nextStack.none { step -> step.id == it.id })
+                            it.kind == GraphKind.Folder && nextStack.size < 64 && nextStack.none { step -> step.id == it.id },
+                            downloadable = active.canDownload(nextSpace.id, it.id))
                     }
                 }
                 if (operation == generation && session === active) {
@@ -91,6 +105,68 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         }
     }
 
+    fun verifySelected() {
+        val active = session ?: return
+        val selected = selectedFile ?: return
+        val space = currentSpace ?: return
+        if (busy) return
+        val expected = fingerprint
+        val operation = ++generation
+        verified = null; busy = true; error = false; status = "Downloading and verifying…"
+        request = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val io = this
+                    active.downloadVerified(space.id, selected.id, expected) { io.ensureActive() }
+                }
+                if (operation == generation && session === active && selectedFile === selected) {
+                    verified = result; status = "Verified ${result.size} bytes. Ready to save."
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: GraphFailure) {
+                if (operation == generation && session === active) {
+                    if (failure.code == "session") disconnect("Session expired or closed. Connect again.", true)
+                    else { error = true; status = failure.message ?: "Download failed." }
+                }
+            } catch (_: Exception) {
+                if (operation == generation && session === active) { error = true; status = "Download failed." }
+            } finally { if (operation == generation && session === active) busy = false }
+        }
+    }
+    val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val result = verified
+        val active = session
+        if (saving && result != null && active != null) {
+            if (uri == null) {
+                saving = false; busy = false; status = "Save cancelled. Verified file is still available."
+            } else {
+                val operation = ++generation
+                status = "Saving verified file…"
+                request = scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val io = this
+                            if (uri.scheme != "content") throw IllegalStateException("Unsupported provider URI")
+                            resolver.openOutputStream(uri, "wt")?.use { output ->
+                                result.writeTo(output) { io.ensureActive() }
+                            } ?: throw IllegalStateException("Destination unavailable")
+                        }
+                        if (operation == generation && session === active) {
+                            clearDownload(); status = "Verified bytes written to selected destination."; error = false
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) {
+                        if (operation == generation && session === active) {
+                            error = true; status = "Save failed. The selected provider may contain an incomplete file."
+                        }
+                    } finally {
+                        if (operation == generation && session === active) { saving = false; busy = false }
+                    }
+                }
+            }
+        }
+    }
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             modifier = Modifier.safeDrawingPadding().fillMaxSize(),
@@ -100,10 +176,10 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("GoreeCloud Drive", style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = { disconnect(); onIntegrity() }) { Text("Integrity") }
+                    TextButton(enabled = !saving, onClick = { disconnect(); onIntegrity() }) { Text("Integrity") }
                 }
                 Text("Files", style = MaterialTheme.typography.headlineLarge)
-                Text("Read-only development explorer. Connect only to a dedicated test server using a short-lived development token. Production sign-in is not qualified.")
+                Text("Read-only development explorer. Connect only to a dedicated test server using a short-lived development token. Production sign-in is not qualified. Verified downloads require a separately trusted fingerprint.")
             }
             if (session == null) {
                 item {
@@ -140,7 +216,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(enabled = !busy, onClick = { load(null, emptyList()) }) { Text("Spaces") }
                         TextButton(enabled = !busy && stack.size > 1, onClick = { load(currentSpace, stack.dropLast(1)) }) { Text("Back") }
-                        TextButton(onClick = { disconnect() }) { Text("Disconnect") }
+                        TextButton(enabled = !saving, onClick = { disconnect() }) { Text("Disconnect") }
                     }
                     Text(title, style = MaterialTheme.typography.headlineSmall)
                 }
@@ -151,6 +227,14 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             if (selected != null) load(selected, listOf(FolderStep(selected.root, selected.name)))
                             else load(currentSpace, stack + FolderStep(row.id, row.name))
                         }) { Column(Modifier.fillMaxWidth()) { Text(row.name); Text(row.description, style = MaterialTheme.typography.bodySmall) } }
+                    } else if (row.downloadable) {
+                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            clearDownload(); selectedFile = row; status = "Enter a separately trusted fingerprint."; error = false
+                        }) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(row.name); Text(row.description + " · Verify download", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     } else {
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Text(row.name, style = MaterialTheme.typography.bodyLarge)
@@ -158,6 +242,31 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             HorizontalDivider(Modifier.padding(top = 8.dp))
                         }
                     }
+                }
+            }
+            selectedFile?.let { selected ->
+                item {
+                    HorizontalDivider()
+                    Text("Verified download", style = MaterialTheme.typography.headlineSmall)
+                    Text(selected.name)
+                    OutlinedTextField(
+                        value = fingerprint,
+                        onValueChange = { if (it.length <= 64) { fingerprint = it; verified = null } },
+                        enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Trusted SHA-256 fingerprint") },
+                        supportingText = { Text("From an independently trusted source. Maximum 16 MiB.") }
+                    )
+                    Button(enabled = !busy && fingerprint.matches(Regex("[a-fA-F0-9]{64}")),
+                        modifier = Modifier.fillMaxWidth(), onClick = { verifySelected() }) { Text("Verify download") }
+                    if (verified != null) {
+                        Text("Choose a new file destination. Your document provider may store it remotely.")
+                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            saving = true; busy = true
+                            try { saveDocument.launch(safeDownloadName(selected.name)) }
+                            catch (_: Exception) { saving = false; busy = false; error = true; status = "Document picker unavailable." }
+                        }) { Text("Save verified file") }
+                    }
+                    TextButton(enabled = !busy, onClick = { clearDownload(); status = "Download cleared."; error = false }) { Text("Clear") }
                 }
             }
             item {
