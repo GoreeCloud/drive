@@ -1,0 +1,128 @@
+name: Verify Drive import
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  backend-build:
+    name: backend-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Compile vendored backend
+        run: go build -mod=vendor -tags disable_crypt -trimpath -o "$RUNNER_TEMP/goreecloud-drive" ./opencloud/cmd/opencloud
+      - name: Focused configuration tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 ./pkg/config/envdecode/...
+      - name: Conditional WebDAV download tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/utils/download github.com/opencloud-eu/reva/v3/internal/http/services/owncloud/ocdav
+      - name: Exclusive upload admission tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider
+      - name: Transfer gateway admission tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/internal/http/services/datagateway github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/simple
+      - name: Independent Drive integrity tests
+        run: go test -mod=vendor -race -count=1 ./opencloud/pkg/driveintegrity
+      - name: Compiled Drive CLI smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive"
+          expected=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e --arg digest "$expected" '.sha256 == $digest and .bytes == 3'
+          printf abc | "$bin" integrity verify --max-bytes 3 --sha256 "$expected" | jq -e --arg digest "$expected" '.sha256 == $digest and .bytes == 3'
+          if printf abd | "$bin" integrity verify --max-bytes 3 --sha256 "$expected" > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+          if printf abcd | "$bin" integrity digest --max-bytes 3 > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+          if printf abc | "$bin" integrity verify --sha256 invalid > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+  client-web:
+    name: client-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify immutable upstream UI source
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(jq -er .revision third_party/gc-ui/SOURCE.json)
+          git clone --no-checkout --depth 1 --branch main https://github.com/GoreeCloud/gc-ui.git "$RUNNER_TEMP/gc-ui"
+          test "$(git -C "$RUNNER_TEMP/gc-ui" rev-parse HEAD)" = "$revision"
+          git -C "$RUNNER_TEMP/gc-ui" checkout --detach "$revision"
+          python3 -B scripts/drive/verify_ui.py "$RUNNER_TEMP/gc-ui"
+      - name: Web integrity and migration comparison tests
+        run: |
+          node --test apps/web/test/*.test.mjs
+          python3 -B -m unittest discover -s scripts/drive -p 'test_*.py' -v
+          node apps/web/build.mjs
+      - name: Chromium interaction smoke
+        run: node apps/web/test/browser-smoke.mjs
+  client-android:
+    name: client-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.4.1'
+      - name: Install compatible Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"'
+      - name: Build native client and run unit tests
+        run: |
+          cmp LICENSE apps/android/app/src/main/assets/licenses/Drive-Apache-2.0.txt
+          cmp third_party/gc-ui/LICENSE apps/android/app/src/main/assets/licenses/GC-UI-MIT.txt
+          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2
+      - name: Verify APK and permission boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=apps/android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          aapt=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt -perm -111 | sort -V | tail -1)
+          signer=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner -perm -111 | sort -V | tail -1)
+          "$aapt" dump badging "$apk" | grep -F "package: name='com.goreecloud.drive'"
+          requested=$("$aapt" dump permissions "$apk" | grep -E '^[[:space:]]*uses-permission' || true)
+          internal="com.goreecloud.drive.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          expected=$(printf '%s\n' "uses-permission: name='android.permission.INTERNET'" "uses-permission: name='$internal'" | sort)
+          if [[ "$(printf '%s\n' "$requested" | sort)" != "$expected" ]]; then
+            echo "Unexpected Android permission inventory" >&2
+            exit 1
+          fi
+          if [[ -n "$requested" ]]; then
+            "$aapt" dump xmltree "$apk" AndroidManifest.xml | awk -v expected="$internal" '
+              /E: permission \(/ { active=1; named=0; signed=0; next }
+              active && /E: / { if (named && signed) found++; active=0 }
+              active && /android:name/ && index($0,expected) { named=1 }
+              active && /android:protectionLevel/ && /0x0*2([^[:xdigit:]]|$)/ { signed=1 }
+              END { if (active && named && signed) found++; exit(found==1 ? 0 : 1) }
+            '
+          fi
+          "$signer" verify "$apk"
+          sha256sum "$apk"

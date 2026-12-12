@@ -1,0 +1,25 @@
+# First-party file organization and verified previews
+
+Implemented in the independent dependency-free web explorer and native Kotlin/Jetpack Compose explorer, using the existing verified GoreeCloud UI source. No Dropbox, Google, Proton, remote index, external viewer, new runtime dependency or new permission is required.
+
+## Organization
+
+The current authorized folder (or space list) can be narrowed by a case-insensitive, Unicode NFC-normalized multiword filename query, file category and session favorites. Categories are folders/spaces, documents, images, audio/video, archives and other. Extension classification is a convenience heuristic, never a MIME, trust or authorization decision. Sorting supports name ascending, name descending and largest known size first, with folders/spaces grouped first, unknown sizes after known sizes, and resource IDs as deterministic tie-breakers. Search is bounded to 256 input code units and operates only on the current server-authorized listing (at most 5,000 entries).
+
+Favorites are local session annotations keyed by space and item ID. They survive folder navigation within that session but never admit an item that is absent from the current authorized listing. No favorite inventory of inaccessible files, global index, cross-device sync or persisted stars is claimed. The 5,000-favorite limit is enforced; disconnect, session replacement and application exit clear the in-memory state. Changing folders resets filters. Neither search terms nor favorite operations are sent to any service. Rendering uses text content or native Compose Text, never HTML interpolation.
+
+## Verified plain-text previews
+
+After an eligible download has passed independently trusted SHA-256 verification, a separate preview action can display up to 64 KiB of valid UTF-8 as literal text. Invalid encodings, unsafe control characters and bidi override/isolate characters are refused. There is no execution of HTML, Markdown or scripts, no embedded browser or third-party previewer, and no further network request. This is not a PDF, office, image, audio or video previewer. The existing save option remains available, independent of text preview support. The preview is discarded on selection, fingerprint change, new download, navigation or session teardown. In-memory processing is not a guarantee of cryptographic erasure.
+
+## Competitive references and roadmap context
+
+- Dropbox file search, filters, sorting and private starred items: https://help.dropbox.com/view-edit/search ; https://help.dropbox.com/organize/sort-files ; https://help.dropbox.com/organize/star-doc-file-folder
+- Google Drive search and type filtering: https://support.google.com/drive/answer/2375114
+- Proton Drive native previews and privacy model: https://proton.me/support/drive-previewable-file-types ; https://proton.me/drive/privacy-policy
+
+The above references motivate product capabilities, not copied implementation or a claim of feature parity. Proton's end-to-end encryption and authenticated signatures require a separately reviewed key lifecycle, file and metadata encryption, recovery and sharing design using qualified existing libraries. SHA-256 verification is not end-to-end encryption or a digital signature. Future server search, durable favorites, selective offline sync, versions/trash, upload, sharing, password/expiry controls and encrypted storage remain unqualified. Implement them against the existing storage and authorization contracts rather than inventing a separate security protocol.
+
+## Evidence
+
+Focused web and JVM tests cover normalization, filters, ordering, scope, bounded favorites, UTF-8 and control-character refusal, and preview size limits. The local Chromium fixture exercises filtering, sorting, starring, and actual verified-text rendering, together with the existing browsing and transfer regression suite. Android runtime interaction, real Graph/DAV integration, comprehensive accessibility and screen-size qualification remain outstanding.

@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.goreecloud.drive
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class FolderStep(val id: String, val name: String)
+private data class ExplorerRow(val id: String, val name: String, val description: String, val folder: Boolean, val space: GraphSpace? = null, val downloadable: Boolean = false, val kind: String = "space", val size: Long? = null)
+
+@Composable
+internal fun GraphScreen(onIntegrity: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    var origin by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var session by remember { mutableStateOf<GraphSession?>(null) }
+    var request by remember { mutableStateOf<Job?>(null) }
+    var currentSpace by remember { mutableStateOf<GraphSpace?>(null) }
+    var stack by remember { mutableStateOf<List<FolderStep>>(emptyList()) }
+    var rows by remember { mutableStateOf<List<ExplorerRow>>(emptyList()) }
+    var title by remember { mutableStateOf("Spaces") }
+    var status by remember { mutableStateOf("Not connected.") }
+    var error by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var generation by remember { mutableStateOf(0L) }
+    var selectedFile by remember { mutableStateOf<ExplorerRow?>(null) }
+    var fingerprint by remember { mutableStateOf("") }
+    var verified by remember { mutableStateOf<VerifiedDownload?>(null) }
+    var preview by remember(verified) { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var pauseFlag by remember { mutableStateOf<AtomicBoolean?>(null) }
+    var resumeAvailable by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(FolderType.All) }
+    var sort by remember { mutableStateOf(FolderSort.Name) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var favorites by remember { mutableStateOf(emptySet<FavoriteKey>()) }
+    fun resetFilters() { query = ""; type = FolderType.All; sort = FolderSort.Name; favoritesOnly = false }
+
+    fun clearDownload() {
+        session?.clearContinuity(); pauseFlag = null; resumeAvailable = false
+        selectedFile = null; fingerprint = ""; verified = null
+    }
+    fun disconnect(message: String = "Disconnected.", failed: Boolean = false) {
+        generation++
+        clearDownload(); saving = false; favorites = emptySet(); resetFilters()
+        session?.close(); session = null
+        request?.cancel(); request = null
+        token = ""; origin = ""; rows = emptyList(); stack = emptyList(); currentSpace = null
+        title = "Spaces"; busy = false; status = message; error = failed
+    }
+    // Closing the session on navigation or Activity destruction invalidates any delayed response.
+    DisposableEffect(session) {
+        val active = session
+        onDispose { active?.close() }
+    }
+    fun load(nextSpace: GraphSpace?, nextStack: List<FolderStep>) {
+        val active = session ?: return
+        if (busy) return
+        clearDownload(); resetFilters()
+        val operation = ++generation
+        busy = true; error = false; rows = emptyList(); status = "Loading…"
+        currentSpace = nextSpace; stack = nextStack
+        title = nextStack.lastOrNull()?.name ?: "Spaces"
+        request = scope.launch {
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    val ioScope = this
+                    if (nextSpace == null) active.listSpaces { ioScope.ensureActive() }.map {
+                        ExplorerRow(it.id, it.name, "Space", true, it)
+                    } else active.listChildren(nextSpace.id, nextStack.last().id) { ioScope.ensureActive() }.map {
+                        val description = when (it.kind) {
+                            GraphKind.Folder -> "Folder"
+                            GraphKind.File -> it.size?.let { size -> "$size bytes" } ?: "File"
+                            GraphKind.Other -> "Unsupported item"
+                        }
+                        ExplorerRow(it.id, it.name, description,
+                            it.kind == GraphKind.Folder && nextStack.size < 64 && nextStack.none { step -> step.id == it.id },
+                            downloadable = active.canDownload(nextSpace.id, it.id), kind = it.kind.name.lowercase(java.util.Locale.ROOT), size = it.size)
+                    }
+                }
+                if (operation == generation && session === active) {
+                    rows = loaded; status = if (loaded.isEmpty()) "No entries." else "${loaded.size} entries"
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: GraphFailure) {
+                if (operation == generation && session === active) {
+                    if (failure.code == "session") disconnect("Session expired or closed. Connect again.", true)
+                    else { error = true; status = failure.message ?: "Unable to load entries." }
+                }
+            } catch (_: Exception) {
+                if (operation == generation && session === active) { error = true; status = "Unable to load entries." }
+            } finally {
+                if (operation == generation && session === active) busy = false
+            }
+        }
+    }
+
+    fun verifySelected(resumable: Boolean = false) {
+        val active = session ?: return
+        val selected = selectedFile ?: return
+        val space = currentSpace ?: return
+        if (busy) return
+        val expected = fingerprint
+        val operation = ++generation
+        val pause = if (resumable) AtomicBoolean(false) else null
+        pauseFlag = pause; resumeAvailable = false
+        verified = null; busy = true; error = false; status = "Downloading and verifying…"
+        request = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val io = this
+                    if (pause == null) active.downloadVerified(space.id, selected.id, expected) { io.ensureActive() }
+                    else active.resumeVerified(space.id, selected.id, expected,
+                        onProgress = { progress ->
+                            scope.launch {
+                                if (operation == generation && session === active && pauseFlag === pause && busy)
+                                    status = "Drive Continuity: " + progress.received + " / " + progress.total + " bytes"
+                            }
+                        }, paused = { pause.get() }, checkActive = { io.ensureActive() })
+                }
+                if (operation == generation && session === active && selectedFile === selected) {
+                    verified = result; status = "Verified ${result.size} bytes. Ready to save."
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: GraphFailure) {
+                if (operation == generation && session === active) {
+                    if (failure.code == "session") disconnect("Session expired or closed. Connect again.", true)
+                    else {
+                        resumeAvailable = resumable && failure.code == "network"
+                        error = true; status = failure.message ?: "Download failed."
+                    }
+                }
+            } catch (_: Exception) {
+                if (operation == generation && session === active) { error = true; status = "Download failed." }
+            } finally {
+                if (operation == generation && session === active) { pauseFlag = null; busy = false }
+            }
+        }
+    }
+    val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val result = verified
+        val active = session
+        if (saving && result != null && active != null) {
+            if (uri == null) {
+                saving = false; busy = false; status = "Save cancelled. Verified file is still available."
+            } else {
+                val operation = ++generation
+                status = "Saving and verifying destination…"
+                request = scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val io = this
+                            if (uri.scheme != "content") throw IllegalStateException("Unsupported provider URI")
+                            result.saveAndVerify(
+                                openOutput = { resolver.openOutputStream(uri, "wt") },
+                                openInput = { resolver.openInputStream(uri) },
+                                checkActive = { io.ensureActive() }
+                            )
+                        }
+                        if (operation == generation && session === active) {
+                            clearDownload(); status = "Saved and verified: destination size and SHA-256 match."; error = false
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: GraphFailure) {
+                        if (operation == generation && session === active) {
+                            error = true
+                            status = if (failure.code == "save-readback")
+                                "Saved content unconfirmed: " + (failure.message ?: "Readback failed.") + " Check the destination before retrying."
+                            else "Save failed. The selected provider may contain an incomplete file."
+                        }
+                    }
+                    catch (_: Exception) {
+                        if (operation == generation && session === active) {
+                            error = true; status = "Save failed. The selected provider may contain an incomplete file."
+                        }
+                    } finally {
+                        if (operation == generation && session === active) { saving = false; busy = false }
+                    }
+                }
+            }
+        }
+    }
+
+    val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace) {
+        val byId = rows.associateBy { it.id }
+        organizeItems(rows.map { OrganizeItem(it.id, it.name, it.kind, it.size) }, query, type, sort,
+            favoritesOnly, favorites, currentSpace?.id ?: "").mapNotNull { byId[it.id] }
+    }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        LazyColumn(
+            modifier = Modifier.safeDrawingPadding().fillMaxSize(),
+            contentPadding = PaddingValues(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("GoreeCloud Drive", style = MaterialTheme.typography.titleLarge)
+                    TextButton(enabled = !saving, onClick = { disconnect(); onIntegrity() }) { Text("Integrity") }
+                }
+                Text("Files", style = MaterialTheme.typography.headlineLarge)
+                Text("Read-only development explorer. Connect only to a dedicated test server using a short-lived development token. Production sign-in is not qualified. Verified downloads require a separately trusted fingerprint.")
+            }
+            if (session == null) {
+                item {
+                    OutlinedTextField(
+                        value = origin, onValueChange = { if (it.length <= 2048) origin = it },
+                        label = { Text("HTTPS server origin") }, placeholder = { Text("https://drive.example.test") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = token, onValueChange = { if (it.length <= 8194) token = it },
+                        label = { Text("Development access token") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        supportingText = { Text("Memory only. Never use a production token.") }
+                    )
+                }
+                item {
+                    Button(enabled = origin.isNotBlank() && token.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
+                        try {
+                            session = GraphSession(origin, token)
+                            token = ""; origin = ""
+                            load(null, emptyList())
+                        } catch (failure: GraphFailure) {
+                            token = ""; error = true; status = failure.message ?: "Invalid connection."
+                        }
+                    }) { Text("Connect") }
+                }
+            } else {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = { load(null, emptyList()) }) { Text("Spaces") }
+                        TextButton(enabled = !busy && stack.size > 1, onClick = { load(currentSpace, stack.dropLast(1)) }) { Text("Back") }
+                        TextButton(enabled = !saving, onClick = { disconnect() }) { Text("Disconnect") }
+                    }
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                }
+                item {
+                    OutlinedTextField(value = query, onValueChange = { if (it.length <= 256) query = it },
+                        enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Search current folder") })
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrganizationMenu("Type: " + type.label, FolderType.entries.map { it.label }, !busy) { type = FolderType.entries[it] }
+                        OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, !busy) { sort = FolderSort.entries[it] }
+                    }
+                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly },
+                        enabled = !busy, label = { Text("Session favorites only") })
+                    Text("Viewing " + visibleRows.size + " of " + rows.size + " items", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text("Filters use file extensions. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
+                }
+                items(visibleRows, key = { it.id }) { row ->
+                    if (row.folder) {
+                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            val selected = row.space
+                            if (selected != null) load(selected, listOf(FolderStep(selected.root, selected.name)))
+                            else load(currentSpace, stack + FolderStep(row.id, row.name))
+                        }) { Column(Modifier.fillMaxWidth()) { Text(row.name); Text(row.description, style = MaterialTheme.typography.bodySmall) } }
+                    } else if (row.downloadable) {
+                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            clearDownload(); selectedFile = row; status = "Enter a separately trusted fingerprint."; error = false
+                        }) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(row.name); Text(row.description + " · Verify download", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(row.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(row.description, style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    val key = FavoriteKey(currentSpace?.id ?: "", row.id)
+                    val starred = key in favorites
+                    TextButton(enabled = !busy, onClick = {
+                        val changed = toggleFavorite(favorites, key)
+                        if (changed == null) { status = "Session favorite limit reached."; error = true }
+                        else favorites = changed
+                    }) { Text(if (starred) "★ Remove favorite" else "☆ Add favorite") }
+                }
+            }
+            selectedFile?.let { selected ->
+                item {
+                    HorizontalDivider()
+                    Text("Verified download", style = MaterialTheme.typography.headlineSmall)
+                    Text(selected.name)
+                    OutlinedTextField(
+                        value = fingerprint,
+                        onValueChange = { if (it.length <= 64) { fingerprint = it; verified = null; session?.clearContinuity(); resumeAvailable = false } },
+                        enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Trusted SHA-256 fingerprint") },
+                        supportingText = { Text("From an independently trusted source. Maximum 16 MiB.") }
+                    )
+                    Button(enabled = !busy && fingerprint.matches(Regex("[a-fA-F0-9]{64}")),
+                        modifier = Modifier.fillMaxWidth(), onClick = { verifySelected() }) { Text("Verify download") }
+                    val canResume = currentSpace?.let { session?.canResume(it.id, selected.id) } == true
+                    if (canResume) {
+                        OutlinedButton(enabled = !busy && fingerprint.matches(Regex("[a-fA-F0-9]{64}")),
+                            modifier = Modifier.fillMaxWidth(), onClick = { verifySelected(true) }) {
+                            Text(if (resumeAvailable) "Retry / resume" else "Resume-capable transfer")
+                        }
+                        Text("Completed ranges stay in memory until navigation or disconnect. Restarting the app clears them.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    pauseFlag?.let { pause ->
+                        TextButton(onClick = { pause.set(true); status = "Pausing after current network operation…" }) { Text("Pause") }
+                    }
+                    if (verified != null) {
+                        if ((verified?.size ?: Int.MAX_VALUE) <= 65536) {
+                            TextButton(enabled = !busy, onClick = {
+                                try { preview = verified?.textPreview() }
+                                catch (_: GraphFailure) { error = true; status = "Verified file cannot be previewed as plain UTF-8 text." }
+                            }) { Text("Preview verified text") }
+                            preview?.let { content ->
+                                Text("Plain text preview", style = MaterialTheme.typography.titleSmall)
+                                Text(content, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Text("Choose a new file destination. Your document provider may store it remotely.")
+                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            saving = true; busy = true
+                            try { saveDocument.launch(safeDownloadName(selected.name)) }
+                            catch (_: Exception) { saving = false; busy = false; error = true; status = "Document picker unavailable." }
+                        }) { Text("Save verified file") }
+                    }
+                    TextButton(enabled = !busy, onClick = { clearDownload(); status = "Download cleared."; error = false }) { Text("Clear") }
+                }
+            }
+            item {
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrganizationMenu(label: String, options: List<String>, enabled: Boolean, select: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(enabled = enabled, onClick = { expanded = true }) { Text(label) }
+        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+            options.forEachIndexed { index, item ->
+                DropdownMenuItem(text = { Text(item) }, onClick = { expanded = false; select(index) })
+            }
+        }
+    }
+}

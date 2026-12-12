@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: Apache-2.0
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { join, resolve, sep, extname } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+const root = fileURLToPath(new URL("../dist/", import.meta.url));
+const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
+const resumeData=Buffer.alloc(1048579,97), resumeHash=createHash("sha256").update(resumeData).digest("hex");
+const resumeRequests=[];
+const folderWrites=[];
+let newFolder=false;
+const server = createServer(async (req,res)=>{
+  try {
+    if(req.method==="MKCOL"){
+      if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
+      if(decodeURIComponent(req.url)!=="/dav/spaces/storage$space/Test folder"){res.writeHead(404);res.end();return;}
+      folderWrites.push(req.url);
+      if(newFolder){res.writeHead(405);res.end();return;}
+      newFolder=true;res.writeHead(201);res.end();return;
+    }
+    if (req.method !== "GET") throw Error("method");
+    if (req.url.startsWith("/dav/spaces/")) {
+      if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
+      if(decodeURIComponent(req.url)==="/dav/spaces/storage$space!resume"){
+        const range=req.headers.range,version=req.headers["if-range"];
+        const match=req.headers["if-match"];
+        resumeRequests.push({range,version,match});
+        const bounds=/^bytes=(\d+)-(\d+)$/.exec(range||"");
+        if(!bounds){res.writeHead(400);res.end();return;}
+        const start=Number(bounds[1]),end=Number(bounds[2]);
+        if(start===1048576&&resumeRequests.length===2){res.writeHead(503);res.end();return;}
+        if(start<0||end>=resumeData.length||start>end||start>0&&(version!=='"fixture-v1"'||match!=='"fixture-v1"')){res.writeHead(412);res.end();return;}
+        res.writeHead(206,{"Content-Type":"application/octet-stream","Content-Length":String(end-start+1),"Content-Range":"bytes "+start+"-"+end+"/"+resumeData.length,"OC-FileId":"storage$space!resume","ETag":'"fixture-v1"',"Cache-Control":"no-store"});
+        res.end(resumeData.subarray(start,end+1));return;
+      }
+      if(decodeURIComponent(req.url)!=="/dav/spaces/storage$space!file"){res.writeHead(404);res.end();return;}
+      res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Length":"3","OC-FileId":"storage$space!file","Cache-Control":"no-store"});
+      res.end("abc");return;
+    }
+    if (req.url.startsWith("/graph/")) {
+      const path=new URL(req.url,"http://localhost").pathname;
+      const send=(code,value)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value));};
+      if(req.headers.authorization!=="Bearer fixture.test-token") {send(401,{error:"test only"});return;}
+      if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:"storage$space",name:"Fixture space",root:{id:"storage$space"}}]});return;}
+      if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space/children"){
+        send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[])]});return;
+      }
+      if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!folder/children"){
+        send(200,{value:[]});return;
+      }
+      send(404,{});return;
+    }
+    const path = resolve(root, "." + new URL(req.url,"http://localhost").pathname);
+    if (!path.startsWith(resolve(root)+sep)) throw Error("scope");
+    const mime = {".html":"text/html",".css":"text/css",".js":"text/javascript",".mjs":"text/javascript"};
+    const bytes=await readFile(path);
+    res.writeHead(200,{"Content-Type":mime[extname(path)]||"application/octet-stream","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+    res.end(bytes);
+  } catch { if (!res.headersSent) res.writeHead(404); res.end(); }
+});
+let browser, socket;
+try {
+  await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
+  const base="http://127.0.0.1:"+server.address().port;
+  browser=spawn(process.env.GC_CHROME_BIN||"google-chrome",["--headless=new","--disable-gpu","--disable-dev-shm-usage","--disable-background-networking","--no-proxy-server","--no-first-run","--no-default-browser-check","--disable-extensions","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:"ignore"});
+  let launchError; browser.on("error",err=>{launchError=err;});
+  let pages;
+  for(let i=0;i<150;i++){
+    if(launchError)throw launchError;
+    if(browser.exitCode!==null)throw Error("Chrome exited before test");
+    try {
+      const port=Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]);
+      pages=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();
+      if(pages.length)break;
+    } catch {}
+    await delay(100);
+  }
+  assert.ok(pages?.length,"DevTools unavailable");
+  socket=new WebSocket(pages.find(p=>p.type==="page").webSocketDebuggerUrl);
+  await new Promise((ok,fail)=>{socket.addEventListener("open",ok,{once:true});socket.addEventListener("error",fail,{once:true});});
+  let id=0;
+  const pending=new Map();
+  socket.addEventListener("message",event=>{
+    const m=JSON.parse(event.data);const p=pending.get(m.id);
+    if(p){pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}
+  });
+  const cdp=(method,params={})=>new Promise((resolve,reject)=>{
+    const n=++id;
+    const timer=setTimeout(()=>{pending.delete(n);reject(Error(method+" timeout"));},30000);
+    pending.set(n,{resolve,reject,timer});socket.send(JSON.stringify({id:n,method,params}));
+  });
+  await cdp("Page.enable");
+  await cdp("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await cdp("Page.navigate",{url:base+"/index.html"});
+  const evaluate=async expression=>{
+    const r=await cdp("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true});
+    if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
+    return r.result.value;
+  };
+  let ready=false;
+  for(let i=0;i<100;i++){
+    ready=await evaluate('document.readyState==="complete" && !!document.querySelector("#verify-form")');
+    if(ready)break;
+    await delay(100);
+  }
+  assert.ok(ready,"App did not load");
+  const result=await evaluate(String.raw`(async()=>{
+    const $=id=>document.getElementById(id);
+    const input=$("file"), expected=$("expected"), abc="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const wait=async()=>{for(let i=0;i<100;i++){if(!$("run").disabled)return;await new Promise(r=>setTimeout(r,30));}throw Error("check timeout");};
+    const setFile=()=>{const data=new DataTransfer();data.items.add(new File(["abc"],"fixture.txt"));input.files=data.files;input.dispatchEvent(new Event("change"));};
+    setFile();$("run").click();await wait();
+    const calculated=$("digest").textContent===abc && !$("result").hidden;
+    expected.value=abc;expected.dispatchEvent(new Event("input"));$("run").click();await wait();
+    const verified=$("status").dataset.kind==="positive";
+    expected.value="0".repeat(64);expected.dispatchEvent(new Event("input"));$("run").click();await wait();
+    const mismatch=$("status").dataset.kind==="negative";
+    $("clear").click();
+    return {calculated,verified,mismatch,cleared:$("result").hidden&&input.files.length===0&&$("digest").textContent==="",noOverflow:document.documentElement.scrollWidth<=innerWidth,secure:isSecureContext,styled:getComputedStyle($("run")).minBlockSize!=="auto"};
+  })()`);
+  assert.deepEqual(result,{calculated:true,verified:true,mismatch:true,cleared:true,noOverflow:true,secure:true,styled:true});
+  console.log("Chromium mobile-width smoke: digest, verified, mismatch, clear, layout, secure context and shared styling PASS");
+  await cdp("Page.navigate",{url:base+"/explorer.html"});
+  let explorerReady=false;
+  for(let i=0;i<100;i++){
+    explorerReady=await evaluate('document.readyState==="complete" && !!document.querySelector("#connect-form")');
+    if(explorerReady)break;
+    await delay(100);
+  }
+  assert.ok(explorerReady,"Explorer did not load");
+  const connected=await evaluate(String.raw`(async()=>{
+    const $=id=>document.getElementById(id);
+    const wait=async(predicate)=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("Explorer state timeout");};
+    const connect=token=>{$("access-token").value=token;$("connect-form").requestSubmit();};
+    connect("wrong.test-token");
+    await wait(()=>$("graph-status").textContent.includes("expired"));
+    const rejected=!$("connect-panel").hidden&&$("access-token").value==="";
+    connect("fixture.test-token");
+    await wait(()=>$("entries").textContent.includes("Fixture space"));
+    const memoryOnly=$("access-token").value===""&&localStorage.length===0&&sessionStorage.length===0;
+    $("entries").querySelector("button").click();
+    await wait(()=>$("entries").textContent.includes("Projects"));
+    const safeName=$("entries").textContent.includes("<img src=x>")&&!$("entries").querySelector("img");
+    $("entries").querySelector("button").click();
+    await wait(()=>$("files-title").textContent==="Projects"&&$("graph-status").textContent==="No entries.");
+    $("back").click();
+    await wait(()=>$("entries").textContent.includes("Projects"));
+    const search=$("folder-search"), type=$("folder-type"), sort=$("folder-sort"), filter=$("folder-favorites");
+    search.value="resume";search.dispatchEvent(new Event("input"));
+    const searchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&!$("entries").textContent.includes("Projects");
+    search.value="";search.dispatchEvent(new Event("input"));
+    type.value="folders";type.dispatchEvent(new Event("change"));
+    const typeOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Projects");
+    type.value="all";type.dispatchEvent(new Event("change"));
+    const star=[...$("entries").querySelectorAll(".drive-star")].find(button=>button.getAttribute("aria-label")==="Add favorite: Resume fixture");
+    star.click();
+    filter.checked=true;filter.dispatchEvent(new Event("change"));
+    const favoritesOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&$("entries").querySelector(".drive-star").getAttribute("aria-pressed")==="true";
+    filter.checked=false;filter.dispatchEvent(new Event("change"));
+    sort.value="size";sort.dispatchEvent(new Event("change"));
+    const sorted=[...$("entries").children].map(row=>row.firstElementChild.textContent);
+    const sortOK=sorted.join("|")==="Projects|Resume fixture|<img src=x>";
+    sort.value="name";sort.dispatchEvent(new Event("change"));
+    const fileButton=[...$("entries").querySelectorAll("button")].find(button=>button.textContent==="<img src=x>");
+    fileButton.click();
+    const digest="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    $("download-hash").value="0".repeat(64);
+    $("download-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("Fingerprint mismatch"));
+    const mismatch=$("download-save").hidden&&!$("download-save").hasAttribute("href");
+    $("download-hash").value=digest;
+    $("download-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("Ready to save"));
+    const verified=!$("download-save").hidden&&$("download-save").href.startsWith("blob:")&&$("download-save").download.startsWith("drive-");
+    $("preview-open").click();
+    await wait(()=>!$("preview-panel").hidden);
+    const previewOK=$("preview-text").textContent==="abc"&&$("preview-text").children.length===0;
+
+    [...$("entries").querySelectorAll("button")].find(button=>button.textContent==="Resume fixture").click();
+    $("download-hash").value="RESUME_DIGEST";
+    $("download-resume").click();
+    await wait(()=>$("download-resume").textContent==="Retry / resume"&&!$("download-resume").disabled);
+    const interrupted=$("download-save").hidden&&!$("download-save").hasAttribute("href");
+    $("download-resume").click();
+    await wait(()=>$("graph-status").textContent.includes("Ready to save"));
+    const resumed=!$("download-save").hidden&&$("download-save").href.startsWith("blob:");
+    $("disconnect").click();
+    const downloadCleared=$("preview-panel").hidden&&$("preview-text").textContent===""&&$("download-panel").hidden&&$("download-save").hidden&&!$("download-save").hasAttribute("href")&&$("download-hash").value==="";
+    const cleared=$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden;
+    const defaultOff=!$("test-writes").checked&&$("workspace-panel").hidden;
+    $("test-writes").checked=true;connect("fixture.test-token");
+    await wait(()=>$("entries").textContent.includes("Fixture space")&&!$("spaces").disabled);
+    $("entries").querySelector("button").click();
+    await wait(()=>!$("workspace-panel").hidden&&!$("create-folder").disabled);
+    $("new-folder-name").value="Test folder";
+    $("folder-create-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("Folder created and verified")&&!$("create-folder").disabled);
+    const created=$("entries").textContent.includes("Test folder");
+    $("new-folder-name").value="Test folder";
+    $("folder-create-form").requestSubmit();
+    await wait(()=>$("graph-status").textContent.includes("already listed"));
+    const collision=$("entries").textContent.includes("Test folder");
+    $("disconnect").click();
+    const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden;
+    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+  })()`.replace("RESUME_DIGEST",resumeHash));
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,writeCleared:true,layout:true});
+  assert.deepEqual(folderWrites,["/dav/spaces/storage%24space/Test%20folder"]);
+  assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined,match:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'}]);
+  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, memory-only session, verified download, interrupted range resume, opt-in folder creation, collision refusal and disconnect PASS");
+
+} finally {
+  socket?.close();
+  if(browser && browser.exitCode===null) {browser.kill("SIGTERM");for(let i=0;i<20&&browser.exitCode===null;i++)await delay(100);if(browser.exitCode===null)browser.kill("SIGKILL");}
+  await new Promise(ok=>server.close(ok));
+  await rm(profile,{recursive:true,force:true});
+}

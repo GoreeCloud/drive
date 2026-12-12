@@ -1,2 +1,25 @@
-# drive
-GoreeCloud Drive: independently maintained, self-hosted file storage, sharing and synchronization, based on OpenCloud.
+# GoreeCloud Drive
+
+Independent, self-hosted file storage, sharing and synchronization for personal and family use.
+
+**Classification:** Rebranded Import. **Status:** development import candidate; not a release or a production deployment.
+
+GoreeCloud Drive is maintained independently by GoreeCloud, based on the Apache-2.0 OpenCloud server v9.3.0. It is not an official OpenCloud release. The original backend architecture, Go module path, configuration names and protocol interfaces are retained initially to avoid breaking clients, data or vendored dependencies. GoreeCloud will develop its own native front-end and signature features; the original web and identity-provider components are compatibility material, not the final product experience.
+
+## Source and development
+
+- [Import provenance and licensing](docs/IMPORT.md)
+- [Architecture and component boundaries](docs/ARCHITECTURE.md)
+- [Objectives](docs/OBJECTIVES.md) · [Features](docs/FEATURES.md) · [Roadmap](docs/ROADMAP.md)
+- [Build and development](docs/BUILD.md)
+- [Offline integrity CLI](docs/INTEGRITY.md)
+- [Security](SECURITY.md)
+- [Upstream README](docs/upstream/README.md) · [Upstream contribution guidance](docs/upstream/CONTRIBUTING.md)
+
+The source is licensed under [Apache License 2.0](LICENSE), with separate component and dependency licenses preserved where applicable. External deployments must use their own infrastructure, accounts, identity provider, storage, credentials and configuration. Public source access does not grant access to GoreeCloud's private services. No production migration, runtime qualification, Stable or Anchor status is claimed.
+
+## First-party clients and replacement qualification
+
+- [Web and Android development clients](docs/CLIENTS.md)
+- [Read-only development Graph explorer](docs/GRAPH-EXPLORER.md)
+- [OpenCloud replacement qualification](docs/REPLACEMENT.md)

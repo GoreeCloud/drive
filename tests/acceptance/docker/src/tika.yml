@@ -1,0 +1,10 @@
+services:
+  tika-service:
+    image: dadarek/wait-for-dependencies
+    depends_on:
+      - tika
+    command: tika:9998
+  tika:
+    image: apache/tika:4.2.0-SNAPSHOT-full
+    environment:
+      TIKA_PRESETS: thumbnail

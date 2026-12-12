@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GoreeCloud Drive · Files</title>
+<link rel="stylesheet" href="./gc-ui/tokens.css">
+<link rel="stylesheet" href="./gc-ui/components.css">
+<link rel="stylesheet" href="./drive.css">
+<script type="module" src="./explorer.mjs"></script>
+</head>
+<body class="gc-app">
+<header class="drive-header">
+<div><strong>GoreeCloud Drive</strong><p>Private file workspace</p></div>
+<nav aria-label="Workspace"><a class="gc-button gc-button--quiet" href="./index.html">Integrity</a></nav>
+</header>
+<main class="drive-main">
+<h1 class="gc-display">Files</h1>
+<p class="drive-note">Development explorer. Test writes are disabled by default. Connect only to a dedicated test deployment on this same origin. Production sign-in and file operations are not yet qualified. Verified test downloads require a trusted SHA-256 fingerprint.</p>
+<section id="connect-panel" aria-labelledby="connect-title">
+<h2 id="connect-title" class="gc-section-title">Connect a test session</h2>
+<form id="connect-form" autocomplete="off">
+<div class="gc-field"><label for="access-token">Short-lived development access token</label>
+<input class="gc-input" id="access-token" type="password" maxlength="8194" autocomplete="off" spellcheck="false" required>
+<span class="gc-field__hint">Memory only; never saved by Drive. Do not use production credentials here.</span></div>
+<label id="test-writes-label" hidden><input id="test-writes" type="checkbox"> Enable folder creation on this disposable loopback test server (never use production credentials)</label>
+<button class="gc-button" type="submit">Connect</button>
+</form>
+</section>
+<section id="file-panel" hidden aria-labelledby="files-title">
+<div class="gc-toolbar"><button class="gc-button gc-button--quiet" id="spaces" type="button">Spaces</button><button class="gc-button gc-button--quiet" id="back" type="button" disabled>Back</button><button class="gc-button gc-button--outline" id="disconnect" type="button">Disconnect</button></div>
+<h2 id="files-title" class="gc-section-title" tabindex="-1">Spaces</h2>
+<section id="organize-panel" aria-label="Organize current folder">
+<div class="gc-field"><label for="folder-search">Search current folder</label><input id="folder-search" class="gc-input" type="search" maxlength="256" autocomplete="off"></div>
+<div class="drive-organize">
+<div class="gc-field"><label for="folder-type">Type (by extension)</label><select id="folder-type" class="gc-input"><option value="all">All items</option><option value="folders">Folders</option><option value="documents">Documents</option><option value="images">Images</option><option value="media">Audio &amp; video</option><option value="archives">Archives</option><option value="other">Other</option></select></div>
+<div class="gc-field"><label for="folder-sort">Sort</label><select id="folder-sort" class="gc-input"><option value="name">Name A–Z</option><option value="reverse">Name Z–A</option><option value="size">Largest first</option></select></div>
+<label><input type="checkbox" id="folder-favorites"> Session favorites only</label>
+</div>
+<p id="folder-count" role="status" aria-live="polite"></p>
+<p class="gc-field__hint">Search and favorites stay in this session. No server-side index or saved stars.</p>
+</section>
+<section id="workspace-panel" hidden aria-labelledby="workspace-title">
+<h3 id="workspace-title">Create test folder</h3>
+<form id="folder-create-form" autocomplete="off"><div class="gc-field"><label for="new-folder-name">New folder name</label><input id="new-folder-name" class="gc-input" maxlength="255" required></div>
+<button id="create-folder" class="gc-button" type="submit">Create folder</button></form>
+<p class="gc-field__hint">Creates one folder in the current test destination. Existing items are not replaced.</p>
+</section>
+<button class="gc-button gc-button--quiet" type="button" id="refresh-folder" hidden>Refresh folder</button>
+<div id="entries" class="drive-entries"></div>
+<section id="download-panel" hidden aria-labelledby="download-title">
+<h3 id="download-title">Verified download</h3>
+<p id="download-name" class="drive-digest"></p>
+<form id="download-form" autocomplete="off">
+<div class="gc-field"><label for="download-hash">Trusted SHA-256 fingerprint</label>
+<input class="gc-input" id="download-hash" type="text" minlength="64" maxlength="64" pattern="[a-fA-F0-9]{64}" required autocomplete="off" spellcheck="false">
+<span class="gc-field__hint">Obtain the fingerprint from a separately trusted source. Maximum 32 MiB.</span></div>
+<div class="drive-actions"><button class="gc-button" id="download-verify" type="submit">Verify download</button><button class="gc-button gc-button--outline" id="download-resume" type="button">Resume-capable transfer</button><button class="gc-button gc-button--quiet" id="download-pause" type="button" hidden>Pause</button><button class="gc-button gc-button--quiet" type="button" id="download-clear">Clear</button></div>
+</form>
+<a class="gc-button gc-button--outline" id="download-save" hidden>Save verified file</a>
+<button class="gc-button gc-button--quiet" id="preview-open" type="button" hidden>Preview verified text</button>
+<section id="preview-panel" hidden aria-label="Verified text preview"><p class="gc-field__hint">Plain text only; no markup is executed.</p><pre id="preview-text" tabindex="0"></pre></section>
+</section>
+</section>
+<div id="graph-status" class="gc-alert" role="status" aria-live="polite">Not connected.</div>
+</main>
+</body>
+</html>
