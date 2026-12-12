@@ -72,7 +72,7 @@ func TestExclusiveTUSHTTPResume(t *testing.T) {
 	defer server.Close()
 	client := server.Client()
 	client.Timeout = 10 * time.Second
-	claims := jwt.MapClaims{"target": storageServer.URL + "/" + id, "aud": []string{"reva"}, "iat": time.Now().Add(-time.Second).Unix(), "exp": time.Now().Add(time.Minute).Unix()}
+	claims := jwt.MapClaims{"scope": "tus-upload", "target": storageServer.URL + "/" + id, "aud": []string{"reva"}, "iat": time.Now().Add(-time.Second).Unix(), "exp": time.Now().Add(time.Minute).Unix()}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 	if err != nil {
 		t.Fatal(err)

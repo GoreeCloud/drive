@@ -63,7 +63,7 @@ func TestExclusiveHTTPGatewayLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		nodes[i] = session.NodeID()
-		claims := jwt.MapClaims{"target": storageServer.URL + "/" + ids["simple"], "aud": []string{"reva"}, "iat": time.Now().Add(-time.Second).Unix(), "exp": time.Now().Add(time.Minute).Unix()}
+		claims := jwt.MapClaims{"scope": "simple-upload", "target": storageServer.URL + "/" + ids["simple"], "aud": []string{"reva"}, "iat": time.Now().Add(-time.Second).Unix(), "exp": time.Now().Add(time.Minute).Unix()}
 		tokens[i], err = jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 		if err != nil {
 			t.Fatal(err)

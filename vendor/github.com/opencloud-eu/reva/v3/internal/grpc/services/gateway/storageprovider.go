@@ -50,7 +50,7 @@ import (
 	"github.com/opencloud-eu/reva/v3/pkg/utils"
 
 	"github.com/BurntSushi/toml"
-	"github.com/golang-jwt/jwt/v5"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc/codes"
@@ -80,32 +80,8 @@ import (
 	    - can be invalidated on every write or delete with fallback via TTL?
 */
 
-// transferClaims are custom claims for a JWT token to be used between the metadata and data gateways.
-type transferClaims struct {
-	jwt.RegisteredClaims
-	Target string `json:"target"`
-}
-
-func (s *svc) sign(_ context.Context, target string, expiresAt int64) (string, error) {
-	// Tus sends a separate request to the datagateway service for every chunk.
-	// For large files, this can take a long time, so we extend the expiration
-	claims := transferClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Unix(expiresAt, 0)),
-			Audience:  jwt.ClaimStrings{"reva"},
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-		},
-		Target: target,
-	}
-
-	t := jwt.NewWithClaims(jwt.GetSigningMethod("HS256"), claims)
-
-	tkn, err := t.SignedString([]byte(s.c.TransferSharedSecret))
-	if err != nil {
-		return "", errors.Wrapf(err, "error signing token with claims %+v", claims)
-	}
-
-	return tkn, nil
+func (s *svc) sign(_ context.Context, target string, expiresAt int64, scope string) (string, error) {
+	return rhttp.SignTransfer(target, scope, s.c.TransferSharedSecret, time.Unix(expiresAt, 0))
 }
 
 func (s *svc) CreateHome(ctx context.Context, req *provider.CreateHomeRequest) (*provider.CreateHomeResponse, error) {
@@ -607,7 +583,7 @@ func (s *svc) InitiateFileDownload(ctx context.Context, req *provider.InitiateFi
 
 			// TODO(labkode): calculate signature of the whole request? we only sign the URI now. Maybe worth https://tools.ietf.org/html/draft-cavage-http-signatures-11
 			target := u.String()
-			token, err := s.sign(ctx, target, time.Now().UTC().Add(time.Duration(s.c.TransferExpires)*time.Second).Unix())
+			token, err := s.sign(ctx, target, time.Now().UTC().Add(time.Duration(s.c.TransferExpires)*time.Second).Unix(), rhttp.TransferRead)
 			if err != nil {
 				return &gateway.InitiateFileDownloadResponse{
 					Status: status.NewStatusFromErrType(ctx, "error creating signature for download", err),
@@ -674,7 +650,11 @@ func (s *svc) InitiateFileUpload(ctx context.Context, req *provider.InitiateFile
 			if storageRes.Protocols[p].Expiration != nil {
 				expiresAt = utils.TSToTime(storageRes.Protocols[p].Expiration).Unix()
 			}
-			token, err := s.sign(ctx, target, expiresAt)
+			scope, err := rhttp.UploadTransferScope(protocols[p].Protocol)
+			if err != nil {
+				return &gateway.InitiateFileUploadResponse{Status: status.NewUnimplemented(ctx, err, "unsupported signed transfer protocol")}, nil
+			}
+			token, err := s.sign(ctx, target, expiresAt, scope)
 			if err != nil {
 				return &gateway.InitiateFileUploadResponse{
 					Status: status.NewStatusFromErrType(ctx, "error creating signature for upload", err),

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 )
 
 func TestTransferAdmission(t *testing.T) {
@@ -29,7 +30,7 @@ func TestTransferAdmission(t *testing.T) {
 		return transferClaims{RegisteredClaims: jwt.RegisteredClaims{
 			Audience: jwt.ClaimStrings{"reva"}, IssuedAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
-		}, Target: upstream.URL + "/fixture"}
+		}, Target: upstream.URL + "/fixture", Scope: "simple-upload"}
 	}
 	for _, tc := range []struct {
 		name     string
@@ -47,6 +48,8 @@ func TestTransferAdmission(t *testing.T) {
 		{"wrong-audience", jwt.SigningMethodHS256, func(c *transferClaims) { c.Audience = jwt.ClaimStrings{"other"} }, false, 403},
 		{"no-issued-at", jwt.SigningMethodHS256, func(c *transferClaims) { c.IssuedAt = nil }, false, 403},
 		{"future-issued-at", jwt.SigningMethodHS256, func(c *transferClaims) { c.IssuedAt = jwt.NewNumericDate(time.Now().Add(time.Hour)) }, false, 403},
+		{"no-scope", jwt.SigningMethodHS256, func(c *transferClaims) { c.Scope = "" }, false, 403},
+		{"unknown-scope", jwt.SigningMethodHS256, func(c *transferClaims) { c.Scope = "unknown" }, false, 403},
 		{"no-target", jwt.SigningMethodHS256, func(c *transferClaims) { c.Target = "" }, false, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,5 +96,74 @@ func TestTransferAdmission(t *testing.T) {
 	s.Handler().ServeHTTP(w, req)
 	if w.Code != 403 || calls.Load() != before+1 {
 		t.Fatal("ambiguous token admitted")
+	}
+}
+
+func TestTransferMethodAndRedirectBoundary(t *testing.T) {
+	const secret = "synthetic-http-scope"
+	var calls, redirects atomic.Int32
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirects.Add(1)
+		w.WriteHeader(200)
+	}))
+	defer redirect.Close()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get(TokenTransportHeader) != "" {
+			t.Error("capability forwarded to data provider")
+		}
+		switch r.URL.Path {
+		case "/redirect":
+			http.Redirect(w, r, redirect.URL, 307)
+		case "/not-modified":
+			w.Header().Set("ETag", "fixture")
+			w.WriteHeader(304)
+		default:
+			w.WriteHeader(200)
+		}
+	}))
+	defer upstream.Close()
+	s := &svc{conf: &config{TransferSharedSecret: secret}, client: upstream.Client()}
+	s.setHandler()
+	for _, tc := range []struct {
+		scope, method, target, override string
+		status                          int
+	}{
+		{rhttp.TransferRead, "GET", "/ok", "", 200}, {rhttp.TransferRead, "HEAD", "/ok", "", 200},
+		{rhttp.TransferRead, "PATCH", "/ok", "", 403}, {rhttp.TransferRead, "PUT", "/ok", "", 403}, {rhttp.TransferRead, "DELETE", "/ok", "", 403},
+		{rhttp.TransferSimpleUpload, "PUT", "/ok", "", 200}, {rhttp.TransferSimpleUpload, "GET", "/ok", "", 403}, {rhttp.TransferSimpleUpload, "PATCH", "/ok", "", 403},
+		{rhttp.TransferTusUpload, "HEAD", "/ok", "", 200}, {rhttp.TransferTusUpload, "PATCH", "/ok", "", 200}, {rhttp.TransferTusUpload, "DELETE", "/ok", "", 200},
+		{rhttp.TransferTusUpload, "GET", "/ok", "", 403}, {rhttp.TransferTusUpload, "POST", "/ok", "", 403},
+		{rhttp.TransferRead, "GET", "/ok", "DELETE", 403}, {rhttp.TransferTusUpload, "PATCH", "/ok", "GET", 403},
+		{rhttp.TransferSimpleUpload, "PUT", "/redirect", "", 502}, {rhttp.TransferRead, "GET", "/redirect", "", 502},
+		{rhttp.TransferRead, "GET", "/not-modified", "", 304},
+	} {
+		token, err := rhttp.SignTransfer(upstream.URL+tc.target, tc.scope, secret, time.Now().Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := calls.Load()
+		req := httptest.NewRequest(tc.method, "http://fixture.invalid/"+token, strings.NewReader("abc"))
+		if tc.override != "" {
+			req.Header.Set("X-HTTP-Method-Override", tc.override)
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("%s %s %s: status=%d want=%d", tc.scope, tc.method, tc.target, rec.Code, tc.status)
+		}
+		want := before + 1
+		if tc.status == 403 {
+			want = before
+		}
+		if calls.Load() != want || redirects.Load() != 0 {
+			t.Fatal("incorrect upstream request admission")
+		}
+		if tc.status == 502 && rec.Header().Get("Location") != "" {
+			t.Fatal("redirect forwarded")
+		}
+		if tc.status == 304 && rec.Header().Get("ETag") != "fixture" {
+			t.Fatal("conditional response lost")
+		}
 	}
 }

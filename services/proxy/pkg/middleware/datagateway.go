@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 )
 
 // Context key for passing the datagateway target URL to the proxy
@@ -18,11 +19,7 @@ const DatagatewaySkipRoutingKey ctxKey = "datagateway_skip_routing"
 
 const TokenTransportHeader = "X-Reva-Transfer"
 
-// transferClaims matches the structure expected by Reva's storage provider
-type transferClaims struct {
-	jwt.RegisteredClaims
-	Target string `json:"target"`
-}
+type transferClaims = rhttp.TransferClaims
 
 // DataGatewayMiddleware handles both routing of /data requests and rewriting TUS Location headers.
 type DataGatewayMiddleware struct {
@@ -48,31 +45,27 @@ func (m *DataGatewayMiddleware) Handler(next http.Handler) http.Handler {
 		// Services like antivirus make GET requests to check the file content
 		// and a DELETE reuquest is used to cancel an upload.
 		// All of these requests need to be routed through the datagateway.
-		isDataGatewayRequest := strings.HasPrefix(r.URL.Path, m.Prefix)
+		isDataGatewayRequest := r.URL.Path == m.Prefix || strings.HasPrefix(r.URL.Path, m.Prefix+"/")
 
 		if isDataGatewayRequest {
+			if len(r.Header.Values(TokenTransportHeader)) > 1 {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			token := r.Header.Get(TokenTransportHeader)
 			if token == "" {
 				token = path.Base(r.URL.Path)
 			}
 
-			j, err := jwt.ParseWithClaims(token, &transferClaims{}, func(token *jwt.Token) (interface{}, error) {
-				return []byte(m.Secret), nil
-			})
+			claims, err := rhttp.VerifyTransfer(token, m.Secret, r)
 			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-
-			claims, ok := j.Claims.(*transferClaims)
-			if !ok || !j.Valid {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
 
 			targetURL, err := url.Parse(claims.Target)
-			if err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
+			if err != nil || targetURL.Host == "" || (targetURL.Scheme != "http" && targetURL.Scheme != "https") || targetURL.User != nil || targetURL.Opaque != "" || targetURL.Fragment != "" {
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			// The target goes directly to the storage backend without routing.
@@ -85,6 +78,7 @@ func (m *DataGatewayMiddleware) Handler(next http.Handler) http.Handler {
 			r.URL.Scheme = targetURL.Scheme
 			r.URL.Host = targetURL.Host
 			r.URL.Path = targetURL.Path
+			r.URL.RawPath = targetURL.RawPath
 			r.Host = targetURL.Host
 			r.Header.Del(TokenTransportHeader)
 
@@ -103,7 +97,7 @@ func (m *DataGatewayMiddleware) Handler(next http.Handler) http.Handler {
 		// Rewrite Location headers if the response is a
 		// TUS initiation response (201 Created + Tus-Resumable header in request) to a POST request
 		isTusPostResponse := r.Method == http.MethodPost && rw.statusCode == 201 && r.Header.Get("Tus-Resumable") == "1.0.0"
-		if isTusPostResponse {
+		if isTusPostResponse && !isDataGatewayRequest {
 			loc := rw.Header().Get("Location")
 			newLoc := rewriteInternalDataURL(loc, getExternalBaseURL(r), m.Secret)
 			if newLoc != loc {
@@ -175,12 +169,23 @@ func getExternalBaseURL(r *http.Request) string {
 // rewriteInternalDataURL converts internal URLs to signed external gateway paths.
 func rewriteInternalDataURL(loc string, gatewayBaseURL string, secret string) string {
 	u, err := url.Parse(loc)
-	if err != nil || !strings.HasPrefix(u.Path, "/data/") {
+	if err != nil || !strings.HasPrefix(u.Path, "/data/tus/") || !isCanonicalPath(u.Path) || u.RawPath != "" || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return loc // Only intercept Reva data endpoints
 	}
 
-	token := signURL(loc, secret)
-	extU, _ := url.Parse(gatewayBaseURL)
+	sessionID := strings.TrimPrefix(u.Path, "/data/tus/")
+	id, err := uuid.Parse(sessionID)
+	if err != nil || id.String() != sessionID {
+		return loc
+	}
+	extU, err := url.Parse(gatewayBaseURL)
+	if err != nil || extU.Host == "" || (extU.Scheme != "http" && extU.Scheme != "https") || extU.User != nil || extU.Opaque != "" || extU.RawQuery != "" || extU.ForceQuery || extU.Fragment != "" || (extU.Path != "" && extU.Path != "/") {
+		return loc
+	}
+	token := signURL(loc, secret, rhttp.TransferTusUpload)
+	if token == "" {
+		return loc
+	}
 	u.Scheme = extU.Scheme
 	u.Host = extU.Host
 	u.Path = path.Join(u.Path, token)
@@ -188,18 +193,10 @@ func rewriteInternalDataURL(loc string, gatewayBaseURL string, secret string) st
 }
 
 // signURL creates a JWT containing the target internal URL
-func signURL(target string, secret string) string {
-	claims := &transferClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)), // 24h TTL for resumable uploads
-		},
-		Target: target,
-	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signedToken, err := token.SignedString([]byte(secret))
+func signURL(target string, secret string, scope string) string {
+	token, err := rhttp.SignTransfer(target, scope, secret, time.Now().Add(24*time.Hour))
 	if err != nil {
-		return "" // Should not happen with valid secret
+		return ""
 	}
-	return signedToken
+	return token
 }

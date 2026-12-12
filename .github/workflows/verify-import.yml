@@ -31,8 +31,8 @@ jobs:
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/utils/download github.com/opencloud-eu/reva/v3/internal/http/services/owncloud/ocdav
       - name: Exclusive upload admission tests
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider
-      - name: Transfer gateway admission tests
-        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/internal/http/services/datagateway github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/simple
+      - name: Transfer capability and gateway admission tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp github.com/opencloud-eu/reva/v3/internal/grpc/services/gateway github.com/opencloud-eu/reva/v3/internal/http/services/datagateway github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/simple ./services/proxy/pkg/middleware
       - name: Graph folder pagination and exclusive upload initiation tests
         run: go test -mod=vendor -tags disable_crypt -count=1 ./services/graph/pkg/service/v0 -run 'TestExclusive|TestFolderPag|TestGraph' -ginkgo.focus='ExclusiveCreateUploadSession|GetDriveItemChildren|GetRootDriveChildren'
       - name: Independent Drive integrity tests

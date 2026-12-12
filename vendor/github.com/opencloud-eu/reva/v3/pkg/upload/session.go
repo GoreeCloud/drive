@@ -20,8 +20,8 @@ import (
 	provider "github.com/cs3org/go-cs3apis/cs3/storage/provider/v1beta1"
 	typespb "github.com/cs3org/go-cs3apis/cs3/types/v1beta1"
 	"github.com/gofrs/flock"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/renameio/v2"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 	"github.com/pkg/errors"
 	tusd "github.com/tus/tusd/v2/pkg/handler"
 
@@ -475,32 +475,18 @@ func (s *FileSession) Context(ctx context.Context) context.Context {
 }
 
 // URL returns the URL that the postprocessing service can use to download the
-// staged binary: a signed JWT URL via the data gateway, or the data server's own
-// URL when no data gateway is configured, because the proxy signs data URLs at
-// the edge.
+// staged binary: a read-scoped signed JWT URL via the data gateway, or the
+// data server's own URL when no data gateway is configured. Direct endpoints
+// are outside the signed transfer boundary.
 func (s *FileSession) URL(_ context.Context) (string, error) {
-	type transferClaims struct {
-		jwt.RegisteredClaims
-		Target string `json:"target"`
-	}
-
 	target := joinURLParts(s.store.opts.DownloadEndpoint, "tus/", s.info.ID)
 	if s.store.opts.DataGatewayEndpoint == "" {
 		return target, nil
 	}
 	ttl := time.Duration(s.store.opts.TransferExpires) * time.Second
-	claims := transferClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
-			Audience:  jwt.ClaimStrings{"reva"},
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-		},
-		Target: target,
-	}
-	t := jwt.NewWithClaims(jwt.GetSigningMethod("HS256"), claims)
-	tkn, err := t.SignedString([]byte(s.store.opts.TransferSharedSecret))
+	tkn, err := rhttp.SignTransfer(target, rhttp.TransferRead, s.store.opts.TransferSharedSecret, time.Now().Add(ttl))
 	if err != nil {
-		return "", errors.Wrapf(err, "filestore: error signing transfer token with claims %+v", claims)
+		return "", errors.Wrap(err, "filestore: error signing transfer token")
 	}
 	return joinURLParts(s.store.opts.DataGatewayEndpoint, tkn), nil
 }

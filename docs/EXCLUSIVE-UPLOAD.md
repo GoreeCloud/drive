@@ -200,3 +200,51 @@ because Gradle could not resolve org.jetbrains.kotlin.plugin.compose
 built locally; existing 83 test results matched the prior run. A
 failed-job-only rerun was requested without changing dependency versions
 or repositories. Exact hosted rerun evidence must be checked separately.
+
+## Scoped transfer capabilities — 2026-12-12
+
+The public proxy can route /data requests directly to the data provider,
+without invoking the internal data gateway. Both boundaries now use the
+same existing HS256 JWT verifier with a required signed scope, audience
+reva, issued-at and expiration. The metadata gateway issues read scope
+for downloads, simple-upload scope for PUT, and tus-upload scope for
+HEAD/PATCH/DELETE. The persisted session's postprocessing URL is read
+scope (GET/HEAD only). The proxy's existing direct TUS Location signer
+also issues tus-upload scope; it recognizes a canonical UUID session
+endpoint and does not re-sign an already signed gateway Location.
+The existing TUS creation handler remains separate from transfer tokens.
+Unknown or missing scopes, method overrides, mismatched operations and
+duplicate transfer-token headers are rejected before backend dispatch.
+Only HTTP(S) target URLs without userinfo or fragments are admitted.
+The internal gateway strips the transfer credential before forwarding,
+does not follow upstream redirects, and rejects redirect responses
+without forwarding Location; conditional 304 is preserved. The public
+proxy's normal response behavior is not a comprehensive redirect audit.
+
+This changes the existing signed transfer contract; it does not introduce
+new cryptography or dependencies. All three issuers and both verifiers
+must move together. Previously issued unscoped tokens cannot be used
+against the new verifier. Before any deployment, inventory external
+issuers/consumers and direct exposed data endpoints, drain or reconcile
+in-flight sessions, verify token renewal and expiration, and plan an
+approved coordinated upgrade/rollback. Do not mix scoped and unscoped
+components or fall back to unconditional writes. Cross-origin browser
+preflight, external clients, direct provider access, live Identity,
+proxy host trust, destination allowlists, signed-target query constraints,
+key rotation, comprehensive redaction, session expiry/termination,
+crash durability and asynchronous processing remain unqualified.
+DELETE is limited to the signed TUS session method; this change does
+not independently qualify termination behavior or authorize deleting
+published content. Client upload controls remain disabled.
+
+Validation: six focused packages passed 20 repetitions, including
+both authorization boundaries, metadata and postprocessing signer
+tests, and the existing Graph/TUS/storage fixture with denied staged
+GET and denied method override while preserving the offset. Nine
+affected package suites passed fresh full package runs, including
+conditional WebDAV download, and focused vet passed for rhttp,
+datagateway, upload and decomposedfs. Initial compile failures were
+unused imports after refactoring; corrected without relaxing tests.
+The previous exact revisions 4258f3b3 and c0086129 (attempt 2) both
+passed all three hosted jobs. The expanded backend workflow runs the
+shared scope, issuer and proxy regressions.

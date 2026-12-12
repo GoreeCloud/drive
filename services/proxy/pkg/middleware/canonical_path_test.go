@@ -125,7 +125,7 @@ func TestRejectNonCanonicalPathAroundDataGateway(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token := signURL(tt.target, secret)
+			token := signURL(tt.target, secret, "read")
 			requestPath := tt.requestPath
 			if requestPath == "" {
 				requestPath = "/data/" + token

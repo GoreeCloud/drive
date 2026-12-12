@@ -72,7 +72,7 @@ func (b graphTusBridge) InitiateFileUpload(ctx context.Context, req *provider.In
 		return out, nil
 	}
 	for _, p := range res.GetProtocols() {
-		claims := jwt.MapClaims{"target": p.GetUploadEndpoint(), "aud": []string{"reva"}, "iat": time.Now().Add(-time.Second).Unix(), "exp": time.Now().Add(time.Minute).Unix()}
+		claims := jwt.MapClaims{"scope": map[string]string{"simple": "simple-upload", "tus": "tus-upload"}[p.GetProtocol()], "target": p.GetUploadEndpoint(), "aud": []string{"reva"}, "iat": time.Now().Add(-time.Second).Unix(), "exp": time.Now().Add(time.Minute).Unix()}
 		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(b.secret))
 		if err != nil {
 			return nil, err
@@ -267,6 +267,13 @@ func TestExclusiveGraphTUSStorageLifecycle(t *testing.T) {
 	if !strings.HasPrefix(admittedID, sid+"!") || len(admittedID) <= len(sid)+1 {
 		t.Fatal("missing scoped resource receipt")
 	}
+	if code, _, _ := request("GET", path, map[string]string{"Tus-Resumable": "1.0.0"}, nil); code != 403 {
+		t.Fatal("upload capability admitted staged read")
+	}
+	if code, _, _ := request("PATCH", path, map[string]string{"Tus-Resumable": "1.0.0", "Upload-Offset": "3", "Content-Type": "application/offset+octet-stream", "X-HTTP-Method-Override": "GET"}, []byte("def")); code != 403 {
+		t.Fatal("method override admitted")
+	}
+	head(path, "3")
 	missing("resume.txt")
 	replacement := makeReceiver(upload.NewCoordinator(fs, upload.NewFileStore(dir, upload.TokenOptions{}, &logger), "", nil))
 	mu.Lock()

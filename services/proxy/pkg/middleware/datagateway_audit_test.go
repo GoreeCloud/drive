@@ -26,8 +26,9 @@ import (
 func TestDataGatewayDownloadsGetTheProxyAuditHeader(t *testing.T) {
 	secret := rand.Text()
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, &transferClaims{
-		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))},
+		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)), IssuedAt: jwt.NewNumericDate(time.Now()), Audience: jwt.ClaimStrings{"reva"}},
 		Target:           "http://localhost:9158/data/spaces/storage$space!item",
+		Scope:            "read",
 	}).SignedString([]byte(secret))
 	require.NoError(t, err)
 
