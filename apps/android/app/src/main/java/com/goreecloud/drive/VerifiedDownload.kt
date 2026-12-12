@@ -83,6 +83,18 @@ internal object HttpsDownloadTransport : DownloadTransport {
 
 internal class VerifiedDownload private constructor(private val bytes: ByteArray, val digest: String) {
     val size: Int get() = bytes.size
+    fun textPreview(): String {
+        if (size > 65536) downloadFailure("invalid", "Text preview is limited to 64 KiB.")
+        val text = try {
+            Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+        } catch (_: Exception) { downloadFailure("invalid", "Content is not supported plain text.") }
+        if (text.any { it.code in 0..8 || it.code in 11..12 || it.code in 14..31 ||
+            it.code in 127..159 || it.code in 0x202a..0x202e || it.code in 0x2066..0x2069 })
+            downloadFailure("invalid", "Content is not supported plain text.")
+        return text
+    }
     fun writeTo(output: OutputStream, checkActive: () -> Unit = {}) {
         var offset = 0
         while (offset < bytes.size) {

@@ -1,12 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 import {applyTheme} from "./gc-ui/foundation.js";
 import {createGraphClient} from "./graph.mjs";
+import {organize,favoriteKey,toggleFavorite} from "./organize.mjs";
+import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
 const $=id=>document.getElementById(id);
 let client=null, generation=0, stack=[], space=null, busy=false;
-let selectedFile=null, downloadUrl=null, transferController=null;
+let selectedFile=null, downloadUrl=null, transferController=null, verifiedBlob=null;
+function clearPreview(){verifiedBlob=null;$("preview-open").hidden=true;$("preview-panel").hidden=true;$("preview-text").textContent="";}
+let inventory=[], renderEntry=null;
+const favorites=new Set();
+function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value="name";$("folder-favorites").checked=false; }
+function repaint(){
+  $("entries").replaceChildren();
+  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||""});
+  for(const record of visible)renderEntry?.(record);
+  $("folder-count").textContent=visible.length+" of "+inventory.length+" items";
+  controls();
+}
 const status=(text,kind="info")=>{ $("graph-status").textContent=text; $("graph-status").dataset.kind=kind; };
 function clearDownload() {
+  clearPreview();
   transferController?.abort(); transferController=null; client?.clearContinuity();
   $("download-pause").hidden=true; $("download-resume").textContent="Resume-capable transfer";
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
@@ -16,7 +30,7 @@ function clearDownload() {
   $("download-panel").hidden=true;
 }
 function reset(message="Disconnected.") {
-  clearDownload();
+  clearDownload();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";
   $("file-panel").hidden=true; $("connect-panel").hidden=false;
@@ -28,11 +42,12 @@ function controls() {
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=busy);
   for(const id of ["download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
   $("download-pause").disabled=!transferController;
+  for(const id of ["folder-search","folder-type","folder-sort","folder-favorites"])$(id).disabled=busy;
 }
 async function load(title,fn,render) {
   if(!client || busy) return;
   const current=++generation, active=client;
-  clearDownload();
+  clearDownload();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";
   busy=true; $("entries").replaceChildren(); controls();status("Loading…");
   try {
     const records=await fn(active);
@@ -48,31 +63,47 @@ async function load(title,fn,render) {
     if(current===generation&&client===active){busy=false;controls();}
   }
 }
-function row(name,detail,action) {
+function row(record,detail,action) {
+  const name=record.name;
   const line=document.createElement("div");line.className="drive-entry";
   const title=document.createElement(action?"button":"span");
   title.textContent=name;title.dir="auto";
   if(action){title.type="button";title.className="gc-button gc-button--quiet drive-entry-button";title.addEventListener("click",action);}
   const meta=document.createElement("span");meta.className="gc-field__hint";meta.textContent=detail;
-  line.append(title,meta);$("entries").append(line);
+  line.append(title,meta);
+  const key=favoriteKey(space?.id||"",record);
+  const star=document.createElement("button");star.type="button";star.className="gc-button gc-button--quiet drive-star";
+  const starred=favorites.has(key);star.textContent=starred?"★":"☆";star.setAttribute("aria-pressed",String(starred));
+  star.setAttribute("aria-label",(starred?"Remove favorite: ":"Add favorite: ")+name);
+  star.addEventListener("click",()=>{
+    if(busy)return;
+    if(!toggleFavorite(favorites,key)){status("Session favorite limit reached.","negative");return;}
+    repaint();
+    const replacement=[...$("entries").querySelectorAll(".drive-star")].find(b=>b.dataset.favoriteKey===key);
+    (replacement||$("folder-favorites")).focus();
+  });
+  star.dataset.favoriteKey=key;
+  line.append(star);$("entries").append(line);
 }
 function showSpaces() {
   if(busy)return;
   space=null;stack=[];
   load("Spaces",c=>c.listSpaces(),records=>{
-    for(const record of records)row(record.name,"Space",()=>{space=record;stack=[{id:record.root,name:record.name}];showFolder();});
+    inventory=records.map(r=>({...r,kind:"space"}));
+    renderEntry=record=>row(record,"Space",()=>{space=record;stack=[{id:record.root,name:record.name}];showFolder();});repaint();
   });
 }
 function showFolder() {
   if(!space||!stack.length||busy)return;
   const selected=space,folder=stack.at(-1);
   load(folder.name,c=>c.listChildren(selected.id,folder.id),records=>{
-    for(const record of records) {
+    inventory=records;
+    renderEntry=record=>{
       const traversable=record.kind==="folder"&&!stack.some(s=>s.id===record.id)&&stack.length<64;
-      row(record.name,record.kind==="file"?(record.size===null?"File":record.size.toLocaleString()+" bytes"):record.kind==="folder"?"Folder":"Unsupported item",
+      row(record,record.kind==="file"?(record.size===null?"File":record.size.toLocaleString()+" bytes"):record.kind==="folder"?"Folder":"Unsupported item",
         traversable?()=>{stack.push({id:record.id,name:record.name});showFolder();}:
         client.canDownload(selected.id,record.id)?()=>selectDownload(record):null);
-    }
+    };repaint();
   });
 }
 $("connect-form").addEventListener("submit",event=>{
@@ -105,6 +136,7 @@ function safeDownloadName(name) {
 }
 $("download-clear").addEventListener("click",()=>{if(!busy)clearDownload();});
 $("download-hash").addEventListener("input",()=>{
+  clearPreview();
   client?.clearContinuity(); $("download-resume").textContent="Resume-capable transfer";
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
@@ -112,6 +144,7 @@ $("download-hash").addEventListener("input",()=>{
 async function performDownload(resumable=false){
   if(busy||!client||!selectedFile)return;
   const active=client, selection=selectedFile, current=++generation, expected=$("download-hash").value;
+  clearPreview();
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
   transferController=resumable?new AbortController():null;
@@ -125,6 +158,7 @@ async function performDownload(resumable=false){
       :await active.downloadVerified(selection.spaceId,selection.record.id,expected);
     if(current!==generation||client!==active||selectedFile!==selection)return;
     downloadUrl=URL.createObjectURL(result.blob);
+    verifiedBlob=result.blob;$("preview-open").hidden=result.blob.size>MAX_PREVIEW_BYTES;
     const save=$("download-save");
     save.href=downloadUrl;save.download=safeDownloadName(selection.record.name);save.hidden=false;
     $("download-resume").textContent="Resume-capable transfer";
@@ -142,3 +176,17 @@ async function performDownload(resumable=false){
 $("download-form").addEventListener("submit",event=>{event.preventDefault();performDownload();});
 $("download-resume").addEventListener("click",()=>{if($("download-form").reportValidity())performDownload(true);});
 $("download-pause").addEventListener("click",()=>transferController?.abort());
+
+for(const id of ["folder-search","folder-type","folder-sort","folder-favorites"])$(id).addEventListener(id==="folder-search"?"input":"change",()=>{if(!busy)repaint();});
+
+$("preview-open").addEventListener("click",async()=>{
+  const blob=verifiedBlob, current=generation;
+  if(!blob||busy)return;
+  try{
+    const text=await plainTextPreview(blob);
+    if(verifiedBlob!==blob||generation!==current)return;
+    $("preview-text").textContent=text;$("preview-panel").hidden=false;$("preview-text").focus();
+  }catch{
+    if(verifiedBlob===blob&&generation===current)status("Verified file cannot be previewed as plain UTF-8 text.","negative");
+  }
+});

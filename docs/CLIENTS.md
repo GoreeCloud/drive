@@ -22,3 +22,5 @@ The initial APK is not a production cloud client. Device/emulator interaction, s
 Use existing authenticated Graph and WebDAV interfaces, verified Identity login and scoped tokens; implement account isolation, paginated browsing and permissions first. Add conditional transfer and verified resumption, explicit offline state, durable sync journal, conflict preservation, revisions and trash; do not bypass the backend authorization layer. Follow MIPS and privacy-by-design requirements. No private endpoint, credential or family data is compiled into a public client.
 
 Web additionally offers [Drive Continuity](CONTINUITY.md), a session-only resume-capable transfer option for nonempty files up to 32 MiB. Android retains full verified downloads up to 16 MiB. Neither is a production-qualified transfer engine.
+
+Both clients include [private local organization and verified text previews](ORGANIZATION.md). No external service is contacted for organization or rendering.

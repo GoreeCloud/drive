@@ -31,6 +31,16 @@
 <section id="file-panel" hidden aria-labelledby="files-title">
 <div class="gc-toolbar"><button class="gc-button gc-button--quiet" id="spaces" type="button">Spaces</button><button class="gc-button gc-button--quiet" id="back" type="button" disabled>Back</button><button class="gc-button gc-button--outline" id="disconnect" type="button">Disconnect</button></div>
 <h2 id="files-title" class="gc-section-title" tabindex="-1">Spaces</h2>
+<section id="organize-panel" aria-label="Organize current folder">
+<div class="gc-field"><label for="folder-search">Search current folder</label><input id="folder-search" class="gc-input" type="search" maxlength="256" autocomplete="off"></div>
+<div class="drive-organize">
+<div class="gc-field"><label for="folder-type">Type (by extension)</label><select id="folder-type" class="gc-input"><option value="all">All items</option><option value="folders">Folders</option><option value="documents">Documents</option><option value="images">Images</option><option value="media">Audio &amp; video</option><option value="archives">Archives</option><option value="other">Other</option></select></div>
+<div class="gc-field"><label for="folder-sort">Sort</label><select id="folder-sort" class="gc-input"><option value="name">Name A–Z</option><option value="reverse">Name Z–A</option><option value="size">Largest first</option></select></div>
+<label><input type="checkbox" id="folder-favorites"> Session favorites only</label>
+</div>
+<p id="folder-count" role="status" aria-live="polite"></p>
+<p class="gc-field__hint">Search and favorites stay in this session. No server-side index or saved stars.</p>
+</section>
 <div id="entries" class="drive-entries"></div>
 <section id="download-panel" hidden aria-labelledby="download-title">
 <h3 id="download-title">Verified download</h3>
@@ -42,6 +52,8 @@
 <div class="drive-actions"><button class="gc-button" id="download-verify" type="submit">Verify download</button><button class="gc-button gc-button--outline" id="download-resume" type="button">Resume-capable transfer</button><button class="gc-button gc-button--quiet" id="download-pause" type="button" hidden>Pause</button><button class="gc-button gc-button--quiet" type="button" id="download-clear">Clear</button></div>
 </form>
 <a class="gc-button gc-button--outline" id="download-save" hidden>Save verified file</a>
+<button class="gc-button gc-button--quiet" id="preview-open" type="button" hidden>Preview verified text</button>
+<section id="preview-panel" hidden aria-label="Verified text preview"><p class="gc-field__hint">Plain text only; no markup is executed.</p><pre id="preview-text" tabindex="0"></pre></section>
 </section>
 </section>
 <div id="graph-status" class="gc-alert" role="status" aria-live="polite">Not connected.</div>

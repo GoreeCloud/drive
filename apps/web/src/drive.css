@@ -23,3 +23,11 @@
 #download-panel { margin-top:var(--gc-space-5); padding:var(--gc-space-4); border:1px solid var(--gc-outline-soft); }
 #download-form { display:grid; gap:var(--gc-space-4); margin-block:var(--gc-space-4); }
 #download-save[hidden] { display:none; }
+
+.drive-organize {display:flex;flex-wrap:wrap;gap:var(--gc-space-3);align-items:end}
+.drive-organize > .gc-field {flex:1 1 130px;min-width:0}
+#organize-panel {display:grid;gap:var(--gc-space-3);margin-block-end:var(--gc-space-4)}
+.drive-entry {flex-wrap:wrap}
+.drive-star {min-inline-size:44px;min-block-size:44px;flex:none}
+
+#preview-text { white-space:pre-wrap; overflow-wrap:anywhere; max-height:20rem; overflow:auto; padding:var(--gc-space-3); border:1px solid var(--gc-outline-soft); }

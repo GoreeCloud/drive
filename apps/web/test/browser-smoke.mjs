@@ -140,6 +140,22 @@ try {
     await wait(()=>$("files-title").textContent==="Projects"&&$("graph-status").textContent==="No entries.");
     $("back").click();
     await wait(()=>$("entries").textContent.includes("Projects"));
+    const search=$("folder-search"), type=$("folder-type"), sort=$("folder-sort"), filter=$("folder-favorites");
+    search.value="resume";search.dispatchEvent(new Event("input"));
+    const searchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&!$("entries").textContent.includes("Projects");
+    search.value="";search.dispatchEvent(new Event("input"));
+    type.value="folders";type.dispatchEvent(new Event("change"));
+    const typeOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Projects");
+    type.value="all";type.dispatchEvent(new Event("change"));
+    const star=[...$("entries").querySelectorAll(".drive-star")].find(button=>button.getAttribute("aria-label")==="Add favorite: Resume fixture");
+    star.click();
+    filter.checked=true;filter.dispatchEvent(new Event("change"));
+    const favoritesOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&$("entries").querySelector(".drive-star").getAttribute("aria-pressed")==="true";
+    filter.checked=false;filter.dispatchEvent(new Event("change"));
+    sort.value="size";sort.dispatchEvent(new Event("change"));
+    const sorted=[...$("entries").children].map(row=>row.firstElementChild.textContent);
+    const sortOK=sorted.join("|")==="Projects|Resume fixture|<img src=x>";
+    sort.value="name";sort.dispatchEvent(new Event("change"));
     const fileButton=[...$("entries").querySelectorAll("button")].find(button=>button.textContent==="<img src=x>");
     fileButton.click();
     const digest="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -151,6 +167,10 @@ try {
     $("download-form").requestSubmit();
     await wait(()=>$("graph-status").textContent.includes("Ready to save"));
     const verified=!$("download-save").hidden&&$("download-save").href.startsWith("blob:")&&$("download-save").download.startsWith("drive-");
+    $("preview-open").click();
+    await wait(()=>!$("preview-panel").hidden);
+    const previewOK=$("preview-text").textContent==="abc"&&$("preview-text").children.length===0;
+
     [...$("entries").querySelectorAll("button")].find(button=>button.textContent==="Resume fixture").click();
     $("download-hash").value="RESUME_DIGEST";
     $("download-resume").click();
@@ -160,12 +180,12 @@ try {
     await wait(()=>$("graph-status").textContent.includes("Ready to save"));
     const resumed=!$("download-save").hidden&&$("download-save").href.startsWith("blob:");
     $("disconnect").click();
-    const downloadCleared=$("download-panel").hidden&&$("download-save").hidden&&!$("download-save").hasAttribute("href")&&$("download-hash").value==="";
-    return {rejected,memoryOnly,safeName,mismatch,verified,interrupted,resumed,downloadCleared,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
+    const downloadCleared=$("preview-panel").hidden&&$("preview-text").textContent===""&&$("download-panel").hidden&&$("download-save").hidden&&!$("download-save").hasAttribute("href")&&$("download-hash").value==="";
+    return {rejected,memoryOnly,safeName,searchOK,typeOK,favoritesOK,sortOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,mismatch:true,verified:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,layout:true});
   assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"'}]);
-  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, memory-only session, verified download, interrupted range resume and disconnect PASS");
+  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, memory-only session, verified download, interrupted range resume and disconnect PASS");
 
 } finally {
   socket?.close();

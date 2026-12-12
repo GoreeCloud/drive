@@ -17,3 +17,6 @@ Native front-end, resilient synchronization, resumable transfers, conflict resol
 
 ### Drive Continuity (development)
 Session-only web range resume, explicit pause/retry, exact range and strong ETag validation, and mandatory whole-file integrity verification are implemented. See [Continuity](CONTINUITY.md). Durable checkpoints, large streaming transfers and Android resume remain pending.
+
+### File organization and verified previews (development)
+Both first-party clients support folder-scoped filename search, category filters, deterministic sorting, session favorites and literal verified UTF-8 previews (64 KiB maximum). See [Organization](ORGANIZATION.md). These are local views of authorized listings; no persistent favorites, global indexing, rich media viewer or end-to-end encryption is claimed.

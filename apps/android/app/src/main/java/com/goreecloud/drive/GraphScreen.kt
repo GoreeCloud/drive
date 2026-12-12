@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class FolderStep(val id: String, val name: String)
-private data class ExplorerRow(val id: String, val name: String, val description: String, val folder: Boolean, val space: GraphSpace? = null, val downloadable: Boolean = false)
+private data class ExplorerRow(val id: String, val name: String, val description: String, val folder: Boolean, val space: GraphSpace? = null, val downloadable: Boolean = false, val kind: String = "space", val size: Long? = null)
 
 @Composable
 internal fun GraphScreen(onIntegrity: () -> Unit) {
@@ -46,13 +46,21 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     var selectedFile by remember { mutableStateOf<ExplorerRow?>(null) }
     var fingerprint by remember { mutableStateOf("") }
     var verified by remember { mutableStateOf<VerifiedDownload?>(null) }
+    var preview by remember(verified) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(FolderType.All) }
+    var sort by remember { mutableStateOf(FolderSort.Name) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var favorites by remember { mutableStateOf(emptySet<FavoriteKey>()) }
+    fun resetFilters() { query = ""; type = FolderType.All; sort = FolderSort.Name; favoritesOnly = false }
+
     fun clearDownload() {
         selectedFile = null; fingerprint = ""; verified = null
     }
     fun disconnect(message: String = "Disconnected.", failed: Boolean = false) {
         generation++
-        clearDownload(); saving = false
+        clearDownload(); saving = false; favorites = emptySet(); resetFilters()
         session?.close(); session = null
         request?.cancel(); request = null
         token = ""; origin = ""; rows = emptyList(); stack = emptyList(); currentSpace = null
@@ -66,7 +74,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     fun load(nextSpace: GraphSpace?, nextStack: List<FolderStep>) {
         val active = session ?: return
         if (busy) return
-        clearDownload()
+        clearDownload(); resetFilters()
         val operation = ++generation
         busy = true; error = false; rows = emptyList(); status = "Loading…"
         currentSpace = nextSpace; stack = nextStack
@@ -85,7 +93,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                         }
                         ExplorerRow(it.id, it.name, description,
                             it.kind == GraphKind.Folder && nextStack.size < 64 && nextStack.none { step -> step.id == it.id },
-                            downloadable = active.canDownload(nextSpace.id, it.id))
+                            downloadable = active.canDownload(nextSpace.id, it.id), kind = it.kind.name.lowercase(java.util.Locale.ROOT), size = it.size)
                     }
                 }
                 if (operation == generation && session === active) {
@@ -167,6 +175,11 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         }
     }
 
+    val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace) {
+        val byId = rows.associateBy { it.id }
+        organizeItems(rows.map { OrganizeItem(it.id, it.name, it.kind, it.size) }, query, type, sort,
+            favoritesOnly, favorites, currentSpace?.id ?: "").mapNotNull { byId[it.id] }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             modifier = Modifier.safeDrawingPadding().fillMaxSize(),
@@ -220,7 +233,20 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     }
                     Text(title, style = MaterialTheme.typography.headlineSmall)
                 }
-                items(rows, key = { it.id }) { row ->
+                item {
+                    OutlinedTextField(value = query, onValueChange = { if (it.length <= 256) query = it },
+                        enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Search current folder") })
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrganizationMenu("Type: " + type.label, FolderType.entries.map { it.label }, !busy) { type = FolderType.entries[it] }
+                        OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, !busy) { sort = FolderSort.entries[it] }
+                    }
+                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly },
+                        enabled = !busy, label = { Text("Session favorites only") })
+                    Text("Viewing " + visibleRows.size + " of " + rows.size + " items", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text("Filters use file extensions. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
+                }
+                items(visibleRows, key = { it.id }) { row ->
                     if (row.folder) {
                         OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                             val selected = row.space
@@ -242,6 +268,13 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             HorizontalDivider(Modifier.padding(top = 8.dp))
                         }
                     }
+                    val key = FavoriteKey(currentSpace?.id ?: "", row.id)
+                    val starred = key in favorites
+                    TextButton(enabled = !busy, onClick = {
+                        val changed = toggleFavorite(favorites, key)
+                        if (changed == null) { status = "Session favorite limit reached."; error = true }
+                        else favorites = changed
+                    }) { Text(if (starred) "★ Remove favorite" else "☆ Add favorite") }
                 }
             }
             selectedFile?.let { selected ->
@@ -259,6 +292,16 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     Button(enabled = !busy && fingerprint.matches(Regex("[a-fA-F0-9]{64}")),
                         modifier = Modifier.fillMaxWidth(), onClick = { verifySelected() }) { Text("Verify download") }
                     if (verified != null) {
+                        if ((verified?.size ?: Int.MAX_VALUE) <= 65536) {
+                            TextButton(enabled = !busy, onClick = {
+                                try { preview = verified?.textPreview() }
+                                catch (_: GraphFailure) { error = true; status = "Verified file cannot be previewed as plain UTF-8 text." }
+                            }) { Text("Preview verified text") }
+                            preview?.let { content ->
+                                Text("Plain text preview", style = MaterialTheme.typography.titleSmall)
+                                Text(content, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         Text("Choose a new file destination. Your document provider may store it remotely.")
                         OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                             saving = true; busy = true
@@ -273,6 +316,19 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrganizationMenu(label: String, options: List<String>, enabled: Boolean, select: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(enabled = enabled, onClick = { expanded = true }) { Text(label) }
+        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+            options.forEachIndexed { index, item ->
+                DropdownMenuItem(text = { Text(item) }, onClick = { expanded = false; select(index) })
             }
         }
     }
