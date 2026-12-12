@@ -4,9 +4,11 @@ import {createGraphClient} from "./graph.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
 const $=id=>document.getElementById(id);
 let client=null, generation=0, stack=[], space=null, busy=false;
-let selectedFile=null, downloadUrl=null;
+let selectedFile=null, downloadUrl=null, transferController=null;
 const status=(text,kind="info")=>{ $("graph-status").textContent=text; $("graph-status").dataset.kind=kind; };
 function clearDownload() {
+  transferController?.abort(); transferController=null; client?.clearContinuity();
+  $("download-pause").hidden=true; $("download-resume").textContent="Resume-capable transfer";
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null; selectedFile=null;
   $("download-name").textContent=""; $("download-hash").value="";
@@ -24,7 +26,8 @@ function controls() {
   $("spaces").disabled=busy; $("back").disabled=busy||stack.length<2;
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=busy);
-  for(const id of ["download-hash","download-verify","download-clear"])$(id).disabled=busy;
+  for(const id of ["download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
+  $("download-pause").disabled=!transferController;
 }
 async function load(title,fn,render) {
   if(!client || busy) return;
@@ -91,6 +94,7 @@ function selectDownload(record) {
   selectedFile={spaceId:space.id,record};
   $("download-name").textContent=record.name;
   $("download-panel").hidden=false;
+  $("download-resume").hidden=record.size===0;
   $("download-hash").focus();
   status("Enter an independently trusted fingerprint.");
 }
@@ -101,28 +105,40 @@ function safeDownloadName(name) {
 }
 $("download-clear").addEventListener("click",()=>{if(!busy)clearDownload();});
 $("download-hash").addEventListener("input",()=>{
+  client?.clearContinuity(); $("download-resume").textContent="Resume-capable transfer";
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
 });
-$("download-form").addEventListener("submit",async event=>{
-  event.preventDefault();
+async function performDownload(resumable=false){
   if(busy||!client||!selectedFile)return;
   const active=client, selection=selectedFile, current=++generation, expected=$("download-hash").value;
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
+  transferController=resumable?new AbortController():null;
+  $("download-pause").hidden=!resumable;
   busy=true;controls();status("Downloading and verifying…");
   try {
-    const result=await active.downloadVerified(selection.spaceId,selection.record.id,expected);
+    const result=resumable
+      ?await active.resumeVerified(selection.spaceId,selection.record.id,expected,transferController.signal,progress=>{
+        if(current===generation&&client===active)status("Drive Continuity: "+progress.received.toLocaleString()+" / "+progress.total.toLocaleString()+" bytes");
+      })
+      :await active.downloadVerified(selection.spaceId,selection.record.id,expected);
     if(current!==generation||client!==active||selectedFile!==selection)return;
     downloadUrl=URL.createObjectURL(result.blob);
     const save=$("download-save");
     save.href=downloadUrl;save.download=safeDownloadName(selection.record.name);save.hidden=false;
+    $("download-resume").textContent="Resume-capable transfer";
     status("Verified "+result.bytes.toLocaleString()+" bytes. Ready to save.","positive");
   } catch(error) {
     if(current!==generation||client!==active)return;
     if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    if(resumable&&error.code==="network")$("download-resume").textContent="Retry / resume";
+    else $("download-resume").textContent="Resume-capable transfer";
     status(error.message||"Download failed.","negative");
   } finally {
-    if(current===generation&&client===active){busy=false;controls();}
+    if(current===generation&&client===active){transferController=null;$("download-pause").hidden=true;busy=false;controls();}
   }
-});
+}
+$("download-form").addEventListener("submit",event=>{event.preventDefault();performDownload();});
+$("download-resume").addEventListener("click",()=>{if($("download-form").reportValidity())performDownload(true);});
+$("download-pause").addEventListener("click",()=>transferController?.abort());

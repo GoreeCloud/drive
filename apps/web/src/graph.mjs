@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {checkIntegrity, MAX_BYTES} from "./integrity.mjs";
+import {createContinuity} from "./continuity.mjs";
 const PREFIX = "/graph/v1.0";
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_ENTRIES = 5000;
@@ -86,35 +87,38 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
   let secret=token;
   token=null;
   let closed=false, busy=false, session=new AbortController(), spaces=new Map(), allowed=new Map(), files=new Map();
+  let continuity=null;
+  function clearContinuity(){continuity?.transfer.discard();continuity=null;}
   async function serial(action) {
     if (closed) fail("session", "Session is closed.");
     if (busy) fail("busy", "Another Graph request is active.");
     busy=true;
     try { return await action(); } finally { busy=false; }
   }
-  async function requestResponse(path, signal, binary=false) {
+  async function requestResponse(path, signal, binary=false, range=null) {
     if (closed) fail("session","Session is closed.");
     const url=new URL((binary?"":PREFIX)+path,base);
     const deadline=AbortSignal.timeout(15000);
     const requestSignal=AbortSignal.any([session.signal,deadline,...(signal?[signal]:[])]);
     let response;
     try {
-      response=await fetcher(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret},
+      response=await fetcher(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret,...(range?{Range:"bytes="+range.start+"-"+range.end,...(range.etag?{"If-Range":range.etag}:{})}:{})},
         credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});
     } catch { fail("network","Graph request failed or was cancelled."); }
     if (closed || requestSignal.aborted) {
       try { await response.body?.cancel(); } catch {}
-      fail("session","Request was cancelled.");
+      fail(closed?"session":range?"network":"session","Request was cancelled.");
     }
     if (response.redirected || (response.url && response.url!==url.href)) {
       try { await response.body?.cancel(); } catch {}
-      fail("network","Unexpected Graph response destination.");
+      fail(range?"invalid":"network","Unexpected Graph response destination.");
     }
-    if (response.status!==200) {
+    if (response.status!==(range?206:200)) {
       try { await response.body?.cancel(); } catch {}
       if(response.status===401) { close(); fail("session","Access token rejected or expired."); }
       if(response.status===403 || response.status===404) fail("denied","Resource unavailable or access denied.");
-      fail("network","Graph request failed (HTTP "+response.status+").");
+      if(range && (response.status===200||response.status===412||response.status===416)) fail("stale","Server did not honor the range or version; restart transfer.");
+      fail(range && ![408,429,500,502,503,504].includes(response.status)?"invalid":"network","Graph request failed (HTTP "+response.status+").");
     }
     return {response,requestSignal};
   }
@@ -125,14 +129,15 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
     return body;
   }
   function close() {
-    closed=true; secret=""; session.abort(); spaces.clear(); allowed.clear(); files.clear();
+    closed=true; secret=""; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
   }
   return Object.freeze({
     close,
+    clearContinuity() { if(!busy)clearContinuity(); },
     canDownload(spaceId,itemId) { return !closed && files.get(itemId)?.spaceId===spaceId; },
     async listSpaces(signal) { return serial(async()=>{
       // Reset all traversal permissions before starting a new discovery.
-      spaces.clear(); allowed.clear(); files.clear();
+      clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
       const records=validateList(await request("/me/drives",signal),true);
       for(const record of records) {
         spaces.set(record.id,record);
@@ -145,7 +150,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
       if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))
         fail("denied","Choose a discovered space and folder.");
       const path="/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId)+"/children";
-      files.clear();
+      clearContinuity(); files.clear();
       const records=validateList(await request(path,signal),false);
       const scope=allowed.get(spaceId);
       if(!scope) fail("session","Space discovery changed.");
@@ -155,14 +160,48 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch}) {
       for(const entry of records) {
         // Only files in the currently displayed directory, with full matching space identity.
         if(entry.kind==="file" && entry.size!==null && entry.size<=MAX_BYTES &&
-           spaceId.includes("$") && !spaceId.includes("!") &&
+           /^[^$!]+\$[^$!]+$/.test(spaceId) &&
            entry.id.startsWith(spaceId+"!") && entry.id.slice(spaceId.length+1).length>0 &&
-           !entry.id.slice(spaceId.length+1).includes("!"))
+           !/[$!]/.test(entry.id.slice(spaceId.length+1)))
           files.set(entry.id,{spaceId,size:entry.size});
       }
       return records;
     }); },
+    async resumeVerified(spaceId,itemId,expected,signal,onProgress=()=>{}) { return serial(async()=>{
+      validId(spaceId); validId(itemId);
+      if(typeof expected!=="string"||!/^[a-fA-F0-9]{64}$/.test(expected))
+        fail("invalid","A trusted SHA-256 fingerprint is required.");
+      const file=files.get(itemId);
+      if(!file||file.spaceId!==spaceId||file.size===0)fail("denied","Choose an eligible nonempty file.");
+      const key=JSON.stringify([spaceId,itemId,expected.toLowerCase(),file.size]);
+      if(continuity?.key!==key){
+        clearContinuity();
+        continuity={key,transfer:createContinuity({size:file.size,resourceId:itemId,expected})};
+      }
+      const transfer=continuity.transfer;
+      const guard=()=>{if(closed)fail("session","Session closed.");if(signal?.aborted)fail("network","Transfer paused; retry available.");};
+      const path="/dav/spaces/"+encodeURIComponent(itemId);
+      try{
+        let progress=transfer.checkpoint();
+        onProgress(progress);
+        while(progress.received<progress.total){
+          guard();
+          progress=await transfer.step(async range=>{
+            const {response}=await requestResponse(path,signal,true,range);
+            return response;
+          },guard);
+          onProgress(progress);
+        }
+        const result=await transfer.finish(guard);
+        clearContinuity();
+        return result;
+      }catch(error){
+        if(error.code!=="network")clearContinuity();
+        throw error;
+      }
+    }); },
     async downloadVerified(spaceId,itemId,expected,signal) { return serial(async()=>{
+      clearContinuity();
       validId(spaceId); validId(itemId);
       if(typeof expected!=="string" || !/^[a-fA-F0-9]{64}$/.test(expected))
         fail("invalid","A trusted SHA-256 fingerprint is required.");

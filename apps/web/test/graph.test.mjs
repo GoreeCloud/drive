@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {createGraphClient} from "../src/graph.mjs";
 const origin="https://drive.example.test", token="fictional.test-token";
 const space={id:"storage$space",name:"Personal",root:{id:"storage$space"}};
@@ -179,4 +180,53 @@ test("disconnect during download refuses delayed body",async()=>{
  const pending=client.downloadVerified(space.id,file.id,abc);
  await gate;client.close();release(binary());
  await assert.rejects(pending,e=>e.code==="session");
+});
+
+const large=Buffer.alloc(1048579,97), largeHash=createHash("sha256").update(large).digest("hex");
+function rangeResponse(start,end,etag='"v1"',body=large.subarray(start,end+1)){
+ return binary(body,{"etag":etag,"content-range":"bytes "+start+"-"+end+"/"+large.length,"content-length":String(end-start+1)},206);
+}
+async function resumeFixture(...replies){
+ const f=setup(json({value:[space]}),json({value:[{...file,size:large.length}]}),...replies);
+ await f.client.listSpaces();await f.client.listChildren(space.id,space.root.id);return f;
+}
+test("Graph continuation resumes exactly after last complete chunk",async()=>{
+ const {client,calls}=await resumeFixture(rangeResponse(0,1048575),binary("",{},503),rangeResponse(1048576,1048578));
+ await assert.rejects(client.resumeVerified(space.id,file.id,largeHash),e=>e.code==="network");
+ const result=await client.resumeVerified(space.id,file.id,largeHash);
+ assert.equal(result.bytes,large.length);
+ assert.equal(result.digest,largeHash);
+ assert.deepEqual(calls.slice(2).map(c=>c.options.headers.Range),["bytes=0-1048575","bytes=1048576-1048578","bytes=1048576-1048578"]);
+ assert.equal(calls[4].options.headers["If-Range"],'"v1"');
+});
+test("changed version discards checkpoint and requires restart",async()=>{
+ const {client,calls}=await resumeFixture(rangeResponse(0,1048575),rangeResponse(1048576,1048578,'"v2"'),rangeResponse(0,1048575),rangeResponse(1048576,1048578));
+ await assert.rejects(client.resumeVerified(space.id,file.id,largeHash),e=>e.code==="stale");
+ assert.equal((await client.resumeVerified(space.id,file.id,largeHash)).digest,largeHash);
+ assert.equal(calls[4].options.headers.Range,"bytes=0-1048575");
+});
+test("pause at completed checkpoint and retry",async()=>{
+ const {client,calls}=await resumeFixture(rangeResponse(0,1048575),rangeResponse(1048576,1048578));
+ const controller=new AbortController();
+ await assert.rejects(client.resumeVerified(space.id,file.id,largeHash,controller.signal,p=>{if(p.received===1048576)controller.abort();}),e=>e.code==="network");
+ assert.equal((await client.resumeVerified(space.id,file.id,largeHash)).digest,largeHash);
+ assert.equal(calls[3].options.headers.Range,"bytes=1048576-1048578");
+});
+test("pause after last chunk can retry verification without another GET",async()=>{
+ const {client,calls}=await resumeFixture(rangeResponse(0,1048575),rangeResponse(1048576,1048578));
+ const controller=new AbortController();
+ await assert.rejects(client.resumeVerified(space.id,file.id,largeHash,controller.signal,p=>{if(p.received===large.length)controller.abort();}),e=>e.code==="network");
+ assert.equal((await client.resumeVerified(space.id,file.id,largeHash)).digest,largeHash);
+ assert.equal(calls.length,4);
+});
+test("full response to range request is not accepted",async()=>{
+ const {client}=await resumeFixture(binary("abc"));
+ await assert.rejects(client.resumeVerified(space.id,file.id,largeHash),e=>e.code==="stale");
+});
+test("clear discards incomplete transfer",async()=>{
+ const {client,calls}=await resumeFixture(rangeResponse(0,1048575),binary("",{},503),rangeResponse(0,1048575),rangeResponse(1048576,1048578));
+ await assert.rejects(client.resumeVerified(space.id,file.id,largeHash),e=>e.code==="network");
+ client.clearContinuity();
+ assert.equal((await client.resumeVerified(space.id,file.id,largeHash)).digest,largeHash);
+ assert.equal(calls[4].options.headers.Range,"bytes=0-1048575");
 });

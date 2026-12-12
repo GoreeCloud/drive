@@ -39,7 +39,7 @@
 <div class="gc-field"><label for="download-hash">Trusted SHA-256 fingerprint</label>
 <input class="gc-input" id="download-hash" type="text" minlength="64" maxlength="64" pattern="[a-fA-F0-9]{64}" required autocomplete="off" spellcheck="false">
 <span class="gc-field__hint">Obtain the fingerprint from a separately trusted source. Maximum 32 MiB.</span></div>
-<div class="drive-actions"><button class="gc-button" id="download-verify" type="submit">Verify download</button><button class="gc-button gc-button--quiet" type="button" id="download-clear">Clear</button></div>
+<div class="drive-actions"><button class="gc-button" id="download-verify" type="submit">Verify download</button><button class="gc-button gc-button--outline" id="download-resume" type="button">Resume-capable transfer</button><button class="gc-button gc-button--quiet" id="download-pause" type="button" hidden>Pause</button><button class="gc-button gc-button--quiet" type="button" id="download-clear">Clear</button></div>
 </form>
 <a class="gc-button gc-button--outline" id="download-save" hidden>Save verified file</a>
 </section>

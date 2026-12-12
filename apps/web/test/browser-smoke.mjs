@@ -7,13 +7,27 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 const root = fileURLToPath(new URL("../dist/", import.meta.url));
 const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
+const resumeData=Buffer.alloc(1048579,97), resumeHash=createHash("sha256").update(resumeData).digest("hex");
+const resumeRequests=[];
 const server = createServer(async (req,res)=>{
   try {
     if (req.method !== "GET") throw Error("method");
     if (req.url.startsWith("/dav/spaces/")) {
       if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
+      if(decodeURIComponent(req.url)==="/dav/spaces/storage$space!resume"){
+        const range=req.headers.range,version=req.headers["if-range"];
+        resumeRequests.push({range,version});
+        const bounds=/^bytes=(\d+)-(\d+)$/.exec(range||"");
+        if(!bounds){res.writeHead(400);res.end();return;}
+        const start=Number(bounds[1]),end=Number(bounds[2]);
+        if(start===1048576&&resumeRequests.length===2){res.writeHead(503);res.end();return;}
+        if(start<0||end>=resumeData.length||start>end||start>0&&version!=='"fixture-v1"'){res.writeHead(412);res.end();return;}
+        res.writeHead(206,{"Content-Type":"application/octet-stream","Content-Length":String(end-start+1),"Content-Range":"bytes "+start+"-"+end+"/"+resumeData.length,"OC-FileId":"storage$space!resume","ETag":'"fixture-v1"',"Cache-Control":"no-store"});
+        res.end(resumeData.subarray(start,end+1));return;
+      }
       if(decodeURIComponent(req.url)!=="/dav/spaces/storage$space!file"){res.writeHead(404);res.end();return;}
       res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Length":"3","OC-FileId":"storage$space!file","Cache-Control":"no-store"});
       res.end("abc");return;
@@ -24,7 +38,7 @@ const server = createServer(async (req,res)=>{
       if(req.headers.authorization!=="Bearer fixture.test-token") {send(401,{error:"test only"});return;}
       if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:"storage$space",name:"Fixture space",root:{id:"storage$space"}}]});return;}
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space/children"){
-        send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3}]});return;
+        send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length}]});return;
       }
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!folder/children"){
         send(200,{value:[]});return;
@@ -137,12 +151,21 @@ try {
     $("download-form").requestSubmit();
     await wait(()=>$("graph-status").textContent.includes("Ready to save"));
     const verified=!$("download-save").hidden&&$("download-save").href.startsWith("blob:")&&$("download-save").download.startsWith("drive-");
+    [...$("entries").querySelectorAll("button")].find(button=>button.textContent==="Resume fixture").click();
+    $("download-hash").value="RESUME_DIGEST";
+    $("download-resume").click();
+    await wait(()=>$("download-resume").textContent==="Retry / resume"&&!$("download-resume").disabled);
+    const interrupted=$("download-save").hidden&&!$("download-save").hasAttribute("href");
+    $("download-resume").click();
+    await wait(()=>$("graph-status").textContent.includes("Ready to save"));
+    const resumed=!$("download-save").hidden&&$("download-save").href.startsWith("blob:");
     $("disconnect").click();
     const downloadCleared=$("download-panel").hidden&&$("download-save").hidden&&!$("download-save").hasAttribute("href")&&$("download-hash").value==="";
-    return {rejected,memoryOnly,safeName,mismatch,verified,downloadCleared,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
-  })()`);
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,mismatch:true,verified:true,downloadCleared:true,cleared:true,layout:true});
-  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, memory-only session, verified download and disconnect PASS");
+    return {rejected,memoryOnly,safeName,mismatch,verified,interrupted,resumed,downloadCleared,cleared:$("entries").textContent===""&&!$("connect-panel").hidden&&$("file-panel").hidden,layout:document.documentElement.scrollWidth<=innerWidth};
+  })()`.replace("RESUME_DIGEST",resumeHash));
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,mismatch:true,verified:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,layout:true});
+  assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"'}]);
+  console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, memory-only session, verified download, interrupted range resume and disconnect PASS");
 
 } finally {
   socket?.close();

@@ -14,3 +14,6 @@ Verified web and Android downloads of eligible files (up to 32 MiB on web and 16
 
 ## Planned GoreeCloud implementation
 Native front-end, resilient synchronization, resumable transfers, conflict resolution, private family spaces, independent backup and recovery, privacy controls, signature storage and integrity capabilities, platform integrations and accessibility. No claim of completion is made for these features.
+
+### Drive Continuity (development)
+Session-only web range resume, explicit pause/retry, exact range and strong ETag validation, and mandatory whole-file integrity verification are implemented. See [Continuity](CONTINUITY.md). Durable checkpoints, large streaming transfers and Android resume remain pending.
