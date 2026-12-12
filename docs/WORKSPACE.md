@@ -19,3 +19,5 @@ Client uploads remain intentionally disabled. The downstream [exclusive upload a
 The local coordinator/session lifecycle now passes restart-like store reconstruction and competing upload tests, including TUS adapter offset recovery. Full authenticated WebDAV and data-gateway integration remain required before exposing uploads.
 
 Exclusive WebDAV initiation now validates actual HTTP framing before contacting the gateway. Conflicting length hints, unknown lengths and legacy Finder rewriting are refused. See [Exclusive upload](EXCLUSIVE-UPLOAD.md) for tested boundaries and remaining qualification.
+
+Exclusive WebDAV creation also requires an unambiguous transfer endpoint, no redirect, and a resource receipt before reporting creation. An uncertain response is not an instruction to retry; independently reconcile the destination first.
