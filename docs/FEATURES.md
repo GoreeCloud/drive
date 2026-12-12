@@ -38,3 +38,6 @@ Actual coordinator and local disk-store tests cover competing preinitiated uploa
 
 ### Transfer gateway admission (development)
 The gateway requires the existing HS256 transfer-token algorithm, audience, expiry and issued-at contract, rejects duplicate token headers, and omits raw rejected tokens from its explicit rejection log. Actual loopback HTTP tests cover request-size refusal and exclusive concurrent upload completion. See [Exclusive upload](EXCLUSIVE-UPLOAD.md); production Identity and full WebDAV/TUS lifecycle remain unqualified.
+
+### HTTP TUS resume qualification (development)
+Real loopback TUS HEAD/PATCH tests verify persisted offset recovery after receiver reconstruction, invalid-token refusal, stale-offset and excess-chunk rejection, final resource identity and SHA-256 readback, session cleanup and completed-session replay refusal. Production user authentication and client upload remain unqualified.
