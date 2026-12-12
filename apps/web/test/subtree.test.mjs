@@ -12,7 +12,7 @@ async function fixture(tree,options={}){
   fetcher:async(url,opts)=>{
     calls.push({url,opts});
     if(url.endsWith("/me/drives"))return json([{id:sid,name:"Fixture",root:{id:root}}]);
-    const match=/\/items\/([^/]+)\/children$/.exec(url);
+    const match=/\/items\/([^/]+)\/children$/.exec(new URL(url).pathname);
     assert.ok(match);
     const id=decodeURIComponent(match[1]),value=tree[id];
     if(typeof value==="function")return value();

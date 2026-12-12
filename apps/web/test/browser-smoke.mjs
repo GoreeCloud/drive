@@ -13,6 +13,7 @@ const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
 const resumeData=Buffer.alloc(1048579,97), resumeHash=createHash("sha256").update(resumeData).digest("hex");
 const resumeRequests=[];
 const folderWrites=[];
+const folderPages=[];
 let newFolder=false;
 const server = createServer(async (req,res)=>{
   try {
@@ -43,12 +44,20 @@ const server = createServer(async (req,res)=>{
       res.end("abc");return;
     }
     if (req.url.startsWith("/graph/")) {
-      const path=new URL(req.url,"http://localhost").pathname;
+      const requestURL=new URL(req.url,"http://localhost");
+      const path=requestURL.pathname;
       const send=(code,value)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value));};
       if(req.headers.authorization!=="Bearer fixture.test-token") {send(401,{error:"test only"});return;}
       if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:"storage$space",name:"Fixture space",root:{id:"storage$space"}}]});return;}
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space/children"){
-        send(200,{value:[{id:"storage$space!folder",name:"Projects",folder:{}},{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[])]});return;
+        // Small synthetic pages exercise the real browser continuation path.
+        const records=[{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!folder",name:"Projects",folder:{}},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[]),{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length}];
+        const digest=createHash("sha256").update(JSON.stringify(records)).digest("hex");
+        const next="?gc-page-size=200&gc-page-token=2."+digest;
+        folderPages.push(requestURL.search);
+        if(requestURL.search==="?gc-page-size=200"){send(200,{value:records.slice(0,2),"@odata.nextLink":next});return;}
+        if(requestURL.search===next){send(200,{value:records.slice(2)});return;}
+        send(409,{});return;
       }
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!folder/children"){
         send(200,{value:[{id:"storage$space!archive",name:"Archive",folder:{}}]});return;
@@ -227,6 +236,12 @@ try {
   })()`.replace("RESUME_DIGEST",resumeHash));
   assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,writeCleared:true,layout:true});
   assert.deepEqual(folderWrites,["/dav/spaces/storage%24space/Test%20folder"]);
+  assert.ok(folderPages.length>=12&&folderPages.length%2===0,"expected complete paginated root enumerations");
+  for(let i=0;i<folderPages.length;i+=2){
+    assert.equal(folderPages[i],"?gc-page-size=200");
+    assert.match(folderPages[i+1],/^\?gc-page-size=200&gc-page-token=2\.[0-9a-f]{64}$/);
+  }
+  console.log("Chromium completed "+folderPages.length/2+" synthetic multi-page root listings, including search and creation readback.");
   assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined,match:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'}]);
   console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, nested search and containing-folder jump, memory-only session, verified download, interrupted range resume, opt-in folder creation, collision refusal and disconnect PASS");
 

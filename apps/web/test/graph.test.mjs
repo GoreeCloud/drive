@@ -19,7 +19,7 @@ test("discovery and authorized traversal use exact GET paths",async()=>{
  assert.equal(items[0].kind,"folder");assert.equal(items[1].name,file.name);
  assert.deepEqual(await client.listChildren(space.id,folder.id),[]);
  assert.equal(calls[0].url,origin+"/graph/v1.0/me/drives");
- assert.equal(calls[1].url,origin+"/graph/v1.0/drives/storage%24space/items/storage%24space/children");
+ assert.equal(calls[1].url,origin+"/graph/v1.0/drives/storage%24space/items/storage%24space/children?gc-page-size=200");
  for(const {options} of calls) {
   assert.equal(options.method,"GET");assert.equal(options.headers.Authorization,"Bearer "+token);
   assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");
@@ -173,7 +173,7 @@ test("disconnect during download refuses delayed body",async()=>{
  const gate=new Promise(r=>started=r);
  const client=createGraphClient({origin,token,fetcher:async url=>{
   if(url.endsWith("/me/drives"))return json({value:[space]});
-  if(url.endsWith("/children"))return json({value:[file]});
+  if(new URL(url).pathname.endsWith("/children"))return json({value:[file]});
   return new Promise(r=>{release=r;started();});
  }});
  await client.listSpaces();await client.listChildren(space.id,space.root.id);

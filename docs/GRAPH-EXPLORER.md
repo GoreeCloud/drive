@@ -11,7 +11,7 @@ Serve the built web files on a dedicated HTTPS test origin which routes /graph/v
 - Users can navigate to nested folders, return to the parent, return to space discovery, and disconnect. Web and Android support bounded verified downloads of eligible file entries as described below. No upload, rename, delete, sharing, remote-item traversal, or background activity.
 - The local integrity page remains separate and retains its connect-src 'none' policy. The explorer's CSP allows same-origin connections only.
 
-The server remains the authorization authority. Client traversal admission limits unexpected local requests but is not access control. Clients refuse external origins, redirects, unissued identifiers, unsupported or incomplete pagination, and malformed or oversized inventories. Clients cap JSON bodies at 4 MiB, lists at 5,000 entries, tracked folders across all spaces at 50,000, nesting at 64 and requests at 15 seconds. Unsupported ID syntax and remote items fail closed rather than becoming navigable. Empty Graph lists (null from space listing or omitted value in an empty object) follow current upstream behavior. Android consumes the opt-in backend folder continuation contract below; the web client and space discovery still reject pagination.
+The server remains the authorization authority. Client traversal admission limits unexpected local requests but is not access control. Clients refuse external origins, redirects, unissued identifiers, unsupported or incomplete pagination, and malformed or oversized inventories. Clients cap JSON bodies at 4 MiB, lists at 5,000 entries, tracked folders across all spaces at 50,000, nesting at 64 and requests at 15 seconds. Unsupported ID syntax and remote items fail closed rather than becoming navigable. Empty Graph lists (null from space listing or omitted value in an empty object) follow current upstream behavior. Both first-party clients consume the opt-in backend folder continuation contract below; space discovery still rejects pagination.
 
 The bearer credential is retained in closure memory only for the session; password input is cleared immediately, cookies omitted, cache disabled, referrer omitted, no persistence, and disconnect/pagehide aborts active requests and clears the UI. 401 closes the session, 403/404 produce a generic denial, and other error bodies are not displayed. Text is rendered through textContent, never HTML. Browser extensions, compromised origins or scripts, OS memory and other components are outside this guarantee. Session shutdown does not revoke the issuer's token. Use short-lived test tokens only.
 
@@ -72,19 +72,21 @@ response size but does not implement provider-native streaming or a
 server-side resource cap before ListContainer returns. No new persistence,
 dependencies, credentials or write operations are introduced.
 
-Android requests 200-item pages using the fixed children path and accepts
+Web and Android request 200-item pages using the fixed children path and accept
 only the exact query-relative continuation syntax with a canonical
 cumulative offset and unchanged digest. A legacy server that ignores
 the opt-in query and returns a single bounded inventory remains compatible.
-Android enforces cross-page unique strictly increasing IDs, 32 pages,
+Both enforce cross-page unique strictly increasing IDs, 32 pages,
 5,000 items, 32 MiB total response bodies and a cooperative 30-second
 enumeration deadline. The previous current-folder transfer admission is
 cleared on navigation; no page is admitted until the complete inventory
 has passed validation. Subtree search uses the same listing reader and
 retains its independent global time and item limits. Failure, denial,
-cancellation or a stale cursor publishes no partial listing. The client
-does not independently authenticate the server's digest or infer snapshot
-isolation. The web client and space discovery still refuse pagination.
-Real authenticated backend interaction, runtime Android testing, web
-continuation support and performance qualification remain outstanding. Rollback is a reviewed revert of the pagination
-change; existing unpaginated clients remain compatible.
+cancellation or a stale cursor publishes no partial listing. Neither client
+independently authenticates the server's digest or infer snapshot
+isolation. Space discovery still refuses pagination. Web folder-creation
+readback also requires complete paginated enumeration, and an interrupted
+readback remains uncertain without repeating the mutation.
+Real authenticated backend interaction, runtime Android testing, and
+performance qualification remain outstanding. Rollback is a reviewed revert
+of the pagination change; existing unpaginated clients remain compatible.

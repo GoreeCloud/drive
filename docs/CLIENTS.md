@@ -31,4 +31,4 @@ Android verified saving additionally requires a matching reopened document strea
 
 Both explorers additionally offer explicit, cancellable [nested folder name search](ORGANIZATION.md#nested-folder-search-web-and-android). It searches only the open subtree, displays containing-folder paths and opens a freshly enumerated parent on demand. Android retains its independent current-folder filter. No server index or production authentication is implied.
 
-Android now assembles [bounded paginated folder inventories](GRAPH-EXPLORER.md#opt-in-backend-folder-pagination-development) through the opt-in Drive backend contract. The web client still requires a complete single response. Both reject incomplete inventories and preserve current-folder transfer admission.
+Web and Android now assemble [bounded paginated folder inventories](GRAPH-EXPLORER.md#opt-in-backend-folder-pagination-development) through the opt-in Drive backend contract. Both reject incomplete inventories and preserve current-folder transfer admission.

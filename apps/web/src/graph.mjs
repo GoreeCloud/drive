@@ -5,6 +5,16 @@ import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./worksp
 const PREFIX = "/graph/v1.0";
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_ENTRIES = 5000;
+const FOLDER_PAGE_QUERY = "?gc-page-size=200";
+const MAX_FOLDER_PAGES = 32;
+const MAX_FOLDER_BYTES = 32 * 1024 * 1024;
+const FOLDER_CONTINUATION = /^\?gc-page-size=200&gc-page-token=([1-9][0-9]{0,3})\.([0-9a-f]{64})$/;
+function continuation(value) {
+  if (typeof value !== "string" || value.length > 120) fail("incomplete","Unsupported folder continuation.");
+  const match=FOLDER_CONTINUATION.exec(value);
+  if (!match || match[0]!==value) fail("incomplete","Unsupported folder continuation.");
+  return {offset:Number(match[1]),digest:match[2]};
+}
 const ID = /^[A-Za-z0-9_$!.@+-]{1,512}$/;
 const TOKEN = /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/;
 export class GraphError extends Error {
@@ -24,15 +34,21 @@ function label(value) {
 function object(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
 function validateList(body, spaces) {
   // OpenCloud v1 GetDrivesV1 can emit null; ListResponse omits empty value.
-  if (spaces && body === null) return [];
+  if (spaces && body === null) return {records:[],next:null};
   if (!object(body)) fail("invalid", "Invalid Graph response.");
-  if (Object.keys(body).some(k => /nextlink|skiptoken|deltalink/i.test(k)))
-    fail("incomplete", "Paginated responses are not supported yet.");
+  const pagingKeys=Object.keys(body).filter(k=>/nextlink|skiptoken|deltalink/i.test(k));
+  let next=null;
+  if (pagingKeys.length) {
+    if (spaces || pagingKeys.length!==1 || pagingKeys[0]!=="@odata.nextLink")
+      fail("incomplete","Unsupported Graph continuation.");
+    next=body["@odata.nextLink"];
+    continuation(next);
+  }
   const value = Object.hasOwn(body, "value") ? body.value : (Object.keys(body).length === 0 ? [] : null);
   if (!Array.isArray(value) || value.length > MAX_ENTRIES)
     fail("invalid", "Invalid or oversized Graph inventory.");
   const seen = new Set();
-  return value.map(entry => {
+  const records=value.map(entry => {
     if (!object(entry)) fail("invalid", "Invalid Graph item.");
     const id = validId(entry.id);
     if (seen.has(id)) fail("invalid", "Duplicate resource identifier.");
@@ -49,6 +65,7 @@ function validateList(body, spaces) {
     if (size !== undefined && (!Number.isSafeInteger(size) || size < 0)) fail("invalid", "Invalid resource size.");
     return Object.freeze({id, name, kind, size:size ?? null});
   });
+  return {records,next};
 }
 async function readJSON(response) {
   if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") || ""))
@@ -69,7 +86,7 @@ async function readJSON(response) {
       text+=decoder.decode(value,{stream:true});
     }
     text+=decoder.decode();
-    return JSON.parse(text);
+    return {body:JSON.parse(text),bytes:size};
   } catch (error) {
     if (error instanceof GraphError) throw error;
     fail("invalid", "Malformed or interrupted Graph response.");
@@ -119,6 +136,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
       try { await response.body?.cancel(); } catch {}
       if(response.status===401) { close(); fail("session","Access token rejected or expired."); }
       if(response.status===403 || response.status===404) fail("denied","Resource unavailable or access denied.");
+      if(!binary && response.status===409) fail("stale","Folder changed during enumeration; refresh and try again.");
       if(range && (response.status===200||response.status===412||response.status===416)) fail("stale","Server did not honor the range or version; restart transfer.");
       fail(range && ![408,429,500,502,503,504].includes(response.status)?"invalid":"network","Graph request failed (HTTP "+response.status+").");
     }
@@ -126,9 +144,52 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
   }
   async function request(path, signal) {
     const {response,requestSignal}=await requestResponse(path,signal);
-    const body=await readJSON(response);
+    const result=await readJSON(response);
     if (closed || requestSignal.aborted) fail("session","Request was cancelled.");
-    return body;
+    return result;
+  }
+  async function readChildren(spaceId,itemId,signal) {
+    const path="/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId)+"/children";
+    const deadline=AbortSignal.timeout(30000);
+    const listingSignal=AbortSignal.any([session.signal,deadline,...(signal?[signal]:[])]);
+    const guard=()=>{
+      if(closed)fail("session","Session closed.");
+      if(listingSignal.aborted)fail("network","Folder enumeration cancelled or timed out.");
+    };
+    let query=FOLDER_PAGE_QUERY,previous=null,digest=null,totalBytes=0;
+    const records=[],seen=new Set();
+    try {
+      for(let pageIndex=0;pageIndex<MAX_FOLDER_PAGES;pageIndex++) {
+        guard();
+        // The selected origin and collection path are fixed. A continuation
+        // can supply only the exact validated query, never a URL or path.
+        const {body,bytes}=await request(path+query,listingSignal);
+        guard();
+        totalBytes+=bytes;
+        if(totalBytes>MAX_FOLDER_BYTES)fail("incomplete","Folder enumeration exceeds the byte limit.");
+        const page=validateList(body,false);
+        const paginated=pageIndex>0||page.next!==null;
+        if(paginated&&(page.records.length<1||page.records.length>200))
+          fail("incomplete","Invalid folder page size.");
+        if(records.length+page.records.length>MAX_ENTRIES)
+          fail("incomplete","Folder enumeration exceeds the item limit.");
+        for(const record of page.records) {
+          guard();
+          if(seen.has(record.id)||(paginated&&previous!==null&&record.id<=previous))
+            fail("invalid","Repeated or unordered folder identity.");
+          seen.add(record.id);previous=record.id;records.push(record);
+        }
+        if(page.next===null){guard();return records;}
+        const next=continuation(page.next);
+        if(next.offset!==records.length||(digest!==null&&digest!==next.digest)||records.length>=MAX_ENTRIES)
+          fail("incomplete","Folder continuation does not match the current inventory.");
+        digest=next.digest;query=page.next;
+      }
+      fail("incomplete","Folder enumeration exceeds the page limit.");
+    } catch(error) {
+      guard();
+      throw error;
+    }
   }
   function close() {
     closed=true; secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
@@ -140,7 +201,9 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
     async listSpaces(signal) { return serial(async()=>{
       // Reset all traversal permissions before starting a new discovery.
       clearContinuity(); currentFolder=null; spaces.clear(); allowed.clear(); files.clear();
-      const records=validateList(await request("/me/drives",signal),true);
+      const {body}=await request("/me/drives",signal);
+      const {records}=validateList(body,true);
+      if(closed||signal?.aborted)fail("session","Request was cancelled.");
       for(const record of records) {
         spaces.set(record.id,record);
         allowed.set(record.id,new Set([record.root]));
@@ -151,9 +214,10 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
       validId(spaceId); validId(itemId);
       if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))
         fail("denied","Choose a discovered space and folder.");
-      const path="/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId)+"/children";
       clearContinuity(); currentFolder=null; files.clear();
-      const records=validateList(await request(path,signal),false);
+      const records=await readChildren(spaceId,itemId,signal);
+      if(closed)fail("session","Session closed.");
+      if(signal?.aborted)fail("network","Folder enumeration cancelled.");
       const scope=allowed.get(spaceId);
       if(!scope) fail("session","Space discovery changed.");
       const newFolders=records.filter(entry=>entry.kind==="folder"&&!scope.has(entry.id));
@@ -194,8 +258,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
           if(searchSignal.aborted)fail("network","Search cancelled or timed out.");
           if(folders>=32){limited=true;break;}
           const parent=queue.shift();
-          const path="/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(parent.id)+"/children";
-          const records=validateList(await request(path,searchSignal),false);
+          const records=await readChildren(spaceId,parent.id,searchSignal);
           folders++;
           for(const record of records){
             if(inspected>=5000||results.length>=100){limited=true;break;}
@@ -267,7 +330,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
       if(closed)fail("session","Session closed.");
       // A successful status alone is not proof of a visible folder.
       let records;
-      try{records=validateList(await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId)+"/children",signal),false);}
+      try{records=await readChildren(spaceId,itemId,signal);}
       catch(error){if(error.code==="session")throw error;fail("uncertain","Creation acknowledged; readback failed. Refresh before retrying.");}
       const matches=records.filter(r=>{
         if(r.name!==name||r.kind!=="folder"||r.id===spaceId||r.id===itemId||previousIds.has(r.id))return false;
