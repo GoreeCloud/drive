@@ -144,3 +144,59 @@ reports 14 existing diagnostics (protobuf lock copies and an unused
 slices.DeleteFunc result); an exact-parent source overlay reproduced
 all 14 with no additions or removals. Vet is therefore not passing and
 this unrelated baseline debt remains open. No live request was issued.
+
+## Combined Graph-to-storage TUS lifecycle qualification — 2026-12-12
+
+The new `TestExclusiveGraphTUSStorageLifecycle` exercises a single
+disposable loopback HTTPS flow from the actual Graph initiation handler
+through the actual CS3 storage-provider service, the filesystem-backed
+coordinator/session store, the real data gateway, vendored TUS manager,
+and separate-blob decomposed filesystem. A fixture-only account context,
+gateway dispatch/signing bridge, provider protocol-prefix dispatch and
+permission decisions replace the real identity and service-routing
+infrastructure. The fixture uses existing JWT and TUS libraries, a
+disposable TLS certificate and synthetic credentials. No live service,
+account or storage path is contacted. The test is in the existing
+vendored driver test package to reuse the private real-driver fixture;
+its Graph imports are test-only.
+
+The test refuses missing authentication before session allocation and
+an invalid transfer token before data admission. It stages three bytes,
+confirms the destination is absent (specific NotFound), reconstructs
+the receiver, recovers offset three through HEAD, rejects stale offsets
+and oversized PATCHes, then completes six bytes. The first and final
+PATCH resource-ID receipts must match the independently read stored
+resource identity and its full SHA-256. Completed-session replay and a
+subsequent create-only collision leave the original file unchanged. Two
+sessions admitted before publication compete for one name; the first
+publishes and the second fails without changing the winner. Permission
+revocation after the first chunk prevents final publication. Completed,
+conflicted and denied sessions leave no session files in the fixture.
+
+Initial integration failed with 404 because the fixture dispatched
+the provider's full /tus/{id} path directly to the manager. The imported
+dataprovider strips the protocol segment before dispatch; the fixture
+now mirrors that boundary. No production code or safeguard was weakened.
+After correcting the fixture, the final strengthened test passed 20
+repetitions, fresh decomposedfs package tests and vet passed, and the
+upload, decomposedfs, storageprovider, datagateway and WebDAV package
+regressions passed. Existing backend CI already executes this package,
+so no additional workflow or dependency is required.
+
+This is cross-boundary component integration, not a full authenticated
+deployment or a real CS3 network routing test. The fixture does not
+exercise the production proxy middleware, real identity/token issuance,
+cross-process persistence, physical crash recovery, all permissions,
+async postprocessing, session expiration/termination, method-scoped
+capabilities, large file performance or authenticated HTTP download
+readback. It validates readback of the actual local stored bytes and
+identity. Keep client upload controls disabled pending those relevant
+gates. Rollback is a reviewed test/documentation revert.
+
+The previous exact revision c0086129 passed hosted backend and web
+checks in run 49029996730, attempt 1. Android failed before compilation
+because Gradle could not resolve org.jetbrains.kotlin.plugin.compose
+2.2.10. The unchanged pinned Android source and cached dependencies
+built locally; existing 83 test results matched the prior run. A
+failed-job-only rerun was requested without changing dependency versions
+or repositories. Exact hosted rerun evidence must be checked separately.
