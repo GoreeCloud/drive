@@ -85,6 +85,11 @@ func driveItemRelationExpanded(r *http.Request, relation string) bool {
 //	}
 //
 // ```
+// Drive's opt-in create-only contract additionally requires If-None-Match: *
+// and returns a validated TUS gateway capability. The unconditional legacy
+// path does not promise exclusive creation or support every MS Graph option.
+// See docs/EXCLUSIVE-UPLOAD.md for the development qualification boundary.
+//
 // From https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0
 func (g Graph) CreateUploadSession(w http.ResponseWriter, r *http.Request) {
 	g.logger.Info().Msg("Calling CreateUploadSession")
@@ -104,10 +109,29 @@ func (g Graph) CreateUploadSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	exclusive, err := exclusiveSessionRequested(r.Header)
+	if err != nil {
+		errorcode.InvalidRequest.Render(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if exclusive {
+		if !validExclusiveParent(&driveID) || driveID.GetOpaqueId() != "" {
+			errorcode.InvalidRequest.Render(w, r, http.StatusBadRequest, errExclusiveRequest.Error())
+			return
+		}
+		g.createExclusiveUploadSession(w, r, &driveItemID)
+		return
+	}
+
 	var cusr createUploadSessionRequest
 	err = json.NewDecoder(r.Body).Decode(&cusr)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if cusr.Item.ConflictBehavior == "fail" {
+		errorcode.InvalidRequest.Render(w, r, http.StatusBadRequest, "Explicit create-only sessions require If-None-Match: *")
 		return
 	}
 
@@ -167,7 +191,7 @@ type createUploadSessionRequest struct {
 	Item        driveItemUploadableProperties `json:"item"`
 }
 type driveItemUploadableProperties struct {
-	// ConflictBehavior "@microsoft.graph.conflictBehavior"
+	ConflictBehavior string `json:"@microsoft.graph.conflictBehavior"`
 	//Description string
 	FileSize int64 `json:"fileSize"`
 	// fileSystemInfo

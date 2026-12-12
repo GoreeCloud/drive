@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	gateway "github.com/cs3org/go-cs3apis/cs3/gateway/v1beta1"
 	userpb "github.com/cs3org/go-cs3apis/cs3/identity/user/v1beta1"
+	rpc "github.com/cs3org/go-cs3apis/cs3/rpc/v1beta1"
 	link "github.com/cs3org/go-cs3apis/cs3/sharing/link/v1beta1"
 	provider "github.com/cs3org/go-cs3apis/cs3/storage/provider/v1beta1"
 	typesv1beta1 "github.com/cs3org/go-cs3apis/cs3/types/v1beta1"
@@ -102,6 +104,151 @@ var _ = Describe("Driveitems", func() {
 			service.WithIdentityBackend(identityBackend),
 		)
 		Expect(err).ToNot(HaveOccurred())
+	})
+
+	Describe("ExclusiveCreateUploadSession", func() {
+		const body = `{"item":{"name":"Fixture.txt","fileSize":3,"@microsoft.graph.conflictBehavior":"fail"}}`
+		makeRequest := func(drive, parent, payload string, authenticated, exclusive bool) *http.Request {
+			r := httptest.NewRequest(http.MethodPost, "/graph/v1.0/drives/"+drive+"/items/"+parent+"/createUploadSession", strings.NewReader(payload))
+			r.Header.Set("Content-Type", "application/json")
+			if exclusive {
+				r.Header.Set("If-None-Match", "*")
+			}
+			route := chi.NewRouteContext()
+			route.URLParams.Add("driveID", drive)
+			route.URLParams.Add("driveItemID", parent)
+			requestContext := ctx
+			if authenticated {
+				requestContext = revactx.ContextSetUser(ctx, currentUser)
+			}
+			return r.WithContext(context.WithValue(requestContext, chi.RouteCtxKey, route))
+		}
+		receipt := func() *gateway.InitiateFileUploadResponse {
+			return &gateway.InitiateFileUploadResponse{
+				Status: status.NewOK(ctx),
+				Opaque: utils.AppendPlainToOpaque(nil, "created", "true"),
+				Protocols: []*gateway.FileUploadProtocol{
+					{Protocol: "simple", UploadEndpoint: "https://internal.example.test", Token: "simple.fixture.secret"},
+					{Protocol: "tus", UploadEndpoint: "https://localhost:9200/data", Token: "tus.fixture.signature"},
+				},
+			}
+		}
+		expectedRequest := func(node string) interface{} {
+			return mock.MatchedBy(func(r *provider.InitiateFileUploadRequest) bool {
+				return r.GetIfNotExist() && r.GetRef().GetResourceId().GetStorageId() == "storageid" &&
+					r.GetRef().GetResourceId().GetSpaceId() == "spaceid" &&
+					r.GetRef().GetResourceId().GetOpaqueId() == node &&
+					r.GetRef().GetPath() == "./Fixture.txt" &&
+					utils.ReadPlainFromOpaque(r.GetOpaque(), "Upload-Length") == "3"
+			})
+		}
+		for _, node := range []string{"", "folder"} {
+			node := node
+			It("passes create-only intent and returns only a same-origin TUS receipt for parent "+node, func() {
+				parent := "storageid$spaceid"
+				if node != "" {
+					parent += "!" + node
+				}
+				gatewayClient.On("InitiateFileUpload", mock.Anything, expectedRequest(node)).Return(receipt(), nil).Once()
+				svc.CreateUploadSession(rr, makeRequest("storageid$spaceid", parent, body, true, true))
+				Expect(rr.Code).To(Equal(http.StatusOK))
+				Expect(rr.Header().Get("Cache-Control")).To(Equal("no-store"))
+				var got map[string]any
+				Expect(json.Unmarshal(rr.Body.Bytes(), &got)).To(Succeed())
+				Expect(got).To(Equal(map[string]any{"uploadUrl": "/data/tus.fixture.signature", "protocol": "tus", "uploadLength": float64(3)}))
+				Expect(rr.Body.String()).NotTo(ContainSubstring("simple.fixture.secret"))
+				Expect(rr.Body.String()).NotTo(ContainSubstring("internal.example.test"))
+				gatewayClient.AssertExpectations(GinkgoT())
+			})
+		}
+		It("rejects missing authentication before contacting storage", func() {
+			svc.CreateUploadSession(rr, makeRequest("storageid$spaceid", "storageid$spaceid!folder", body, false, true))
+			Expect(rr.Code).To(Equal(http.StatusUnauthorized))
+			gatewayClient.AssertNotCalled(GinkgoT(), "InitiateFileUpload", mock.Anything, mock.Anything)
+		})
+		It("refuses explicit fail without the exclusive header before storage", func() {
+			svc.CreateUploadSession(rr, makeRequest("storageid$spaceid", "storageid$spaceid!folder", body, true, false))
+			Expect(rr.Code).To(Equal(http.StatusBadRequest))
+			gatewayClient.AssertNotCalled(GinkgoT(), "InitiateFileUpload", mock.Anything, mock.Anything)
+		})
+		It("rejects foreign spaces, invalid names, and drive item aliases before storage", func() {
+			for _, tc := range []struct {
+				drive, parent, body string
+				status              int
+			}{
+				{"storageid$spaceid", "other$spaceid!folder", body, 404},
+				{"storageid$spaceid", "storageid$other!folder", body, 404},
+				{"storageid$spaceid!alias", "storageid$spaceid!folder", body, 400},
+				{"storageid$spaceid", "storageid$spaceid!folder", strings.Replace(body, "Fixture.txt", "../escape", 1), 400},
+				{"storageid$spaceid", "storageid$spaceid!folder", strings.Replace(body, "Fixture.txt", "file-chunking-id-2-1", 1), 400},
+			} {
+				out := httptest.NewRecorder()
+				svc.CreateUploadSession(out, makeRequest(tc.drive, tc.parent, tc.body, true, true))
+				Expect(out.Code).To(Equal(tc.status))
+			}
+			gatewayClient.AssertNotCalled(GinkgoT(), "InitiateFileUpload", mock.Anything, mock.Anything)
+		})
+		for _, tc := range []struct {
+			code rpc.Code
+			want int
+		}{
+			{rpc.Code_CODE_ALREADY_EXISTS, 412}, {rpc.Code_CODE_ABORTED, 412}, {rpc.Code_CODE_FAILED_PRECONDITION, 412},
+			{rpc.Code_CODE_PERMISSION_DENIED, 404}, {rpc.Code_CODE_NOT_FOUND, 404}, {rpc.Code_CODE_UNAUTHENTICATED, 401},
+			{rpc.Code_CODE_UNIMPLEMENTED, 501}, {rpc.Code_CODE_INVALID_ARGUMENT, 400}, {rpc.Code_CODE_INSUFFICIENT_STORAGE, 507},
+			{rpc.Code_CODE_INTERNAL, 502},
+		} {
+			tc := tc
+			It("maps storage status without leaking private error data: "+tc.code.String(), func() {
+				res := receipt()
+				res.Status = &rpc.Status{Code: tc.code, Message: "fixture private details"}
+				gatewayClient.On("InitiateFileUpload", mock.Anything, expectedRequest("folder")).Return(res, nil).Once()
+				svc.CreateUploadSession(rr, makeRequest("storageid$spaceid", "storageid$spaceid!folder", body, true, true))
+				Expect(rr.Code).To(Equal(tc.want))
+				Expect(rr.Header().Get("Cache-Control")).To(Equal("no-store"))
+				Expect(rr.Body.String()).NotTo(ContainSubstring("fixture private details"))
+				Expect(rr.Body.String()).NotTo(ContainSubstring("tus.fixture.signature"))
+				gatewayClient.AssertExpectations(GinkgoT())
+			})
+		}
+		for _, kind := range []string{"missing created", "duplicate TUS", "wrong origin", "nil status", "nil response", "RPC error"} {
+			kind := kind
+			It("refuses uncertain receipt without retry: "+kind, func() {
+				res := receipt()
+				var err error
+				switch kind {
+				case "missing created":
+					res.Opaque = nil
+				case "duplicate TUS":
+					res.Protocols = append(res.Protocols, res.Protocols[1])
+				case "wrong origin":
+					res.Protocols[1].UploadEndpoint = "https://elsewhere.test/data"
+				case "nil status":
+					res.Status = nil
+				case "nil response":
+					res = nil
+				case "RPC error":
+					err = errors.New("fixture private details")
+				}
+				gatewayClient.On("InitiateFileUpload", mock.Anything, expectedRequest("folder")).Return(res, err).Once()
+				svc.CreateUploadSession(rr, makeRequest("storageid$spaceid", "storageid$spaceid!folder", body, true, true))
+				Expect(rr.Code).To(Equal(http.StatusBadGateway))
+				Expect(rr.Body.String()).NotTo(ContainSubstring("fixture private details"))
+				Expect(rr.Body.String()).NotTo(ContainSubstring("tus.fixture.signature"))
+				gatewayClient.AssertNumberOfCalls(GinkgoT(), "InitiateFileUpload", 1)
+			})
+		}
+		It("retains the old unconditional response contract for requests without conditions", func() {
+			gatewayClient.On("InitiateFileUpload", mock.Anything, mock.MatchedBy(func(r *provider.InitiateFileUploadRequest) bool {
+				return !r.GetIfNotExist() && r.GetRef().GetPath() == "./Fixture.txt"
+			})).Return(receipt(), nil).Once()
+			svc.CreateUploadSession(rr, makeRequest("storageid$spaceid", "storageid$spaceid!folder", `{"item":{"name":"Fixture.txt","fileSize":3}}`, true, false))
+			Expect(rr.Code).To(Equal(http.StatusOK))
+			var got map[string]any
+			Expect(json.Unmarshal(rr.Body.Bytes(), &got)).To(Succeed())
+			Expect(got["UploadURL"]).To(Equal("https://internal.example.test/simple.fixture.secret"))
+			Expect(got).To(HaveKey("CS3Protocols"))
+			gatewayClient.AssertExpectations(GinkgoT())
+		})
 	})
 
 	Describe("GetRootDriveChildren", func() {

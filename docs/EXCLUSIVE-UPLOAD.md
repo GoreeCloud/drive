@@ -64,3 +64,83 @@ The WebDAV exclusive PUT path now requires a nonnil initiation response/status, 
 Seventeen receipt scenarios passed using synthetic gateway responses and real loopback transfer servers, including duplicate protocol, invalid endpoint form, redirect refusal without contacting the redirect target, partial and unexpected success status refusal, absent/ambiguous receipt, and valid creation. Focused suites passed twenty repetitions, six affected Go packages and focused vet passed. Prior checkpoint ba5f644fb17fafe1e4b2357a22318fa76694f743 passed all three hosted checks in run 48988594211.
 
 This is an admission and response-shape guard, not cryptographic receipt verification, a destination-origin allowlist or proof of content durability. The data gateway's separate redirect handling and token scoping require further review. Complete authenticated runtime, client uploads, async processing and safe uncertain-outcome reconciliation remain unqualified.
+
+
+## Graph create-only TUS session initiation (development)
+
+The imported `createUploadSession` handler previously did not propagate
+exclusive creation intent; its documented conflict behavior was not a
+storage precondition. This checkpoint adds an explicit opt-in contract
+on the existing route:
+
+```http
+POST /graph/v1.0/drives/{driveID}/items/{parentID}/createUploadSession
+Content-Type: application/json
+If-None-Match: *
+
+{"item":{"name":"Fixture.txt","fileSize":3,"@microsoft.graph.conflictBehavior":"fail"}}
+```
+
+The request must carry authenticated user context from the existing Graph
+authorization stack and a same-space root or folder resource identity.
+The request body is limited to 4 KiB, exact JSON fields without duplicates
+or trailing values, a portable NFC single segment (at most 255 UTF-8 bytes,
+no legacy chunk suffix), and a canonical integer file size from 1 byte
+through 32 MiB. The wildcard must occur exactly once; other HTTP
+conditions, query parameters, alternate transfer framing and client
+checksum headers are refused. This is a bounded development contract,
+not general Graph compatibility. Explicit `fail` without the wildcard
+now receives 400 rather than silently using unconditional initiation.
+Legacy requests without conditions retain the existing response shape
+and behavior; the unconditional path does not guarantee no overwrite.
+Other upstream conflict options are not qualified.
+
+The handler delegates to the existing CS3 InitiateFileUpload with
+IfNotExist=true, a single relative child name, and Upload-Length.
+The storage provider and coordinator retain responsibility for permission,
+quota, exclusive session metadata and final exclusive publication.
+The handler requires a created=true receipt and exactly one TUS protocol.
+Only a signed-gateway token of bounded JWT syntax and the configured
+HTTPS public origin's exact /data endpoint are admitted. Other origins,
+direct provider URLs, missing or duplicate TUS protocols, ambiguous
+receipts and missing conditions are refused. The response is HTTP 200,
+Cache-Control: no-store, and a minimal JSON object with uploadUrl (an
+origin-relative /data/{transfer-token} capability), protocol=tus and
+uploadLength. It never returns the unrelated simple upload capability
+or arbitrary upstream opaque data. Token syntax is not signature
+verification; the existing gateway verifies its own token at use.
+Transfer tokens remain sensitive and must not be persisted or logged.
+The route does not independently qualify gateway method scoping,
+expiration, authorization revocation or every proxy log surface.
+
+Conflicts map to 412, permission denial or missing destination to 404,
+unauthenticated to 401, unsupported driver to 501, quota to 507,
+and uncertain upstream initiation/receipt to 502 without private error
+details. A 502 may leave an allocated session; do not automatically
+retry, delete or claim successful initiation. No completion is inferred
+from session creation. No new dependency, storage schema, credential
+protocol, client upload UI or production setting is introduced.
+
+The Graph handler tests inject synthetic authenticated user context
+and a mocked CS3 gateway. They verify exact intent and target, root
+and nested parents, conditional admission, conflict/error mapping,
+malformed receipt refusal, and legacy behavior. These complement the
+existing real local TUS/storage tests above, but are not a single
+authenticated end-to-end runtime test. Client controls stay disabled:
+before enabling even test uploads in the client, qualify an isolated
+full Graph/CS3/TUS request path, exclusive collision and permission
+changes, completion/readback SHA-256, uncertain initiation,
+retention/expiration and asynchronous processing. The existing
+coordinator does not support a SHA-256 initiation promise, so this
+contract makes no such promise. Rollback is a reviewed source revert,
+not removal of live files or sessions.
+
+Local verification: four admission unit tests and four pagination unit
+tests passed; 52 focused Graph specs passed (22 new session scenarios
+plus 30 folder regressions; 782 unselected). Admission unit tests passed
+20 repetitions. Five affected vendored package test suites passed; the
+simple manager package compiled but has no test files. Full Graph vet
+reports 14 existing diagnostics (protobuf lock copies and an unused
+slices.DeleteFunc result); an exact-parent source overlay reproduced
+all 14 with no additions or removals. Vet is therefore not passing and
+this unrelated baseline debt remains open. No live request was issued.
