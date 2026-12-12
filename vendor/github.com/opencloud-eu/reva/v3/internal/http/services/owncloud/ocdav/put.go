@@ -145,7 +145,13 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	}
 
 	createOnly := r.Header.Get(net.HeaderIfNoneMatch) == "*"
-	length, err := getContentLength(r)
+	var length int64
+	var err error
+	if createOnly {
+		length, err = exclusiveContentLength(r)
+	} else {
+		length, err = getContentLength(r)
+	}
 	if err != nil {
 		log.Error().Err(err).Msg("error getting the content length")
 		w.WriteHeader(http.StatusBadRequest)
@@ -484,6 +490,10 @@ func checkPreconditions(w http.ResponseWriter, r *http.Request, log zerolog.Logg
 		return false
 	}
 
+	if r.Header.Get(net.HeaderIfNoneMatch) == "*" && len(r.Header.Values(net.HeaderExpectedEntityLength)) != 0 {
+		w.WriteHeader(http.StatusNotImplemented)
+		return false
+	}
 	if sufferMacOSFinder(r) {
 		err := handleMacOSFinder(w, r)
 		if err != nil {
@@ -493,6 +503,34 @@ func checkPreconditions(w http.ResponseWriter, r *http.Request, log zerolog.Logg
 		}
 	}
 	return true
+}
+
+// Exclusive creation uses the HTTP parser's framing, not an alternate
+// client size hint. Do not let chunked/Finder requests or duplicate headers
+// replace the length admitted by the upload coordinator.
+func exclusiveContentLength(r *http.Request) (int64, error) {
+	if r.ContentLength < 0 || len(r.TransferEncoding) != 0 {
+		return 0, errtypes.BadRequest("exclusive upload requires a fixed HTTP length")
+	}
+	for _, header := range []string{net.HeaderContentLength, net.HeaderUploadLength} {
+		values := r.Header.Values(header)
+		if len(values) == 0 {
+			continue
+		}
+		if len(values) != 1 || values[0] == "" {
+			return 0, errtypes.BadRequest("ambiguous exclusive upload length")
+		}
+		for _, c := range values[0] {
+			if c < '0' || c > '9' {
+				return 0, errtypes.BadRequest("invalid exclusive upload length")
+			}
+		}
+		n, err := strconv.ParseInt(values[0], 10, 64)
+		if err != nil || n != r.ContentLength {
+			return 0, errtypes.BadRequest("exclusive upload length differs from HTTP framing")
+		}
+	}
+	return r.ContentLength, nil
 }
 
 func getContentLength(r *http.Request) (int64, error) {
