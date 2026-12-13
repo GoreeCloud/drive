@@ -7,6 +7,7 @@ var ErrQueue = errors.New("operation queue unavailable, stale, or requires revie
 
 const MaxQueuedOperations = 128
 const MaxDevelopmentDownloadBytes int64 = 32 << 20
+const MaxDevelopmentUploadBytes int64 = 32 << 20
 
 var ErrTransfer = errors.New("development download not confirmed; inspect the journal and reconcile the destination")
 
@@ -15,6 +16,17 @@ var ErrTransfer = errors.New("development download not confirmed; inspect the jo
 type DownloadReceipt struct {
 	LocalRootIdentity string `json:"local_root_identity"`
 	LocalFileIdentity string `json:"local_file_identity"`
+	SHA256            string `json:"sha256"`
+	Bytes             int64  `json:"bytes"`
+}
+
+var ErrUpload = errors.New("development upload not confirmed; inspect the journal and reconcile the destination")
+
+type UploadReceipt struct {
+	LocalRootIdentity string `json:"local_root_identity"`
+	LocalFileIdentity string `json:"local_file_identity"`
+	RemoteID          string `json:"remote_id"`
+	RemoteETag        string `json:"remote_etag"`
 	SHA256            string `json:"sha256"`
 	Bytes             int64  `json:"bytes"`
 }
@@ -31,6 +43,7 @@ type Operation struct {
 	State             string           `json:"state"`
 	Observation       string           `json:"observation,omitempty"`
 	Receipt           *DownloadReceipt `json:"receipt,omitempty"`
+	UploadReceipt     *UploadReceipt   `json:"upload_receipt,omitempty"`
 }
 type OperationQueue struct {
 	Schema        int         `json:"schema"`

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,6 +54,9 @@ func TestJournalCommandAdmissionAndRestart(t *testing.T) {
 	for _, args := range [][]string{
 		{"journal-read-plan", "--state-dir", state},
 		{"queue-status", "--state-dir", state},
+		{"queue-run-upload", "--state-dir", state, "--operation", "1"},
+		{"queue-run-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable=false"},
+		{"queue-run-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable"},
 		{"queue-run-download", "--state-dir", state, "--operation", "1"},
 		{"queue-run-download", "--state-dir", state, "--operation", "1", "--confirm-disposable=false"},
 		{"queue-run-download", "--state-dir", state, "--operation", "1", "--confirm-disposable"},
@@ -172,5 +176,149 @@ func TestDevelopmentDownloadCommandTLS(t *testing.T) {
 	out, err = run("", "queue-status", "--state-dir", state)
 	if err != nil || !strings.Contains(out, `"state":"verified"`) {
 		t.Fatal("persistent receipt not read back", err)
+	}
+}
+
+func TestDevelopmentUploadCommandTLS(t *testing.T) {
+	rootPath, state := t.TempDir(), t.TempDir()
+	for _, dir := range []string{rootPath, state} {
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const space = "storage$space"
+	const item = space + "!uploaded"
+	const tag = `"fixture-v1"`
+	const cap = "/data/fixture.header.signature"
+	var present atomic.Bool
+	var posts, patches, reads atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		want := "Bearer fixture.test-token"
+		if r.URL.Path == cap {
+			want = ""
+		}
+		if r.Header.Get("Authorization") != want || r.Header.Get("Cookie") != "" {
+			t.Error("wrong credential scope")
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		send := func(v any) {
+			if json.NewEncoder(w).Encode(v) != nil {
+				t.Error("fixture encode")
+			}
+		}
+		base := "/graph/v1.0/drives/" + space + "/items/" + space
+		switch r.URL.Path {
+		case "/graph/v1.0/me":
+			send(map[string]any{"id": "fixture-user"})
+		case base:
+			send(map[string]any{"id": space, "name": "fixture", "eTag": tag, "size": 3, "folder": map[string]any{}})
+		case base + "/children":
+			entries := []any{}
+			if present.Load() {
+				entries = append(entries, map[string]any{"id": item, "name": "test.txt", "eTag": tag, "size": 3, "file": map[string]any{}})
+			}
+			send(map[string]any{"value": entries})
+		case base + "/createUploadSession":
+			if r.Method != "POST" || r.Header.Get("If-None-Match") != "*" {
+				t.Error("exclusive POST required")
+				w.WriteHeader(400)
+				return
+			}
+			posts.Add(1)
+			send(map[string]any{"uploadUrl": cap, "protocol": "tus", "uploadLength": 3})
+		case cap:
+			if r.Header.Get("Tus-Resumable") != "1.0.0" {
+				t.Error("TUS version")
+				w.WriteHeader(400)
+				return
+			}
+			w.Header().Set("Tus-Resumable", "1.0.0")
+			switch r.Method {
+			case "HEAD":
+				w.Header().Set("Upload-Offset", "0")
+				w.Header().Set("Upload-Length", "3")
+			case "PATCH":
+				body, err := io.ReadAll(io.LimitReader(r.Body, 4))
+				if err != nil || string(body) != "abc" || r.Header.Get("Upload-Offset") != "0" {
+					t.Error("incorrect PATCH")
+					w.WriteHeader(400)
+					return
+				}
+				patches.Add(1)
+				present.Store(true)
+				w.Header().Set("Upload-Offset", "3")
+				w.Header().Set("OC-FileId", item)
+				w.WriteHeader(204)
+			default:
+				t.Error("unexpected transfer method")
+				w.WriteHeader(400)
+			}
+		case "/dav/spaces/" + item:
+			if !present.Load() || r.Method != "GET" || r.Header.Get("If-Match") != tag {
+				t.Error("invalid readback")
+				w.WriteHeader(412)
+				return
+			}
+			reads.Add(1)
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("ETag", tag)
+			w.Header().Set("OC-FileId", item)
+			w.Header().Set("Content-Length", "3")
+			fmt.Fprint(w, "abc")
+		default:
+			t.Error("unexpected route")
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	cert := filepath.Join(t.TempDir(), "fixture-ca.pem")
+	if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", cert)
+	t.Setenv("SSL_CERT_DIR", t.TempDir())
+	id, err := drivesync.LocalRootIdentity(rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(input string, args ...string) (string, error) {
+		root := &cobra.Command{Use: "sync", SilenceUsage: true, SilenceErrors: true}
+		addJournalCommands(root)
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetIn(strings.NewReader(input))
+		root.SetArgs(args)
+		err := root.Execute()
+		return out.String(), err
+	}
+	if _, err = run("", "journal-init", "--state-dir", state, "--profile", "fixture", "--root", rootPath, "--root-identity", id, "--origin", server.URL, "--space", space, "--root-id", space, "--actor", "fixture-user", "--max-bytes", "3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = run("fixture.test-token\n", "journal-baseline", "--state-dir", state); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(rootPath, "test.txt"), []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"journal-plan", "queue-plan"} {
+		if _, err = run("fixture.test-token\n", command, "--state-dir", state); err != nil {
+			t.Fatal(command, err)
+		}
+	}
+	args := []string{"queue-run-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable"}
+	out, err := run("fixture.test-token\n", args...)
+	var got drivesync.OperationQueue
+	if err != nil || json.Unmarshal([]byte(out), &got) != nil || len(got.Operations) != 1 || got.Operations[0].State != "verified" || got.Operations[0].UploadReceipt == nil || got.Operations[0].UploadReceipt.RemoteID != item || posts.Load() != 1 || patches.Load() != 1 || reads.Load() != 1 {
+		t.Fatal("CLI verified upload failed", err)
+	}
+	if out, err = run("fixture.test-token\n", args...); err == nil || out != "" || posts.Load() != 1 {
+		t.Fatal("duplicate upload")
+	}
+	out, err = run("", "queue-status", "--state-dir", state)
+	if err != nil || !strings.Contains(out, `"state":"verified"`) || strings.Contains(out, cap) {
+		t.Fatal("receipt readback invalid", err)
 	}
 }

@@ -13,11 +13,11 @@ import (
 
 const queueSchemaSQL = `
 CREATE TABLE operation_queue (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL, digest TEXT NOT NULL);
-PRAGMA user_version=3;
+PRAGMA user_version=4;
 `
 
 func (j *Journal) queueMode() string {
-	if j.version == 3 {
+	if j.version >= 3 {
 		return "create-only-development"
 	}
 	return "create-only-not-executable"
@@ -90,12 +90,25 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 		if o.State == "interrupted" {
 			interrupted++
 		}
-		if o.State != "verified" && o.Receipt != nil {
+		if o.State != "verified" && (o.Receipt != nil || o.UploadReceipt != nil) {
 			return OperationQueue{}, ErrQueue
 		}
 		switch o.State {
 		case "verified":
-			if j.version != 3 || len(q.Operations) != 1 || o.Action != "download-create" || o.Size > MaxDevelopmentDownloadBytes || o.Observation != "" || o.Receipt == nil || o.Receipt.LocalRootIdentity != j.profile.LocalIdentity || !validLocalFileIdentity(o.Receipt.LocalFileIdentity) || o.Receipt.LocalFileIdentity == o.Receipt.LocalRootIdentity || o.Receipt.SHA256 != o.SHA256 || o.Receipt.Bytes != o.Size {
+			if j.version < 3 || len(q.Operations) != 1 || o.Observation != "" {
+				return OperationQueue{}, ErrQueue
+			}
+			switch o.Action {
+			case "download-create":
+				if o.UploadReceipt != nil || o.Size > MaxDevelopmentDownloadBytes || o.Receipt == nil || o.Receipt.LocalRootIdentity != j.profile.LocalIdentity || !validLocalFileIdentity(o.Receipt.LocalFileIdentity) || o.Receipt.LocalFileIdentity == o.Receipt.LocalRootIdentity || o.Receipt.SHA256 != o.SHA256 || o.Receipt.Bytes != o.Size {
+					return OperationQueue{}, ErrQueue
+				}
+			case "upload-create":
+				r := o.UploadReceipt
+				if j.version != 4 || o.Receipt != nil || r == nil || r.LocalRootIdentity != j.profile.LocalIdentity || !validLocalFileIdentity(r.LocalFileIdentity) || r.LocalFileIdentity == r.LocalRootIdentity || !goodID(j.profile.Space, r.RemoteID) || r.RemoteID == j.profile.Space || r.RemoteID == j.profile.RemoteRoot || !tagPattern.MatchString(r.RemoteETag) || r.SHA256 != o.SHA256 || r.Bytes != o.Size {
+					return OperationQueue{}, ErrQueue
+				}
+			default:
 				return OperationQueue{}, ErrQueue
 			}
 		case "queued", "in-flight":

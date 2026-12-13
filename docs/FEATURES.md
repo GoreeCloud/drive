@@ -89,3 +89,14 @@ SHA-256 readback and a durable historical completion receipt. Uncertain
 attempts remain fenced. Upload dispatch, general batches, range resume,
 automatic baseline advancement and production execution remain disabled.
 See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless create-only upload execution (development)
+
+A schema-four private journal supports a single explicitly confirmed
+disposable HTTPS-loopback upload using a bounded verified local snapshot,
+exclusive Graph session initiation, strict TUS acknowledgment and scoped
+resource identity checks, independent authenticated Graph/DAV readback
+and a durable historical upload receipt. Uncertain operations remain
+fenced without automatic replay or deletion. Durable transfer resumption,
+multi-operation execution, baseline advancement and production deployment
+remain pending. See [Headless sync](HEADLESS-SYNC.md).

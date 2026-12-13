@@ -531,3 +531,94 @@ revision b8815880 passed all three hosted jobs (run 49101999504),
 including the journal fixture permission correction. Full local executable
 build is omitted due to observed 96% disk utilization; hosted CI retains
 the full executable build and compiled CLI refusal smoke.
+
+## Sixth checkpoint: actual create-only development upload
+
+New journals use schema version 4. Versions 1–3 retain their previously
+supported commands (including the schema-3 single development download);
+no automatic migration or upload dispatch from older schemas is allowed.
+Schema-4 retains the single-operation, flat-root development execution
+constraint and adds a distinct historical upload receipt.
+
+    goreecloud-drive sync queue-run-upload --state-dir /private/disposable/state --operation 1 --confirm-disposable
+
+The same explicit isolated disposable profile admission, literal HTTPS
+loopback origin, owner-private root, trusted ancestors and private stdin
+bearer requirements apply as for downloads. No production tunnels,
+credentials or family data are authorized. Only one queued upload-create
+operation (ID 1), from 1 byte through 32 MiB, is eligible. No upload
+overwrite, directory creation, deletion or multi-operation dispatch is
+available.
+
+The executor first claims the operation durably. It pins the enrolled
+Linux root and regular source inode using descriptor-relative, no-link,
+no-cross-mount opens; multiply linked files and reserved chunking names
+are refused. A bounded in-memory snapshot must match the exact queued
+length and SHA-256. Fresh authenticated local and remote inventories must
+match both original persisted observation digests. Source inode and root
+identity/metadata are rechecked before initiation, each transfer request
+and receipt recording. Source snapshot clearing is best effort, not a
+secure-erasure guarantee. The executor never edits or deletes the source.
+
+The client uses the established exclusive Graph createUploadSession
+contract (If-None-Match: *, conflictBehavior=fail) with exact selected
+parent, name and byte count. A bounded JSON response with exactly the
+three required fields, unique keys, expected length, protocol tus and a
+relative /data/ three-segment capability is required. The same trusted
+HTTPS origin is used throughout. Graph and DAV requests use the bearer;
+the scoped TUS HEAD and PATCH requests do not. Neither bearer nor
+capability is persisted in the journal or emitted in errors. The client
+does not decode the capability as authorization; actual admission is
+enforced by the server. Redirects and unexpected encoding are refused.
+
+Initial TUS HEAD must return version 1.0.0, exact length and zero offset.
+Sequential fixed-length PATCH bodies are at most 1 MiB. Each acknowledgment
+must be HTTP 204 with exact expected offset and one consistent new
+same-space resource ID not present in the admitted remote view or equal to
+the selected root. No method overrides, application-level mutation retry,
+automatic cancellation or capability renewal are used. Mutation request
+bodies are not supplied with a replay function. This checkpoint uses
+TUS chunking, **not durable resume**: a lost or invalid response, expiry,
+or changed local source stops dispatch, leaves the attempt fenced and
+requires reconciliation. Never infer success from a missing session or
+matching destination bytes.
+
+After the final acknowledgment a fresh, independent authenticated
+Graph/DAV inventory revalidates the actor, scoped folder membership,
+new file identity, strong ETag, exact length and streamed SHA-256.
+The original remote inventory must match when the newly uploaded item
+is removed from the observed result; the local inventory must also still
+match the original plan. The verified historical upload receipt binds the
+local root/inode identity, acknowledged remote ID/ETag and exact content
+fingerprint and byte count. The journal compare-and-swap persists that
+receipt only after readback. It is not proof of current state, remote
+storage durability or permission to repeat an upload.
+
+If a write may have happened but confirmation or journal persistence
+fails, the next exclusive open fences the attempt as interrupted.
+Reconciliation can record review evidence, but never retries or claims
+unattributed content as its own completion. Staged data or a published
+file may remain; no compensating deletion is performed. There is no
+automatic baseline advance, queue clearing, multi-operation sequencing,
+persistent capability, resumable restart or daemon. The five-minute
+cooperative operation budget and existing per-request/scan budgets
+apply. Blocking local I/O can require external interruption.
+
+The implementation uses existing Go standard library, Linux descriptor
+operations, SQLite and Graph/TUS contracts, with no added dependency.
+Synthetic TLS Graph/TUS/DAV fixtures exercise actual HTTP upload and
+readback, including a two-chunk transfer, scoped bearer separation,
+malformed receipts, wrong offsets and identities, changed source,
+conflicts, expiry, ambiguous initiation/final receipt and failed
+completion transaction. The real Cobra command uses the standard HTTPS
+transport with process-only fixture certificate trust. These are not
+evidence of production proxy/backend/Identity integration or real
+server crash durability. Hostile same-user concurrent changes, disk
+full, power loss and actual production release qualification remain open.
+
+Local verification includes four new top-level upload scenarios, the
+positive standard-transport Cobra upload test, negative CLI admission,
+non-cgo refusal, focused vet and integrity regressions. No full local
+server rebuild was attempted because the development host was at 96%
+disk utilization; the expanded hosted workflow retains the full backend
+build and compiled upload refusal smoke test.

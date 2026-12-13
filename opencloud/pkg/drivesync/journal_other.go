@@ -32,3 +32,7 @@ func (*Journal) ReconcileQueue(context.Context, string) (OperationQueue, error) 
 func (*Journal) RunDevelopmentDownload(context.Context, string, int) (OperationQueue, error) {
 	return OperationQueue{}, ErrTransfer
 }
+
+func (*Journal) RunDevelopmentUpload(context.Context, string, int) (OperationQueue, error) {
+	return OperationQueue{}, ErrUpload
+}

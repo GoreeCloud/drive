@@ -174,7 +174,7 @@ func (j *Journal) RunDevelopmentDownload(ctx context.Context, token string, id i
 	return j.runDevelopmentDownload(ctx, token, id, transport)
 }
 func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id int, transport http.RoundTripper) (OperationQueue, error) {
-	if j.version != 3 || !developmentOrigin(j.profile.Origin) || !goodToken(token) || id != 1 {
+	if j.version < 3 || !developmentOrigin(j.profile.Origin) || !goodToken(token) || id != 1 {
 		return OperationQueue{}, ErrTransfer
 	}
 	q, e := j.ReadQueue(ctx)
