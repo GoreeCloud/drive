@@ -173,7 +173,7 @@ func (j *Journal) RunDevelopmentDownload(ctx context.Context, token string, id i
 	return j.runDevelopmentDownload(ctx, token, id, transport)
 }
 func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id int, transport http.RoundTripper) (OperationQueue, error) {
-	if j.version == 6 {
+	if j.version >= 6 {
 		if p, _, e := j.readDownloadProgress(ctx); e != nil || p.Bytes != 0 {
 			return OperationQueue{}, ErrTransfer
 		}

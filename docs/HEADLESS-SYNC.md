@@ -812,3 +812,85 @@ stored chunk, changed destination, old-schema refusal and atomic
 receipt/cleanup rollback. The real Cobra commands use standard TLS
 transport with process-local fixture certificate trust. No host trust
 store changes or live storage were used.
+
+## Ninth checkpoint: durable upload evidence and final acknowledgment recovery
+
+New journals use schema version 7. Versions 1–6 retain their previously
+supported commands and execution limits; no automatic migration or
+downgrade is provided. The existing exclusive create-only upload
+executor now commits a private, bounded upload progress record for
+each admitted attempt. This is evidence tracking and recovery of an
+acknowledged final transfer, not general restart-resumable TUS upload.
+
+    goreecloud-drive sync upload-progress --state-dir /private/disposable/state
+    goreecloud-drive sync queue-confirm-upload --state-dir /private/disposable/state --operation 1 --confirm-disposable
+
+Progress inspection requires no network access or bearer. Confirmation
+requires the same explicit disposable literal HTTPS loopback service,
+owner-private enrolled local root, stable trusted ancestors and private
+stdin bearer as existing execution commands. The selected operation
+must be the interrupted upload with a durable final acknowledgment;
+operation number 1 is illustrative.
+
+The record binds the exact plan, profile, generation, operation, path,
+expected length and SHA-256 through its digest, plus the actual source
+inode identity. The capability is never stored or printed; its SHA-256
+fingerprint is retained after session issuance. The following states
+are persisted with conditional transactional updates:
+
+| Phase | Meaning |
+| --- | --- |
+| initiation-pending | Claim persisted before exclusive Graph POST; session outcome may be unknown |
+| session-issued | Valid initiation response accepted; capability fingerprint retained |
+| ready | Initial TUS HEAD confirmed zero offset and exact length |
+| patch-pending | Exact next interval recorded before sending PATCH; outcome unknown |
+| acknowledged | Valid non-final PATCH response received; acknowledged offset and resource ID retained |
+| final-acknowledged | Valid final PATCH response retained with exact length and consistent new resource ID |
+
+Acknowledged bytes are not inferred from the length of a request,
+nor from the presence of a destination file. The pending end is
+distinct from acknowledged progress. Each transition must conform to
+the previous phase, fixed chunk boundary, binding, and resource ID.
+Opening a journal validates the canonical record, digest and semantic
+bounds. A malformed or unknown record fails closed. Records describe
+local observations; they are not signed server receipts, storage
+durability proofs or recoverable credentials.
+
+After a final acknowledgement is persisted, the normal independent
+Graph/DAV readback and local source verification may still fail. A
+reopened journal fences the attempt as interrupted. The explicit
+queue-confirm-upload command can then revalidate the exact source inode,
+local SHA-256, actor, final acknowledged remote ID, strong ETag, remote
+SHA-256, prior verified receipts and otherwise unchanged original
+inventories. It sends no Graph POST, TUS HEAD/PATCH, cancellation or
+other remote mutation. Successful readback persists the verified upload
+receipt and deletes the matching progress row in one SQLite transaction.
+Transaction failure retains both the interrupted state and progress.
+A completed operation cannot be confirmed or executed again; baseline
+advancement refuses an outstanding upload progress record.
+
+A lost final response, lost initiation response, ambiguous partial
+PATCH, mismatched acknowledgment, expired session or changed source
+remains fenced; no automatic retry, session reissue, or inferred
+success is allowed. Inspect upload-progress before queue-reconcile:
+a queue already moved to review is not eligible for this confirmation
+command. Recovery deliberately does not persist or reconstruct a bearer
+capability. The current Graph exclusive endpoint returns the signed
+capability only at initiation; the TUS endpoint supports an authenticated
+capability-scoped HEAD but no actor-authenticated recovery/reissue
+contract for this client. Implementing durable continuation of unfinished
+uploads requires a qualified server recovery contract that binds actor,
+parent, operation, exact source fingerprint, session identity, durable
+offset and expiry, plus correct handling of partial writes and completion.
+A capability fingerprint alone cannot provide this.
+
+Tests use disposable HTTPS Graph/TUS/DAV fixtures, including
+multi-chunk offset evidence, missing initiation and final responses,
+an acknowledged final upload with failed receipt cleanup followed by
+successful read-only confirmation after reopen, semantic corruption
+with recomputed checksum, and actual Cobra standard TLS recovery after
+a final readback failure. No host trust store changes were made.
+The existing private SQLite state still includes sensitive metadata
+and schema-six download staging; no encrypted-state, disk-full,
+physical power-loss, production backend/Identity, durable TUS session
+resumption or MIPS qualification is implied.

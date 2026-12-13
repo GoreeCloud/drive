@@ -165,11 +165,11 @@ func openJournal(ctx context.Context, path string, create *SyncProfile) (j *Jour
 	}
 	var app, version int
 	var check string
-	if j.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app) != nil || app != journalAppID || j.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6) || j.db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&check) != nil || check != "ok" {
+	if j.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app) != nil || app != journalAppID || j.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7) || j.db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&check) != nil || check != "ok" {
 		return nil, ErrJournal
 	}
 	j.version = version
-	if version == 6 {
+	if version >= 6 {
 		var secure int
 		if j.db.QueryRowContext(ctx, "PRAGMA secure_delete=ON").Scan(&secure) != nil || secure != 1 {
 			return nil, ErrJournal
@@ -197,8 +197,13 @@ func openJournal(ctx context.Context, path string, create *SyncProfile) (j *Jour
 			return nil, e
 		}
 	}
-	if j.version == 6 {
+	if j.version >= 6 {
 		if _, _, e = j.readDownloadProgress(ctx); e != nil {
+			return nil, e
+		}
+	}
+	if j.version == 7 {
+		if _, e = j.UploadProgress(ctx); e != nil {
 			return nil, e
 		}
 	}

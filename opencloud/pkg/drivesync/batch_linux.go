@@ -176,8 +176,13 @@ func (j *Journal) AdvanceBaseline(ctx context.Context, token string) (BatchSumma
 	if j.version < 5 || !developmentOrigin(j.profile.Origin) || !goodToken(token) {
 		return BatchSummary{}, ErrBatch
 	}
-	if j.version == 6 {
+	if j.version >= 6 {
 		if progress, _, e := j.readDownloadProgress(ctx); e != nil || progress.Bytes != 0 {
+			return BatchSummary{}, ErrBatch
+		}
+	}
+	if j.version == 7 {
+		if progress, e := j.UploadProgress(ctx); e != nil || progress.Operation != 0 {
 			return BatchSummary{}, ErrBatch
 		}
 	}

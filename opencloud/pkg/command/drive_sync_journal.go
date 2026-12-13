@@ -134,6 +134,51 @@ func addJournalCommands(root *cobra.Command) {
 		_ = upload.MarkFlagRequired(flag)
 	}
 	root.AddCommand(upload)
+	var uploadProgressDir string
+	uploadProgress := &cobra.Command{Use: "upload-progress", Short: "Inspect retained non-secret upload evidence without network access", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		j, err := drivesync.OpenJournal(cmd.Context(), uploadProgressDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		result, err := j.UploadProgress(cmd.Context())
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	uploadProgress.Flags().StringVar(&uploadProgressDir, "state-dir", "", "Explicit private profile journal directory")
+	_ = uploadProgress.MarkFlagRequired("state-dir")
+	root.AddCommand(uploadProgress)
+	var confirmDir string
+	var confirmID int
+	var confirmDisposable bool
+	confirm := &cobra.Command{Use: "queue-confirm-upload", Short: "Reverify an interrupted final-acknowledged upload without remote writes", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if !confirmDisposable || confirmID < 1 {
+			return drivesync.ErrUpload
+		}
+		j, err := drivesync.OpenJournal(cmd.Context(), confirmDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		token, err := drivesync.ReadToken(cmd.InOrStdin())
+		if err != nil {
+			return err
+		}
+		result, err := j.ConfirmAcknowledgedUpload(cmd.Context(), token, confirmID)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	confirm.Flags().StringVar(&confirmDir, "state-dir", "", "Explicit private profile journal directory")
+	confirm.Flags().IntVar(&confirmID, "operation", 0, "Exact interrupted upload operation ID")
+	confirm.Flags().BoolVar(&confirmDisposable, "confirm-disposable", false, "Confirm disposable HTTPS loopback service and private local root")
+	for _, flag := range []string{"state-dir", "operation", "confirm-disposable"} {
+		_ = confirm.MarkFlagRequired(flag)
+	}
+	root.AddCommand(confirm)
 	var advanceDir string
 	var advanceConfirmed bool
 	advance := &cobra.Command{Use: "batch-advance", Short: "Archive a fully verified disposable batch and advance its matching baseline", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {

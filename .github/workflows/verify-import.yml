@@ -96,6 +96,9 @@ jobs:
           "$bin" sync download-progress --state-dir "$state" | jq -e '.bytes == 0 and .chunks == 0'
           if printf fixture | "$bin" sync queue-resume-download --state-dir "$state" --operation 1 --confirm-disposable > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/drive-negative.json"
+          "$bin" sync upload-progress --state-dir "$state" | jq -e '.operation == 0 and .acknowledged == 0'
+          if printf fixture | "$bin" sync queue-confirm-upload --state-dir "$state" --operation 1 --confirm-disposable > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
   client-web:
     name: client-web
     runs-on: ubuntu-latest

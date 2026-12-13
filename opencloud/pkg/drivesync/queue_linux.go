@@ -15,7 +15,8 @@ const queueSchemaSQL = `
 CREATE TABLE operation_queue (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL, digest TEXT NOT NULL);
 CREATE TABLE completed_batches (cycle INTEGER PRIMARY KEY CHECK(cycle BETWEEN 1 AND 4), data BLOB NOT NULL, digest TEXT NOT NULL);
 CREATE TABLE download_chunks (idx INTEGER PRIMARY KEY CHECK(idx BETWEEN 0 AND 31), binding TEXT NOT NULL, data BLOB NOT NULL, digest TEXT NOT NULL);
-PRAGMA user_version=6;
+CREATE TABLE upload_progress (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL, digest TEXT NOT NULL);
+PRAGMA user_version=7;
 `
 
 func (j *Journal) queueMode() string {
@@ -162,6 +163,10 @@ func (j *Journal) storeQueue(ctx context.Context, old OperationQueue, next Opera
 	return j.storeQueueWithCleanup(ctx, old, next, false)
 }
 func (j *Journal) storeQueueWithCleanup(ctx context.Context, old OperationQueue, next OperationQueue, cleanup bool) error {
+	return j.storeQueueTransaction(ctx, old, next, cleanup, nil)
+}
+func (j *Journal) storeQueueTransaction(ctx context.Context, old, next OperationQueue, cleanup bool, upload *UploadProgress) error {
+
 	raw, e := json.Marshal(next)
 	if e != nil || len(raw) > MaxManifestBytes {
 		return ErrQueue
@@ -190,7 +195,7 @@ func (j *Journal) storeQueueWithCleanup(ctx context.Context, old OperationQueue,
 		}
 	}
 	if cleanup {
-		if j.version != 6 || len(old.Operations) != len(next.Operations) {
+		if j.version < 6 || len(old.Operations) != len(next.Operations) {
 			return ErrQueue
 		}
 		var op Operation
@@ -216,6 +221,23 @@ func (j *Journal) storeQueueWithCleanup(ctx context.Context, old OperationQueue,
 		}
 	}
 
+	if upload != nil {
+		if j.version != 7 || upload.Phase != "final-acknowledged" {
+			return ErrQueue
+		}
+		raw, e := json.Marshal(upload)
+		if e != nil {
+			return ErrQueue
+		}
+		r, e := tx.ExecContext(ctx, "DELETE FROM upload_progress WHERE id=1 AND digest=?", digestBytes(raw))
+		if e != nil {
+			return ErrQueue
+		}
+		n, e := r.RowsAffected()
+		if e != nil || n != 1 {
+			return ErrQueue
+		}
+	}
 	if tx.Commit() != nil {
 		return ErrQueue
 	}

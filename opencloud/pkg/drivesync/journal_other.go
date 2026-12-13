@@ -51,3 +51,10 @@ func (*Journal) DownloadProgress(context.Context) (DownloadProgress, error) {
 func (*Journal) RunResumableDownload(context.Context, string, int) (OperationQueue, error) {
 	return OperationQueue{}, ErrResume
 }
+
+func (*Journal) UploadProgress(context.Context) (UploadProgress, error) {
+	return UploadProgress{}, ErrUpload
+}
+func (*Journal) ConfirmAcknowledgedUpload(context.Context, string, int) (OperationQueue, error) {
+	return OperationQueue{}, ErrUpload
+}

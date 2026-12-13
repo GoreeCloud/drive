@@ -131,7 +131,7 @@ func initiateUpload(ctx context.Context, r *remoteReader, p SyncProfile, o Opera
 func exactHeader(resp *http.Response, key, value string) bool {
 	return len(resp.Header.Values(key)) == 1 && resp.Header.Get(key) == value
 }
-func transferUpload(ctx context.Context, r *remoteReader, cap string, o Operation, content []byte, previous map[string]bool, guard func() bool) (string, error) {
+func transferUpload(ctx context.Context, r *remoteReader, cap string, o Operation, content []byte, previous map[string]bool, guard func() bool, checkpoint func(string, int64, int64, string) error) (string, error) {
 	if !guard() {
 		return "", ErrUpload
 	}
@@ -144,12 +144,18 @@ func transferUpload(ctx context.Context, r *remoteReader, cap string, o Operatio
 	if !ok {
 		return "", ErrUpload
 	}
+	if checkpoint != nil && checkpoint("ready", 0, 0, "") != nil {
+		return "", ErrUpload
+	}
 	id := ""
 	for start := 0; start < len(content); {
 		if !guard() {
 			return "", ErrUpload
 		}
 		end := min(start+uploadChunk, len(content))
+		if checkpoint != nil && checkpoint("patch-pending", int64(start), int64(end), id) != nil {
+			return "", ErrUpload
+		}
 		resp, e := uploadResponse(ctx, r, cap, http.MethodPatch, content[start:end], false, map[string]string{"Tus-Resumable": tusVersion, "Upload-Offset": strconv.Itoa(start), "Content-Type": "application/offset+octet-stream"})
 		if e != nil {
 			return "", e
@@ -158,6 +164,13 @@ func transferUpload(ctx context.Context, r *remoteReader, cap string, o Operatio
 		valid := resp.StatusCode == 204 && exactHeader(resp, "Tus-Resumable", tusVersion) && exactHeader(resp, "Upload-Offset", strconv.Itoa(end)) && exactHeader(resp, "OC-FileId", next) && goodID(r.space, next) && next != r.space && !previous[next] && (id == "" || id == next)
 		resp.Body.Close()
 		if !valid {
+			return "", ErrUpload
+		}
+		phase := "acknowledged"
+		if end == len(content) {
+			phase = "final-acknowledged"
+		}
+		if checkpoint != nil && checkpoint(phase, int64(end), int64(end), next) != nil {
 			return "", ErrUpload
 		}
 		id = next
@@ -229,14 +242,51 @@ func (j *Journal) runDevelopmentUpload(ctx context.Context, token string, id int
 		previous[r.ID] = true
 	}
 	r := downloadReader(j.profile, token, transport)
+	var progress UploadProgress
+	var checkpoint func(string, int64, int64, string) error
+	if j.version == 7 {
+		progress = UploadProgress{Operation: id, Binding: progressBinding(q, o), Total: o.Size, SourceIdentity: rootIdentity(st), Phase: "initiation-pending"}
+		if e = j.writeUploadProgress(ctx, UploadProgress{}, progress); e != nil {
+			return OperationQueue{}, ErrUpload
+		}
+		checkpoint = func(phase string, offset, pending int64, remoteID string) error {
+			next := progress
+			next.Phase = phase
+			next.Acknowledged = offset
+			next.PendingEnd = pending
+			next.RemoteID = remoteID
+			if e := j.writeUploadProgress(ctx, progress, next); e != nil {
+				return e
+			}
+			progress = next
+			return nil
+		}
+	}
 	cap, e := initiateUpload(ctx, r, j.profile, o)
 	if e != nil {
 		return OperationQueue{}, ErrUpload
 	}
-	remoteID, e := transferUpload(ctx, r, cap, o, content, previous, guard)
+	if j.version == 7 {
+		next := progress
+		next.Phase = "session-issued"
+		next.CapabilitySHA256 = digestBytes([]byte(cap))
+		if e = j.writeUploadProgress(ctx, progress, next); e != nil {
+			return OperationQueue{}, ErrUpload
+		}
+		progress = next
+	}
+	remoteID, e := transferUpload(ctx, r, cap, o, content, previous, guard, checkpoint)
 	if e != nil {
 		return OperationQueue{}, ErrUpload
 	}
+	var retained *UploadProgress
+	if j.version == 7 {
+		retained = &progress
+	}
+	return j.confirmUpload(ctx, token, q, o, root, st, plan, remoteID, guard, retained)
+}
+func (j *Journal) confirmUpload(ctx context.Context, token string, q OperationQueue, o Operation, root *os.File, st unix.Statx_t, plan JournalPlan, remoteID string, guard func() bool, retained *UploadProgress) (OperationQueue, error) {
+	id := o.ID
 	// Independently enumerate and conditionally hash the published object,
 	// and require that it is the only change to the original remote view.
 	local, remote, e := j.observations(ctx, token)
@@ -255,11 +305,12 @@ func (j *Journal) runDevelopmentUpload(ctx context.Context, token string, id int
 	next := prior
 	next.Operations = append([]Operation{}, prior.Operations...)
 	next.Operations[id-1].State = "verified"
+	next.Operations[id-1].Observation = ""
 	next.Operations[id-1].UploadReceipt = &UploadReceipt{LocalRootIdentity: j.profile.LocalIdentity, LocalFileIdentity: rootIdentity(st), RemoteID: remoteID, RemoteETag: rec.ETag, SHA256: f.SHA256, Bytes: f.Size}
 	if j.checkExpectedObservations(ctx, root, next, plan, local, remote) != nil || !guard() {
 		return OperationQueue{}, ErrUpload
 	}
-	if e = j.storeQueue(ctx, prior, next); e != nil {
+	if e = j.storeQueueTransaction(ctx, prior, next, false, retained); e != nil {
 		return OperationQueue{}, ErrUpload
 	}
 	done, e := j.ReadQueue(ctx)

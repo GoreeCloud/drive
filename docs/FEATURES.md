@@ -120,3 +120,13 @@ replacement. Receipt and staging cleanup commit atomically. Partial
 content is sensitive local state, not encrypted by this implementation.
 Explicit disposable execution only; upload resume and production
 service qualification remain pending. See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless durable upload acknowledgment evidence (development)
+
+Schema-seven journals track the exclusive initiation, pending chunk
+boundary and acknowledged offset without persisting the signed bearer
+capability. A durably final-acknowledged interrupted upload can be
+confirmed through authenticated independent readback without any remote
+mutation. Unacknowledged writes and incomplete sessions remain fenced;
+authenticated server session recovery and durable upload continuation
+are not implemented. See [Headless sync](HEADLESS-SYNC.md).

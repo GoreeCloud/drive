@@ -27,7 +27,7 @@ func progressBinding(q OperationQueue, o Operation) string {
 	return digestBytes(raw)
 }
 func (j *Journal) readDownloadProgress(ctx context.Context) (DownloadProgress, []byte, error) {
-	if j.version != 6 {
+	if j.version < 6 {
 		return DownloadProgress{}, nil, ErrResume
 	}
 	q, e := j.queue(ctx)
@@ -120,7 +120,7 @@ func (j *Journal) RunResumableDownload(ctx context.Context, token string, id int
 	return j.runResumableDownload(ctx, token, id, transport)
 }
 func (j *Journal) runResumableDownload(ctx context.Context, token string, id int, transport http.RoundTripper) (OperationQueue, error) {
-	if j.version != 6 || !developmentOrigin(j.profile.Origin) || !goodToken(token) {
+	if j.version < 6 || !developmentOrigin(j.profile.Origin) || !goodToken(token) {
 		return OperationQueue{}, ErrResume
 	}
 	q, e := j.ReadQueue(ctx)

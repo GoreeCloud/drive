@@ -54,6 +54,8 @@ func TestJournalCommandAdmissionAndRestart(t *testing.T) {
 	for _, args := range [][]string{
 		{"journal-read-plan", "--state-dir", state},
 		{"queue-status", "--state-dir", state},
+		{"queue-confirm-upload", "--state-dir", state, "--operation", "1"},
+		{"queue-confirm-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable"},
 		{"queue-resume-download", "--state-dir", state, "--operation", "1"},
 		{"queue-resume-download", "--state-dir", state, "--operation", "1", "--confirm-disposable=false"},
 		{"queue-resume-download", "--state-dir", state, "--operation", "1", "--confirm-disposable"},
@@ -214,6 +216,10 @@ func testDevelopmentDownloadCommandTLS(t *testing.T, resumable bool) {
 }
 
 func TestDevelopmentUploadCommandTLS(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { testDevelopmentUploadCommandTLS(t, false) })
+	t.Run("recover-final", func(t *testing.T) { testDevelopmentUploadCommandTLS(t, true) })
+}
+func testDevelopmentUploadCommandTLS(t *testing.T, recoverFinal bool) {
 	rootPath, state := t.TempDir(), t.TempDir()
 	for _, dir := range []string{rootPath, state} {
 		if err := os.Chmod(dir, 0700); err != nil {
@@ -224,7 +230,8 @@ func TestDevelopmentUploadCommandTLS(t *testing.T) {
 	const item = space + "!uploaded"
 	const tag = `"fixture-v1"`
 	const cap = "/data/fixture.header.signature"
-	var present atomic.Bool
+	var present, refuseRead atomic.Bool
+	refuseRead.Store(recoverFinal)
 	var posts, patches, reads atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		want := "Bearer fixture.test-token"
@@ -295,6 +302,10 @@ func TestDevelopmentUploadCommandTLS(t *testing.T) {
 				w.WriteHeader(412)
 				return
 			}
+			if refuseRead.Load() {
+				w.WriteHeader(503)
+				return
+			}
 			reads.Add(1)
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("ETag", tag)
@@ -344,6 +355,18 @@ func TestDevelopmentUploadCommandTLS(t *testing.T) {
 	}
 	args := []string{"queue-run-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable"}
 	out, err := run("fixture.test-token\n", args...)
+	if recoverFinal {
+		if err == nil || out != "" {
+			t.Fatal("readback failure not fenced")
+		}
+		out, err = run("", "upload-progress", "--state-dir", state)
+		var evidence drivesync.UploadProgress
+		if err != nil || json.Unmarshal([]byte(out), &evidence) != nil || evidence.Phase != "final-acknowledged" || evidence.Acknowledged != 3 || strings.Contains(out, cap) {
+			t.Fatal("final evidence unavailable", err)
+		}
+		refuseRead.Store(false)
+		out, err = run("fixture.test-token\n", "queue-confirm-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable")
+	}
 	var got drivesync.OperationQueue
 	if err != nil || json.Unmarshal([]byte(out), &got) != nil || len(got.Operations) != 1 || got.Operations[0].State != "verified" || got.Operations[0].UploadReceipt == nil || got.Operations[0].UploadReceipt.RemoteID != item || posts.Load() != 1 || patches.Load() != 1 || reads.Load() != 1 {
 		t.Fatal("CLI verified upload failed", err)
