@@ -4,7 +4,7 @@ The web and Android development applications are original Drive clients, not wra
 
 ## Verified shared UI input
 
-- Source: GoreeCloud/gc-ui protected main, revision 9ed54a850e84b0ded6dfe03d71efe1db07d65e74, resolved through authenticated GitHub metadata on 2026-12-12.
+- Source: GoreeCloud/gc-ui protected main, revision a462c68f9ec33fcef53e0070532a8e95790d70f2, resolved through authenticated GitHub metadata on 2026-12-13. The preceding pin 9ed54a850e84b0ded6dfe03d71efe1db07d65e74 is its direct ancestor. Upstream quality run 49106232420 passed; all 46 consumed files and existing SHA-256 hashes are unchanged. This provenance-only refresh preserves the existing freshness gate; new Flat Identity guidance is not a new visual qualification of Drive.
 - All 46 consumed files are copied verbatim, including complete web source, canonical tokens, complete Android Material 3 Expressive source project, and original MIT license. See third_party/gc-ui/SOURCE.json.
 - Web uses actual shared CSS and theme functions; Android compiles the shared expressive module as a source composite, not an invented published Maven coordinate. Android uses the opt-in Lagoon palette; web uses neutral with OS appearance. These design choices are development defaults pending founder visual acceptance.
 - Re-resolve protected main before qualification, compare exact upstream files, check current upstream CI, review changes, rebuild, test accessibility and upgrade through a reviewed dependency update. Never fetch mutable UI code at application runtime. A stale pin is not release eligible.
