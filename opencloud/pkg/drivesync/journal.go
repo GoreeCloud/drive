@@ -4,6 +4,7 @@ package drivesync
 import (
 	"context"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -53,12 +54,15 @@ type JournalPlan struct {
 type inventoryScan func(context.Context, SyncProfile, string) (Inventory, Inventory, error)
 
 func scanProfile(ctx context.Context, p SyncProfile, token string) (Inventory, Inventory, error) {
+	transport := newRemoteTransport()
+	defer transport.CloseIdleConnections()
+	return scanProfileWithTransport(ctx, p, token, transport)
+}
+func scanProfileWithTransport(ctx context.Context, p SyncProfile, token string, transport http.RoundTripper) (Inventory, Inventory, error) {
 	local, err := LocalInventory(ctx, p.LocalRoot, p.LocalIdentity, p.MaxBytes)
 	if err != nil {
 		return Inventory{}, Inventory{}, err
 	}
-	transport := newRemoteTransport()
-	defer transport.CloseIdleConnections()
 	remote, err := remoteInventoryForActor(ctx, p.Origin, p.Space, p.RemoteRoot, token, p.Actor, p.MaxBytes, transport)
 	if err != nil {
 		return Inventory{}, Inventory{}, err

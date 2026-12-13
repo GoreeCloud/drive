@@ -442,3 +442,92 @@ refused the resulting 0755 directory. The journal and command test
 fixtures now explicitly set 0700, without changing production admission
 or the existing insecure-permission negative tests. The compiled CLI
 smoke already created its state directory with mode 0700.
+
+## Fifth checkpoint: actual create-only development download
+
+New journals use schema version 3. Versions 1 and 2 remain readable
+for their previously supported commands; no automatic migration or
+execution of a version-2 queue is provided. Use a reviewed backup and
+migration procedure before moving existing private state to a new schema.
+A schema-3 queue has mode create-only-development; its only dispatch
+surface is the explicitly gated download command below.
+
+    goreecloud-drive sync queue-run-download --state-dir /private/disposable/state --operation 1 --confirm-disposable
+
+The operator must supply a private bearer on stdin, exactly as with
+inventory and queue admission. The command requires explicit confirmation
+of an isolated disposable test root and service, schema 3, one queued
+download-create operation (ID 1), a literal HTTPS loopback IP
+(127.0.0.1 or ::1), and an existing owner-private local root with mode
+0700. No DNS loopback exception, insecure TLS, proxy, production tunnel,
+upload dispatch, overwrite, delete, multi-operation batch execution or
+background execution is allowed. A loopback address alone does not prove
+isolation; never point this command at production or family storage.
+The root and its ancestors must be trusted, stable and exclusively
+controlled by the operator during the attempt. No device or service
+installation or activation is implied.
+
+The executor persists the in-flight claim after fresh profile-scoped
+reconciliation, pins the local root and rechecks its runtime identity and
+metadata. A conditional HTTPS DAV GET uses the queued resource ID, ETag,
+size and digest; it refuses mismatching headers, ranges, encoding,
+redirects, stale versions and wrong bytes. At most 32 MiB of content
+is admitted, including empty downloads. The stream is staged into an
+unnamed Linux O_TMPFILE inode on the enrolled filesystem; SHA-256 and
+length are verified and the inode is synced before publication. No
+named partial file is exposed. Unsupported filesystem behavior fails
+closed, rather than falling back to a weaker publication mechanism.
+
+Immediately before publication, complete scoped inventories are read
+again (including authenticated Graph user verification), and must
+match the original persisted plan's inventory digests. The root
+descriptor and path must still select the same enrolled directory.
+Publication uses a descriptor-relative atomic non-replacing linkat
+from the unnamed inode via procfs. An existing file, directory or
+symlink at the exact destination name is never overwritten. The
+published inode and containing directory are synced. Independent
+readback opens the published name with descriptor-relative link and
+mount restrictions, verifies it is the staged inode, and verifies
+exact SHA-256 and length again. A transactional compare-and-swap
+then records a verified historical receipt containing local root
+identity, inode identity, SHA-256 and bytes. The receipt is bound
+through the queued operation to the exact remote resource ID, ETag
+and plan/profile digests. It is not proof of the current file
+contents or permission to repeat the operation.
+
+Any uncertain failure after the claim remains fenced. Reopening
+converts in-flight to interrupted; a subsequent observation can
+require review but never silently requeues or treats matching bytes
+as attributable completion. If publication succeeded but receipt
+persistence or later verification failed, the published file is
+preserved; no rollback deletion is attempted. A verified queue
+cannot run again, nor does this checkpoint advance the baseline or
+clear the queue. A five-minute cooperative outer budget and existing
+per-request/scan limits apply; blocked filesystem I/O may still need
+external interruption. There is no range resume for this download
+candidate, scheduler, automatic retry, or operational recovery of
+partially downloaded bytes.
+
+Local atomic no-replace applies to the exact destination name only;
+case-fold alias changes and root metadata changes are checked before
+publication but hostile concurrent rename/alias races are not
+qualified. Atomic publication and fsync are not proof of durability
+through physical power loss, disk-full, network filesystem failure
+or hostile same-user access. File/DB commit is not one cross-resource
+atomic transaction. Tests exercise disposable Linux files and
+synthetic HTTPS Graph/DAV services, including the real Cobra command
+with standard TLS transport and an isolated process-only certificate
+trust fixture. No host trust store was altered. Real deployed
+backend/Identity interoperability, persistent mount enrollment,
+power-loss/disk-full qualification, actual service lifecycle and
+production execution remain outstanding.
+
+Local verification includes six additional top-level executor scenarios,
+positive and negative focused Cobra command tests with TLS, focused vet,
+non-cgo fail-closed checks and existing integrity regressions. The initial
+generated CLI test contained malformed newline literals; corrected before
+the test run, with no relaxation of checks. The preceding exact queue
+revision b8815880 passed all three hosted jobs (run 49101999504),
+including the journal fixture permission correction. Full local executable
+build is omitted due to observed 96% disk utilization; hosted CI retains
+the full executable build and compiled CLI refusal smoke.

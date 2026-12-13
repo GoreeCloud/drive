@@ -13,15 +13,21 @@ import (
 
 const queueSchemaSQL = `
 CREATE TABLE operation_queue (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL, digest TEXT NOT NULL);
-PRAGMA user_version=2;
+PRAGMA user_version=3;
 `
 
+func (j *Journal) queueMode() string {
+	if j.version == 3 {
+		return "create-only-development"
+	}
+	return "create-only-not-executable"
+}
 func (j *Journal) profileDigest() string {
 	raw, _ := json.Marshal(j.profile)
 	return digestBytes(raw)
 }
 func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
-	if j.version != 2 {
+	if j.version < 2 {
 		return OperationQueue{}, ErrQueue
 	}
 	var q OperationQueue
@@ -39,7 +45,7 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 		return OperationQueue{}, ErrQueue
 	}
 	canonical, e := json.Marshal(q)
-	if e != nil || !bytes.Equal(raw, canonical) || q.Schema != 1 || q.Mode != "create-only-not-executable" || q.ProfileSHA256 != j.profileDigest() || len(q.Operations) == 0 || len(q.Operations) > MaxQueuedOperations {
+	if e != nil || !bytes.Equal(raw, canonical) || q.Schema != 1 || q.Mode != j.queueMode() || q.ProfileSHA256 != j.profileDigest() || len(q.Operations) == 0 || len(q.Operations) > MaxQueuedOperations {
 		return OperationQueue{}, ErrQueue
 	}
 	latest, e := j.latest(ctx)
@@ -84,7 +90,14 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 		if o.State == "interrupted" {
 			interrupted++
 		}
+		if o.State != "verified" && o.Receipt != nil {
+			return OperationQueue{}, ErrQueue
+		}
 		switch o.State {
+		case "verified":
+			if j.version != 3 || len(q.Operations) != 1 || o.Action != "download-create" || o.Size > MaxDevelopmentDownloadBytes || o.Observation != "" || o.Receipt == nil || o.Receipt.LocalRootIdentity != j.profile.LocalIdentity || !validLocalFileIdentity(o.Receipt.LocalFileIdentity) || o.Receipt.LocalFileIdentity == o.Receipt.LocalRootIdentity || o.Receipt.SHA256 != o.SHA256 || o.Receipt.Bytes != o.Size {
+				return OperationQueue{}, ErrQueue
+			}
 		case "queued", "in-flight":
 			if o.Observation != "" {
 				return OperationQueue{}, ErrQueue
@@ -222,7 +235,7 @@ func (j *Journal) QueuePlan(ctx context.Context, token string) (OperationQueue, 
 		return OperationQueue{}, ErrQueue
 	}
 	planRaw, _ := json.Marshal(p)
-	q := OperationQueue{Schema: 1, Mode: "create-only-not-executable", ProfileSHA256: j.profileDigest(), Generation: p.Generation, PlanSHA256: digestBytes(planRaw), Operations: []Operation{}}
+	q := OperationQueue{Schema: 1, Mode: j.queueMode(), ProfileSHA256: j.profileDigest(), Generation: p.Generation, PlanSHA256: digestBytes(planRaw), Operations: []Operation{}}
 	for _, d := range fresh.Decisions {
 		if d.Action == "unchanged" || d.Action == "converged" {
 			continue
@@ -278,7 +291,7 @@ func (j *Journal) QueuePlan(ctx context.Context, token string) (OperationQueue, 
 // Mark an abandoned attempt as uncertain, never queued again. The executor
 // will own the transition into in-flight; no CLI exposes that transition.
 func (j *Journal) recoverQueue(ctx context.Context) error {
-	if j.version != 2 {
+	if j.version < 2 {
 		return nil
 	}
 	old, e := j.queue(ctx)
@@ -301,7 +314,7 @@ func (j *Journal) recoverQueue(ctx context.Context) error {
 	return nil
 }
 
-// No production transfer executor is present. This read-only reconciliation
+// This read-only reconciliation
 // does not infer a successful write merely from matching destination bytes.
 func (j *Journal) ReconcileQueue(ctx context.Context, token string) (OperationQueue, error) {
 	old, e := j.ReadQueue(ctx)
@@ -326,7 +339,7 @@ func (j *Journal) ReconcileQueue(ctx context.Context, token string) (OperationQu
 		if o.State == "in-flight" {
 			return OperationQueue{}, ErrQueue
 		}
-		if o.State == "review" {
+		if o.State == "review" || o.State == "verified" {
 			continue
 		}
 		observation := ""
@@ -369,10 +382,9 @@ func (j *Journal) ReconcileQueue(ctx context.Context, token string) (OperationQu
 	return j.ReadQueue(ctx)
 }
 
-// claimOperation is internal and has no command or runtime dispatch caller.
-// A future executor must acquire this durable fence before attempting an
-// operation, then independently revalidate and conditionally create the
-// destination. This is a journal transition, not an authorization receipt.
+// claimOperation is internal. An executor must acquire this durable fence
+// before an attempt, independently revalidate, and conditionally create the
+// destination. This transition is not an authorization receipt.
 func (j *Journal) claimOperation(ctx context.Context, token string, id int) (Operation, error) {
 	before, e := j.ReadQueue(ctx)
 	if e != nil {

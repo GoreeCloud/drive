@@ -31,6 +31,35 @@ func addJournalCommands(root *cobra.Command) {
 		_ = init.MarkFlagRequired(flag)
 	}
 	root.AddCommand(init)
+	var runDir string
+	var operation int
+	var confirmed bool
+	run := &cobra.Command{Use: "queue-run-download", Short: "Execute one create-only download in an explicitly confirmed disposable HTTPS-loopback profile", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if !confirmed || operation != 1 {
+			return drivesync.ErrTransfer
+		}
+		j, err := drivesync.OpenJournal(cmd.Context(), runDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		token, err := drivesync.ReadToken(cmd.InOrStdin())
+		if err != nil {
+			return err
+		}
+		result, err := j.RunDevelopmentDownload(cmd.Context(), token, operation)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	run.Flags().StringVar(&runDir, "state-dir", "", "Explicit private profile journal directory")
+	run.Flags().IntVar(&operation, "operation", 0, "Exact queued operation ID (only 1 supported)")
+	run.Flags().BoolVar(&confirmed, "confirm-disposable", false, "Confirm isolated local root and disposable HTTPS loopback service, never a production tunnel")
+	for _, flag := range []string{"state-dir", "operation", "confirm-disposable"} {
+		_ = run.MarkFlagRequired(flag)
+	}
+	root.AddCommand(run)
 	for _, name := range []string{"journal-status", "journal-baseline", "journal-plan", "journal-read-plan", "queue-plan", "queue-status", "queue-reconcile"} {
 		name := name
 		var dir string

@@ -28,3 +28,7 @@ func (*Journal) QueuePlan(context.Context, string) (OperationQueue, error) {
 func (*Journal) ReconcileQueue(context.Context, string) (OperationQueue, error) {
 	return OperationQueue{}, ErrQueue
 }
+
+func (*Journal) RunDevelopmentDownload(context.Context, string, int) (OperationQueue, error) {
+	return OperationQueue{}, ErrTransfer
+}

@@ -79,3 +79,13 @@ destination absence, download identity/version and exact plan/profile
 binding are retained. Interrupted internal claims require explicit review;
 matching content does not establish operation ownership. No transfer
 executor or run command is available. See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless create-only download execution (development)
+
+The schema-three journal supports one explicit, disposable HTTPS-loopback
+download with an owner-private Linux root, conditional DAV retrieval,
+unnamed inode staging, atomic no-replace publication, independent local
+SHA-256 readback and a durable historical completion receipt. Uncertain
+attempts remain fenced. Upload dispatch, general batches, range resume,
+automatic baseline advancement and production execution remain disabled.
+See [Headless sync](HEADLESS-SYNC.md).
