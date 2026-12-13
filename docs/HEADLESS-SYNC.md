@@ -622,3 +622,101 @@ non-cgo refusal, focused vet and integrity regressions. No full local
 server rebuild was attempted because the development host was at 96%
 disk utilization; the expanded hosted workflow retains the full backend
 build and compiled upload refusal smoke test.
+
+## Seventh checkpoint: ordered batches and verified baseline advancement
+
+New journals use schema version 5. Versions 1–4 retain their previously
+supported commands and original execution limits; no automatic migration,
+downgrade or imported-database admission is provided. An explicitly
+admitted schema-5 flat-root queue can execute its create-only intents
+in deterministic path order (up to the existing 128-operation queue
+limit). Each command still executes only one explicitly selected operation,
+not a background or unattended batch. The existing disposable HTTPS
+literal-loopback, owner-private stable local root, trusted ancestors,
+private stdin bearer and explicit confirmation requirements remain.
+No production tunnels, live family storage or real credentials are
+authorized by this development feature.
+
+    goreecloud-drive sync queue-run-download --state-dir /private/disposable/state --operation 1 --confirm-disposable
+    goreecloud-drive sync queue-run-upload --state-dir /private/disposable/state --operation 2 --confirm-disposable
+    goreecloud-drive sync batch-advance --state-dir /private/disposable/state --confirm-disposable
+    goreecloud-drive sync batch-history --state-dir /private/disposable/state
+    goreecloud-drive sync batch-read --state-dir /private/disposable/state --cycle 1
+
+The operation numbers and actions above are illustrative; use the actual
+private queue-status output and do not attempt a different action or
+skip an operation. Only a contiguous verified prefix followed by the
+next queued operation and queued tail permits execution. Review or
+interruption blocks further attempts; no completed operation is replayed.
+Every later dispatch uses fresh scoped observations. Previously verified
+creations are excluded from the original inventory comparison only after
+rechecking both file fingerprints, the recorded remote resource ID/ETag,
+the actual named local inode identity and its independently read content.
+All other observed inventory data must match the original plan. Upload
+completion likewise verifies the expected view including its new receipt.
+The existing atomic no-replace download publication and exclusive TUS
+upload contracts remain unchanged. A matching hash after an inode
+replacement is not sufficient to reuse a previous receipt. The checks
+are conservative, not an atomic snapshot or protection from arbitrary
+hostile concurrent changes.
+
+An operator may explicitly advance a batch only when every operation has
+a verified receipt, the freshly authenticated local and remote file
+inventories are equal, and prior creation receipts and the exact
+original observations still reconcile. The selected root is pinned
+and revalidated. The completed record includes the previous and new
+baseline tuples, every active plan generation and the exact completed
+queue with its receipts. One SQLite transaction archives this record,
+replaces the baseline, removes the archived active queue/plan rows,
+and resets active plan generation numbering. These rows are not silently
+discarded: their historical contents are retained in the completed
+batch. The archive and current baseline are independently read back
+after commit. Transaction refusal preserves the prior active baseline,
+plans and queue. Failure after an uncertain commit must be reconciled
+by opening and reading the journal, never blindly retried.
+
+The cycle number distinguishes batches whose active plan generation
+numbers restart at one. Batch-history returns summaries with baseline
+and archive digests, counts and cycle numbers; batch-read returns one
+full private archive including sensitive path and resource metadata.
+Neither command requires network access. Opening still performs
+cooperating-lock recovery of an abandoned active attempt. Archive records
+are checked on reopening for canonical encoding, digest, profile,
+bounded consecutive cycle numbers, plan/queue binding, completed
+receipts, baseline continuity and consistency of old/new fingerprints
+with decisions. The history chain detects accidental inconsistency;
+it is not signed or tamper-proof.
+
+The current bounds are four retained completed cycles per journal,
+eight active plan generations per cycle, 8 MiB per archived record,
+and the existing 128 MiB database limit. Queue admission checks the
+projected combined file count/bytes, archive and serialized inventory
+budgets before transfer, and refuses unsupported upload names or
+oversized downloads. It refuses a fifth cycle's queue rather than
+silently pruning history. SQLite or filesystem failures can still
+prevent advancement; no existing evidence is discarded to make space.
+The initial baseline remains a separate explicit matching-inventory
+admission; batch advancement does not authorize overwrite, deletion,
+directory synchronization or conflict resolution. Independently
+converged content already present in the admitted original view is
+retained, not treated as a transfer performed by this client.
+
+Verification uses synthetic TLS Graph/TUS/DAV fixtures and disposable
+Linux roots, including a mixed ordered download/upload batch, reopening
+between operations, a second completed cycle, substituted prior inode,
+drift before advancement, transaction failure after archive insertion,
+baseline replacement and active queue deletion, retention exhaustion,
+and corrupt history rejection. Focused actual Cobra TLS tests include
+advance, archive history/read and a new plan against the advanced
+baseline. Initial added historical tuple validation omitted UseNumber
+and caused a disposable CLI advance readback failure; corrected and
+moved validation before commit as well as readback. No production state
+was affected. Existing schemas' operations remain covered. The prior
+exact upload revision a98ec9f9 passed all three hosted checks
+(run 49103274459). Local full executable build is omitted at 96% disk
+utilization; hosted CI includes the expanded compiled command smoke.
+
+No automatic scheduler, continuous synchronization, restart-resumable
+transfer, pruning, database migration, persistent volume enrollment,
+power-loss/disk-full qualification, real deployed backend/Identity,
+MIPS or production service lifecycle is established by this checkpoint.

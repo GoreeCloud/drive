@@ -13,7 +13,8 @@ import (
 
 const queueSchemaSQL = `
 CREATE TABLE operation_queue (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL, digest TEXT NOT NULL);
-PRAGMA user_version=4;
+CREATE TABLE completed_batches (cycle INTEGER PRIMARY KEY CHECK(cycle BETWEEN 1 AND 4), data BLOB NOT NULL, digest TEXT NOT NULL);
+PRAGMA user_version=5;
 `
 
 func (j *Journal) queueMode() string {
@@ -52,6 +53,12 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 	if e != nil || latest.Generation != q.Generation {
 		return OperationQueue{}, ErrQueue
 	}
+	return j.validateQueue(q, latest)
+}
+func (j *Journal) validateQueue(q OperationQueue, latest JournalPlan) (OperationQueue, error) {
+	if q.Schema != 1 || q.Mode != j.queueMode() || q.ProfileSHA256 != j.profileDigest() || q.Generation != latest.Generation || len(q.Operations) == 0 || len(q.Operations) > MaxQueuedOperations {
+		return OperationQueue{}, ErrQueue
+	}
 	p, e := json.Marshal(latest)
 	if e != nil || digestBytes(p) != q.PlanSHA256 || latest.Plan.ReviewCount != 0 {
 		return OperationQueue{}, ErrQueue
@@ -69,6 +76,8 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 	inFlight := 0
 	interrupted := 0
 	nonQueued := 0
+	verified := 0
+	pending := false
 	for i, o := range q.Operations {
 		if o.ID != i+1 || o.Path <= prev || !portable(o.Path) || strings.Contains(o.Path, "/") || actions[o.Path] != o.Action || !validDigest(o.SHA256) || o.Size < 0 || o.Size > j.profile.MaxBytes || !o.DestinationAbsent {
 			return OperationQueue{}, ErrQueue
@@ -93,9 +102,16 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 		if o.State != "verified" && (o.Receipt != nil || o.UploadReceipt != nil) {
 			return OperationQueue{}, ErrQueue
 		}
+		if o.State != "verified" {
+			pending = true
+		}
 		switch o.State {
 		case "verified":
-			if j.version < 3 || len(q.Operations) != 1 || o.Observation != "" {
+			if pending {
+				return OperationQueue{}, ErrQueue
+			}
+			verified++
+			if j.version < 3 || (j.version < 5 && len(q.Operations) != 1) || o.Observation != "" {
 				return OperationQueue{}, ErrQueue
 			}
 			switch o.Action {
@@ -105,18 +121,18 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 				}
 			case "upload-create":
 				r := o.UploadReceipt
-				if j.version != 4 || o.Receipt != nil || r == nil || r.LocalRootIdentity != j.profile.LocalIdentity || !validLocalFileIdentity(r.LocalFileIdentity) || r.LocalFileIdentity == r.LocalRootIdentity || !goodID(j.profile.Space, r.RemoteID) || r.RemoteID == j.profile.Space || r.RemoteID == j.profile.RemoteRoot || !tagPattern.MatchString(r.RemoteETag) || r.SHA256 != o.SHA256 || r.Bytes != o.Size {
+				if j.version < 4 || o.Receipt != nil || r == nil || r.LocalRootIdentity != j.profile.LocalIdentity || !validLocalFileIdentity(r.LocalFileIdentity) || r.LocalFileIdentity == r.LocalRootIdentity || !goodID(j.profile.Space, r.RemoteID) || r.RemoteID == j.profile.Space || r.RemoteID == j.profile.RemoteRoot || !tagPattern.MatchString(r.RemoteETag) || r.SHA256 != o.SHA256 || r.Bytes != o.Size {
 					return OperationQueue{}, ErrQueue
 				}
 			default:
 				return OperationQueue{}, ErrQueue
 			}
 		case "queued", "in-flight":
-			if o.Observation != "" {
+			if o.Observation != "" || (j.version >= 5 && o.State == "in-flight" && i != verified) {
 				return OperationQueue{}, ErrQueue
 			}
 		case "interrupted":
-			if o.Observation != "attempt-outcome-unknown" {
+			if o.Observation != "attempt-outcome-unknown" || (j.version >= 5 && i != verified) {
 				return OperationQueue{}, ErrQueue
 			}
 		case "review":
@@ -129,7 +145,7 @@ func (j *Journal) queue(ctx context.Context) (OperationQueue, error) {
 			return OperationQueue{}, ErrQueue
 		}
 	}
-	if inFlight > 1 || interrupted > 1 || (inFlight == 1 && nonQueued != 1) || (interrupted == 1 && nonQueued != 1) {
+	if inFlight > 1 || interrupted > 1 || (inFlight == 1 && nonQueued-verified != 1) || (interrupted == 1 && nonQueued-verified != 1) {
 		return OperationQueue{}, ErrQueue
 	}
 	return q, nil
@@ -208,6 +224,12 @@ func resourceAt(b Inventory, path string) (RemoteResource, bool) {
 	return r, found
 }
 func (j *Journal) QueuePlan(ctx context.Context, token string) (OperationQueue, error) {
+	if j.version == 5 {
+		history, e := j.BatchHistory(ctx)
+		if e != nil || len(history) >= MaxCompletedBatches {
+			return OperationQueue{}, ErrBatch
+		}
+	}
 	old, e := j.queue(ctx)
 	if e != nil || old.Generation != 0 {
 		return OperationQueue{}, ErrQueue
@@ -288,12 +310,18 @@ func (j *Journal) QueuePlan(ctx context.Context, token string) (OperationQueue, 
 		if o.Action == "upload-create" && (f.Size < 1 || f.Size > 32<<20) {
 			return OperationQueue{}, ErrQueue
 		}
+		if j.version == 5 && ((o.Action == "download-create" && f.Size > MaxDevelopmentDownloadBytes) || (o.Action == "upload-create" && chunkingName.MatchString(o.Path))) {
+			return OperationQueue{}, ErrQueue
+		}
 		o.SHA256 = f.SHA256
 		o.Size = f.Size
 		q.Operations = append(q.Operations, o)
 	}
 	if len(q.Operations) == 0 {
 		return OperationQueue{}, ErrQueue
+	}
+	if j.version == 5 && j.checkArchiveCapacity(ctx, q, base, a, b) != nil {
+		return OperationQueue{}, ErrBatch
 	}
 	if e = j.storeQueue(ctx, old, q); e != nil {
 		return OperationQueue{}, e
@@ -406,19 +434,15 @@ func (j *Journal) claimOperation(ctx context.Context, token string, id int) (Ope
 	if id < 1 || id > len(before.Operations) {
 		return Operation{}, ErrQueue
 	}
-	for _, o := range before.Operations {
-		if o.State != "queued" {
-			return Operation{}, ErrQueue
-		}
+	if !j.readyOperation(before, id) {
+		return Operation{}, ErrQueue
 	}
 	q, e := j.ReconcileQueue(ctx, token)
 	if e != nil {
 		return Operation{}, e
 	}
-	for _, o := range q.Operations {
-		if o.State != "queued" {
-			return Operation{}, ErrQueue
-		}
+	if !j.readyOperation(q, id) {
+		return Operation{}, ErrQueue
 	}
 	next := q
 	next.Operations = append([]Operation{}, q.Operations...)
@@ -431,4 +455,22 @@ func (j *Journal) claimOperation(ctx context.Context, token string, id int) (Ope
 		return Operation{}, ErrQueue
 	}
 	return persisted.Operations[id-1], nil
+}
+
+// readyOperation permits only the next ordered operation after a verified
+// prefix. Older journals retain their original claim semantics.
+func (j *Journal) readyOperation(q OperationQueue, id int) bool {
+	if id < 1 || id > len(q.Operations) {
+		return false
+	}
+	for i, o := range q.Operations {
+		want := "queued"
+		if j.version >= 5 && i < id-1 {
+			want = "verified"
+		}
+		if o.State != want {
+			return false
+		}
+	}
+	return true
 }

@@ -36,3 +36,11 @@ func (*Journal) RunDevelopmentDownload(context.Context, string, int) (OperationQ
 func (*Journal) RunDevelopmentUpload(context.Context, string, int) (OperationQueue, error) {
 	return OperationQueue{}, ErrUpload
 }
+
+func (*Journal) AdvanceBaseline(context.Context, string) (BatchSummary, error) {
+	return BatchSummary{}, ErrBatch
+}
+func (*Journal) BatchHistory(context.Context) ([]BatchSummary, error) { return nil, ErrBatch }
+func (*Journal) ReadBatch(context.Context, int) (CompletedBatch, error) {
+	return CompletedBatch{}, ErrBatch
+}

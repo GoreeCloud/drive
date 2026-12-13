@@ -54,6 +54,10 @@ func TestJournalCommandAdmissionAndRestart(t *testing.T) {
 	for _, args := range [][]string{
 		{"journal-read-plan", "--state-dir", state},
 		{"queue-status", "--state-dir", state},
+		{"batch-advance", "--state-dir", state},
+		{"batch-advance", "--state-dir", state, "--confirm-disposable=false"},
+		{"batch-advance", "--state-dir", state, "--confirm-disposable"},
+		{"batch-read", "--state-dir", state, "--cycle", "1"},
 		{"queue-run-upload", "--state-dir", state, "--operation", "1"},
 		{"queue-run-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable=false"},
 		{"queue-run-upload", "--state-dir", state, "--operation", "1", "--confirm-disposable"},
@@ -320,5 +324,26 @@ func TestDevelopmentUploadCommandTLS(t *testing.T) {
 	out, err = run("", "queue-status", "--state-dir", state)
 	if err != nil || !strings.Contains(out, `"state":"verified"`) || strings.Contains(out, cap) {
 		t.Fatal("receipt readback invalid", err)
+	}
+
+	out, err = run("fixture.test-token\n", "batch-advance", "--state-dir", state, "--confirm-disposable")
+	var summary drivesync.BatchSummary
+	if err != nil || json.Unmarshal([]byte(out), &summary) != nil || summary.Cycle != 1 || summary.VerifiedOperations != 1 {
+		t.Fatal("batch advance command", err)
+	}
+	out, err = run("", "batch-history", "--state-dir", state)
+	var history []drivesync.BatchSummary
+	if err != nil || json.Unmarshal([]byte(out), &history) != nil || len(history) != 1 || history[0] != summary {
+		t.Fatal("batch history command", err)
+	}
+	out, err = run("", "batch-read", "--state-dir", state, "--cycle", "1")
+	var record drivesync.CompletedBatch
+	if err != nil || json.Unmarshal([]byte(out), &record) != nil || record.Cycle != 1 || len(record.Queue.Operations) != 1 || record.Queue.Operations[0].UploadReceipt == nil || strings.Contains(out, cap) {
+		t.Fatal("batch receipt read", err)
+	}
+	out, err = run("fixture.test-token\n", "journal-plan", "--state-dir", state)
+	var plan drivesync.JournalPlan
+	if err != nil || json.Unmarshal([]byte(out), &plan) != nil || len(plan.Plan.Decisions) != 1 || plan.Plan.Decisions[0].Action != "unchanged" || plan.BaselineSHA256 != summary.BaselineAfterSHA256 {
+		t.Fatal("advanced baseline not used", err)
 	}
 }

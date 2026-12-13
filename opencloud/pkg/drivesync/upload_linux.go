@@ -29,7 +29,7 @@ var chunkingName = regexp.MustCompile(`-chunking-\w+-[0-9]+-[0-9]+$`)
 
 func uploadSource(root *os.File, o Operation) (*os.File, unix.Statx_t, error) {
 	var st unix.Statx_t
-	if !portable(o.Path) || strings.Contains(o.Path, "/") || chunkingName.MatchString(o.Path) {
+	if !portable(o.Path) || strings.Contains(o.Path, "/") {
 		return nil, st, ErrUpload
 	}
 	fd, e := unix.Openat2(int(root.Fd()), o.Path, &unix.OpenHow{Flags: unix.O_PATH | unix.O_NOFOLLOW | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_XDEV | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS})
@@ -175,11 +175,11 @@ func (j *Journal) RunDevelopmentUpload(ctx context.Context, token string, id int
 	return j.runDevelopmentUpload(ctx, token, id, transport)
 }
 func (j *Journal) runDevelopmentUpload(ctx context.Context, token string, id int, transport http.RoundTripper) (OperationQueue, error) {
-	if j.version != 4 || !developmentOrigin(j.profile.Origin) || !goodToken(token) || id != 1 {
+	if j.version < 4 || !developmentOrigin(j.profile.Origin) || !goodToken(token) || id < 1 || (j.version < 5 && id != 1) {
 		return OperationQueue{}, ErrUpload
 	}
 	q, e := j.ReadQueue(ctx)
-	if e != nil || len(q.Operations) != 1 || q.Operations[0].Action != "upload-create" || q.Operations[0].State != "queued" || q.Operations[0].Size < 1 || q.Operations[0].Size > MaxDevelopmentUploadBytes {
+	if e != nil || (j.version < 5 && len(q.Operations) != 1) || !j.readyOperation(q, id) || q.Operations[id-1].Action != "upload-create" || q.Operations[id-1].Size < 1 || q.Operations[id-1].Size > MaxDevelopmentUploadBytes || chunkingName.MatchString(q.Operations[id-1].Path) {
 		return OperationQueue{}, ErrUpload
 	}
 	root, initial, e := downloadRoot(j.profile)
@@ -214,12 +214,7 @@ func (j *Journal) runDevelopmentUpload(ctx context.Context, token string, id int
 	if e != nil {
 		return OperationQueue{}, ErrUpload
 	}
-	left, e := json.Marshal(a)
-	if e != nil || digestBytes(left) != plan.LocalSHA256 {
-		return OperationQueue{}, ErrUpload
-	}
-	right, e := json.Marshal(b)
-	if e != nil || digestBytes(right) != plan.RemoteSHA256 {
+	if j.checkExpectedObservations(ctx, root, q, plan, a, b) != nil {
 		return OperationQueue{}, ErrUpload
 	}
 	src, found := entryAt(a.Entries, o.Path)
@@ -248,46 +243,27 @@ func (j *Journal) runDevelopmentUpload(ctx context.Context, token string, id int
 	if e != nil || !flatInventory(local, remote) {
 		return OperationQueue{}, ErrUpload
 	}
-	lraw, e := json.Marshal(local)
-	if e != nil || digestBytes(lraw) != plan.LocalSHA256 {
-		return OperationQueue{}, ErrUpload
-	}
 	f, ok := entryAt(remote.Entries, o.Path)
 	rec, found := resourceAt(remote, o.Path)
 	if !ok || !found || f.SHA256 != o.SHA256 || f.Size != o.Size || rec.Folder || rec.ID != remoteID || rec.Size != o.Size || !tagPattern.MatchString(rec.ETag) || remote.Bytes < o.Size {
 		return OperationQueue{}, ErrUpload
 	}
-	old := remote
-	old.Entries = []InventoryEntry{}
-	old.Resources = nil
-	old.Bytes -= o.Size
-	for _, f := range remote.Entries {
-		if f.Path != o.Path {
-			old.Entries = append(old.Entries, f)
-		}
-	}
-	for _, f := range remote.Resources {
-		if f.Path != o.Path {
-			old.Resources = append(old.Resources, f)
-		}
-	}
-	raw, e := json.Marshal(old)
-	if e != nil || digestBytes(raw) != plan.RemoteSHA256 || !guard() {
-		return OperationQueue{}, ErrUpload
-	}
 	prior, e := j.ReadQueue(ctx)
-	if e != nil || len(prior.Operations) != 1 || prior.Operations[0] != o {
+	if e != nil || len(prior.Operations) != len(q.Operations) || prior.Operations[id-1] != o {
 		return OperationQueue{}, ErrUpload
 	}
 	next := prior
 	next.Operations = append([]Operation{}, prior.Operations...)
-	next.Operations[0].State = "verified"
-	next.Operations[0].UploadReceipt = &UploadReceipt{LocalRootIdentity: j.profile.LocalIdentity, LocalFileIdentity: rootIdentity(st), RemoteID: remoteID, RemoteETag: rec.ETag, SHA256: f.SHA256, Bytes: f.Size}
+	next.Operations[id-1].State = "verified"
+	next.Operations[id-1].UploadReceipt = &UploadReceipt{LocalRootIdentity: j.profile.LocalIdentity, LocalFileIdentity: rootIdentity(st), RemoteID: remoteID, RemoteETag: rec.ETag, SHA256: f.SHA256, Bytes: f.Size}
+	if j.checkExpectedObservations(ctx, root, next, plan, local, remote) != nil || !guard() {
+		return OperationQueue{}, ErrUpload
+	}
 	if e = j.storeQueue(ctx, prior, next); e != nil {
 		return OperationQueue{}, ErrUpload
 	}
 	done, e := j.ReadQueue(ctx)
-	if e != nil || done.Operations[0].State != "verified" {
+	if e != nil || done.Operations[id-1].State != "verified" {
 		return OperationQueue{}, ErrUpload
 	}
 	return done, nil

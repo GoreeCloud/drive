@@ -5,7 +5,6 @@ package drivesync
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -174,11 +173,11 @@ func (j *Journal) RunDevelopmentDownload(ctx context.Context, token string, id i
 	return j.runDevelopmentDownload(ctx, token, id, transport)
 }
 func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id int, transport http.RoundTripper) (OperationQueue, error) {
-	if j.version < 3 || !developmentOrigin(j.profile.Origin) || !goodToken(token) || id != 1 {
+	if j.version < 3 || !developmentOrigin(j.profile.Origin) || !goodToken(token) || id < 1 || (j.version < 5 && id != 1) {
 		return OperationQueue{}, ErrTransfer
 	}
 	q, e := j.ReadQueue(ctx)
-	if e != nil || len(q.Operations) != 1 || q.Operations[0].State != "queued" || q.Operations[0].Action != "download-create" || q.Operations[0].Size > MaxDevelopmentDownloadBytes {
+	if e != nil || (j.version < 5 && len(q.Operations) != 1) || !j.readyOperation(q, id) || q.Operations[id-1].Action != "download-create" || q.Operations[id-1].Size > MaxDevelopmentDownloadBytes {
 		return OperationQueue{}, ErrTransfer
 	}
 	root, initial, e := downloadRoot(j.profile)
@@ -213,12 +212,7 @@ func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id i
 	if e != nil {
 		return OperationQueue{}, ErrTransfer
 	}
-	left, e := json.Marshal(a)
-	if e != nil || digestBytes(left) != plan.LocalSHA256 {
-		return OperationQueue{}, ErrTransfer
-	}
-	right, e := json.Marshal(b)
-	if e != nil || digestBytes(right) != plan.RemoteSHA256 {
+	if j.checkExpectedObservations(ctx, root, q, plan, a, b) != nil {
 		return OperationQueue{}, ErrTransfer
 	}
 	src, found := entryAt(b.Entries, o.Path)
@@ -239,18 +233,18 @@ func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id i
 	// Verify the current named inode independently and persist an exact
 	// historical receipt under the existing queue compare-and-swap fence.
 	prior, e := j.ReadQueue(ctx)
-	if e != nil || len(prior.Operations) != 1 || prior.Operations[0] != o {
+	if e != nil || len(prior.Operations) != len(q.Operations) || prior.Operations[id-1] != o {
 		return OperationQueue{}, ErrTransfer
 	}
 	next := prior
 	next.Operations = append([]Operation{}, prior.Operations...)
-	next.Operations[0].State = "verified"
-	next.Operations[0].Receipt = &receipt
+	next.Operations[id-1].State = "verified"
+	next.Operations[id-1].Receipt = &receipt
 	if e = j.storeQueue(ctx, prior, next); e != nil {
 		return OperationQueue{}, ErrTransfer
 	}
 	done, e := j.ReadQueue(ctx)
-	if e != nil || done.Operations[0].State != "verified" {
+	if e != nil || done.Operations[id-1].State != "verified" {
 		return OperationQueue{}, ErrTransfer
 	}
 	return done, nil

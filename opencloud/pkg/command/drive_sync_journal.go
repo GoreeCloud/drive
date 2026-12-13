@@ -35,7 +35,7 @@ func addJournalCommands(root *cobra.Command) {
 	var operation int
 	var confirmed bool
 	run := &cobra.Command{Use: "queue-run-download", Short: "Execute one create-only download in an explicitly confirmed disposable HTTPS-loopback profile", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if !confirmed || operation != 1 {
+		if !confirmed || operation < 1 {
 			return drivesync.ErrTransfer
 		}
 		j, err := drivesync.OpenJournal(cmd.Context(), runDir)
@@ -54,7 +54,7 @@ func addJournalCommands(root *cobra.Command) {
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 	}}
 	run.Flags().StringVar(&runDir, "state-dir", "", "Explicit private profile journal directory")
-	run.Flags().IntVar(&operation, "operation", 0, "Exact queued operation ID (only 1 supported)")
+	run.Flags().IntVar(&operation, "operation", 0, "Next exact queued operation ID (older schema: only 1)")
 	run.Flags().BoolVar(&confirmed, "confirm-disposable", false, "Confirm isolated local root and disposable HTTPS loopback service, never a production tunnel")
 	for _, flag := range []string{"state-dir", "operation", "confirm-disposable"} {
 		_ = run.MarkFlagRequired(flag)
@@ -64,7 +64,7 @@ func addJournalCommands(root *cobra.Command) {
 	var uploadOperation int
 	var uploadConfirmed bool
 	upload := &cobra.Command{Use: "queue-run-upload", Short: "Execute one exclusive TUS upload in an explicitly confirmed disposable HTTPS-loopback profile", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if !uploadConfirmed || uploadOperation != 1 {
+		if !uploadConfirmed || uploadOperation < 1 {
 			return drivesync.ErrUpload
 		}
 		j, err := drivesync.OpenJournal(cmd.Context(), uploadDir)
@@ -83,12 +83,73 @@ func addJournalCommands(root *cobra.Command) {
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 	}}
 	upload.Flags().StringVar(&uploadDir, "state-dir", "", "Explicit private profile journal directory")
-	upload.Flags().IntVar(&uploadOperation, "operation", 0, "Exact queued operation ID (only 1 supported)")
+	upload.Flags().IntVar(&uploadOperation, "operation", 0, "Next exact queued operation ID (older schema: only 1)")
 	upload.Flags().BoolVar(&uploadConfirmed, "confirm-disposable", false, "Confirm isolated local root and disposable HTTPS loopback service, never a production tunnel")
 	for _, flag := range []string{"state-dir", "operation", "confirm-disposable"} {
 		_ = upload.MarkFlagRequired(flag)
 	}
 	root.AddCommand(upload)
+	var advanceDir string
+	var advanceConfirmed bool
+	advance := &cobra.Command{Use: "batch-advance", Short: "Archive a fully verified disposable batch and advance its matching baseline", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if !advanceConfirmed {
+			return drivesync.ErrBatch
+		}
+		j, err := drivesync.OpenJournal(cmd.Context(), advanceDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		token, err := drivesync.ReadToken(cmd.InOrStdin())
+		if err != nil {
+			return err
+		}
+		result, err := j.AdvanceBaseline(cmd.Context(), token)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	advance.Flags().StringVar(&advanceDir, "state-dir", "", "Explicit private profile journal directory")
+	advance.Flags().BoolVar(&advanceConfirmed, "confirm-disposable", false, "Confirm isolated local root and disposable HTTPS loopback service")
+	_ = advance.MarkFlagRequired("state-dir")
+	_ = advance.MarkFlagRequired("confirm-disposable")
+	root.AddCommand(advance)
+	var historyDir string
+	history := &cobra.Command{Use: "batch-history", Short: "Inspect retained completed-batch summaries without network access", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		j, err := drivesync.OpenJournal(cmd.Context(), historyDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		result, err := j.BatchHistory(cmd.Context())
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	history.Flags().StringVar(&historyDir, "state-dir", "", "Explicit private profile journal directory")
+	_ = history.MarkFlagRequired("state-dir")
+	root.AddCommand(history)
+	var readDir string
+	var cycle int
+	read := &cobra.Command{Use: "batch-read", Short: "Read one retained private completed batch and its historical receipts", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		j, err := drivesync.OpenJournal(cmd.Context(), readDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		result, err := j.ReadBatch(cmd.Context(), cycle)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	read.Flags().StringVar(&readDir, "state-dir", "", "Explicit private profile journal directory")
+	read.Flags().IntVar(&cycle, "cycle", 0, "Completed cycle number")
+	_ = read.MarkFlagRequired("state-dir")
+	_ = read.MarkFlagRequired("cycle")
+	root.AddCommand(read)
 	for _, name := range []string{"journal-status", "journal-baseline", "journal-plan", "journal-read-plan", "queue-plan", "queue-status", "queue-reconcile"} {
 		name := name
 		var dir string

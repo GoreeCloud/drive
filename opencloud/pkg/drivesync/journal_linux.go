@@ -165,7 +165,7 @@ func openJournal(ctx context.Context, path string, create *SyncProfile) (j *Jour
 	}
 	var app, version int
 	var check string
-	if j.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app) != nil || app != journalAppID || j.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || (version != 1 && version != 2 && version != 3 && version != 4) || j.db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&check) != nil || check != "ok" {
+	if j.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app) != nil || app != journalAppID || j.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5) || j.db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&check) != nil || check != "ok" {
 		return nil, ErrJournal
 	}
 	j.version = version
@@ -185,6 +185,11 @@ func openJournal(ctx context.Context, path string, create *SyncProfile) (j *Jour
 	other.Close()
 	if rootIdentity(st) != rootIdentity(current) {
 		return nil, ErrJournal
+	}
+	if j.version == 5 {
+		if _, e = j.BatchHistory(ctx); e != nil {
+			return nil, e
+		}
 	}
 	if e = j.recoverQueue(ctx); e != nil {
 		return nil, e

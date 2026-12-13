@@ -100,3 +100,13 @@ and a durable historical upload receipt. Uncertain operations remain
 fenced without automatic replay or deletion. Durable transfer resumption,
 multi-operation execution, baseline advancement and production deployment
 remain pending. See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless ordered synchronization batches (development)
+
+Schema-five journals permit explicit, sequential create-only mixed
+transfer batches, verifying earlier receipts before each next dispatch.
+A fully verified batch may be explicitly archived with its old/new
+baseline, plans and receipts in one transaction; the next cycle uses
+the advanced baseline. Four bounded archives are retained without
+pruning. Actual continuous synchronization, durable transfer resumption
+and production execution remain pending. See [Headless sync](HEADLESS-SYNC.md).
