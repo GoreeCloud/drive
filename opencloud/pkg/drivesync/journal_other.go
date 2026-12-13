@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+//go:build !linux || !cgo
+
+package drivesync
+
+import "context"
+
+type Journal struct{}
+
+func InitJournal(context.Context, string, SyncProfile) (JournalStatus, error) {
+	return JournalStatus{}, ErrJournal
+}
+func OpenJournal(context.Context, string) (*Journal, error)    { return nil, ErrJournal }
+func (*Journal) Close()                                        {}
+func (*Journal) Status(context.Context) (JournalStatus, error) { return JournalStatus{}, ErrJournal }
+func (*Journal) ReadPlan(context.Context) (JournalPlan, error) { return JournalPlan{}, ErrJournal }
+func (*Journal) AdmitBaseline(context.Context, string) (JournalStatus, error) {
+	return JournalStatus{}, ErrJournal
+}
+func (*Journal) RecordPlan(context.Context, string) (JournalPlan, error) {
+	return JournalPlan{}, ErrJournal
+}

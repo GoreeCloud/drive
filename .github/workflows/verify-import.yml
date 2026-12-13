@@ -37,8 +37,12 @@ jobs:
         run: go test -mod=vendor -tags disable_crypt -count=1 ./services/graph/pkg/service/v0 -run 'TestExclusive|TestFolderPag|TestGraph' -ginkgo.focus='ExclusiveCreateUploadSession|GetDriveItemChildren|GetRootDriveChildren'
       - name: Independent Drive integrity tests
         run: go test -mod=vendor -race -count=1 ./opencloud/pkg/driveintegrity
-      - name: Headless reconciliation and inventory tests
+      - name: Headless reconciliation, inventory and journal tests
         run: go test -mod=vendor -race -count=1 ./opencloud/pkg/drivesync
+      - name: Headless journal CLI admission and unsupported build tests
+        run: |
+          go test -mod=vendor -count=1 opencloud/pkg/command/drive_sync_journal.go opencloud/pkg/command/drive_sync_journal_test.go
+          CGO_ENABLED=0 go test -mod=vendor -count=1 ./opencloud/pkg/drivesync
       - name: Compiled Drive CLI smoke tests
         shell: bash
         run: |
@@ -65,6 +69,14 @@ jobs:
           if "$bin" sync inventory-local --root "$fixture" --root-identity wrong > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/drive-negative.json"
           if printf fixture | "$bin" sync inventory-remote --origin http://127.0.0.1 --space 'storage$space' --root-id 'storage$space' > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+          state=$(mktemp -d "$RUNNER_TEMP/sync-journal.XXXXXX")
+          chmod 700 "$state"
+          "$bin" sync journal-init --state-dir "$state" --profile fixture --root "$fixture" --root-identity "$root_id" --origin https://fixture.invalid --space 'storage$space' --root-id 'storage$space' --actor fixture-user --max-bytes 3 | jq -e '.mode == "advisory-only" and .profile_id == "fixture" and .baseline_admitted == false and .generation == 0'
+          "$bin" sync journal-status --state-dir "$state" | jq -e '.baseline_admitted == false and .generation == 0'
+          if "$bin" sync journal-read-plan --state-dir "$state" > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+          if printf fixture | "$bin" sync journal-plan --state-dir "$state" > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/drive-negative.json"
   client-web:
     name: client-web

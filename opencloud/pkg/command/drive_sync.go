@@ -13,7 +13,7 @@ import (
 // DriveSyncCommand is the first headless sync surface. No apply, service
 // activation or mutation is available. Inventory is explicit and read-only.
 func DriveSyncCommand(_ *config.Config) *cobra.Command {
-	root := &cobra.Command{Use: "sync", Short: "GoreeCloud Drive read-only synchronization tools", GroupID: CommandGroupStorage}
+	root := &cobra.Command{Use: "sync", Short: "GoreeCloud Drive inventory and advisory synchronization journal tools", GroupID: CommandGroupStorage}
 	root.AddCommand(&cobra.Command{
 		Use: "plan", Short: "Compare complete baseline, local and remote manifests from standard input (dry run only)",
 		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -66,6 +66,7 @@ func DriveSyncCommand(_ *config.Config) *cobra.Command {
 	_ = remote.MarkFlagRequired("space")
 	_ = remote.MarkFlagRequired("root-id")
 	root.AddCommand(identify, local, remote)
+	addJournalCommands(root)
 	return root
 }
 

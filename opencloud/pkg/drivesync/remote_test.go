@@ -32,6 +32,7 @@ func remoteRecord(id, name string, folder bool, size int64) map[string]any {
 func remoteFixture(t *testing.T, mode string) *httptest.Server {
 	t.Helper()
 	var lists atomic.Int32
+	var actors atomic.Int32
 	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+testBearer || r.Header.Get("Cookie") != "" || r.Header.Get("Accept-Encoding") != "identity" || r.Header.Get("Cache-Control") != "no-store" {
 			t.Error("incorrect request")
@@ -50,6 +51,12 @@ func remoteFixture(t *testing.T, mode string) *httptest.Server {
 			}
 		}
 		switch r.URL.Path {
+		case "/graph/v1.0/me":
+			id := "fixture-user"
+			if mode == "actor-mismatch" || (mode == "actor-changed" && actors.Add(1) > 1) {
+				id = "different-user"
+			}
+			send(map[string]any{"id": id})
 		case base + testRoot:
 			if r.URL.RawQuery != "" {
 				t.Error("unexpected query")
@@ -204,5 +211,22 @@ func TestRemoteConfigurationAndToken(t *testing.T) {
 	// The production client must refuse the untrusted fixture certificate.
 	if got, err := RemoteInventory(context.Background(), s.URL, testSpace, testRoot, testBearer, 3); err == nil || got.Entries != nil {
 		t.Fatal("untrusted TLS admitted")
+	}
+}
+
+func TestRemoteInventoryActorBinding(t *testing.T) {
+	for _, mode := range []string{"", "actor-mismatch", "actor-changed"} {
+		t.Run(mode, func(t *testing.T) {
+			s := remoteFixture(t, mode)
+			defer s.Close()
+			got, err := remoteInventoryForActor(context.Background(), s.URL, testSpace, testRoot, testBearer, "fixture-user", 3, s.Client().Transport)
+			if mode == "" {
+				if err != nil || got.Bytes != 3 {
+					t.Fatal("matching actor refused", err)
+				}
+			} else if err == nil || got.Entries != nil {
+				t.Fatal("incorrect actor admitted")
+			}
+		})
 	}
 }

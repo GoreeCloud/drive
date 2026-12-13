@@ -49,8 +49,8 @@ The result is a classification of provided metadata, never an executable
 mutation plan or an authorization receipt. Every path is sorted deterministically.
 The planner itself performs no network calls, file-tree scanning or
 credential handling. The separate read-only inventory commands are described
-below. No daemon activation, profile or journal persistence, or apply command
-exists. JSON success
+below. At that first checkpoint there was no profile or journal persistence.
+No daemon activation or apply command exists. JSON success
 means the classification finished, not that synchronization occurred. A
 review-required decision is returned in successful plan JSON. Invalid,
 incomplete-schema, ambiguous or oversized input produces nonzero exit and no
@@ -258,3 +258,95 @@ a7e0a7a5 passed all three hosted jobs including compiled CLI smoke
 checks. The new full executable build is delegated to hosted CI due
 to the development host's observed 95% disk utilization; local
 package test success is not compiled command/runtime qualification.
+
+## Third checkpoint: private SQLite profile journal
+
+The headless client now has an explicit Linux/cgo SQLite state candidate.
+The package journal handle is intended for serial use by one CLI owner.
+It uses the already vendored MIT-licensed Go driver
+`github.com/mattn/go-sqlite3 v1.14.49` (bundled SQLite 3.53.4,
+as identified by the retained amalgamation header). The dependency is
+now direct, with no new version, download or module replacement.
+Current independent vulnerability and release qualification remain
+outstanding; the existing source/license record is not a security audit.
+Without Linux/cgo support, journal commands fail closed rather than
+substituting an incompatible state backend.
+
+Example (synthetic paths and identifiers only):
+
+    goreecloud-drive sync journal-init --state-dir /private/disposable/state --profile fixture --root /absolute/disposable/root --root-identity PREVIOUSLY_VERIFIED_ID --origin https://drive.example.invalid --space 'storage$space' --root-id 'storage$space!root' --actor EXPECTED_GRAPH_USER_ID
+    goreecloud-drive sync journal-status --state-dir /private/disposable/state
+    goreecloud-drive sync journal-baseline --state-dir /private/disposable/state
+    goreecloud-drive sync journal-plan --state-dir /private/disposable/state
+    goreecloud-drive sync journal-read-plan --state-dir /private/disposable/state
+
+Initialization requires a dedicated, already existing, empty local directory
+owned by the effective user with mode 0700, outside the selected sync root.
+The root identity must be freshly verified. The profile is immutable and
+includes the exact local path/runtime root identity, HTTPS origin, drive
+space and remote folder ID, expected authenticated Graph user ID, and content
+budget. Journal files are owner-only regular single-link files; unexpected
+files, links, insecure permissions and another cooperating open are refused.
+Use trusted local storage and trusted directory ancestors, not a network
+filesystem, bind alias of a sync root, externally modified database, or an
+untrusted imported journal. Do not rename the directory during use. A
+directory descriptor flock serializes the cooperating CLI's access.
+SQLite uses a private rollback journal (DELETE mode), FULL synchronous
+transactions, a bounded database and schema/application identity checks. Retained baseline and all plan
+records are revalidated before returning status or allowing another plan.
+Opening may perform SQLite rollback recovery. No existing journal may be
+overwritten by initialization. If initialization was interrupted and left
+an incomplete database, stop and reconcile it rather than blindly retrying.
+
+Baseline admission and planning read one private bounded bearer from stdin,
+as for remote inventory. The expected Graph user ID must match authenticated
+`/graph/v1.0/me` before and after remote enumeration. Local inventory is
+repeated after remote enumeration; observed file changes invalidate the
+result. Only freshly matching file path, SHA-256 and length inventories can
+admit an initial baseline. A divergent or incomplete inventory is not
+implicitly treated as a baseline; no imported JSON, fabricated receipt or
+empty baseline is automatically admitted. The single initial baseline cannot
+be overwritten or advanced in this checkpoint. Empty-directory names and
+other unsupported metadata are not baseline evidence. The inventory pair
+does not establish atomic cross-system consistency; all observations must
+be refreshed before future transfer admission.
+
+Each successful journal-plan transaction records one new generation of
+advisory-only decisions tied to the stored baseline and digests of both
+fresh serialized inventories. Prior generations are retained; the latest
+plan can be read after reopening, with no server access. Digests detect
+accidental data inconsistency, not malicious database modification, nor do
+they substitute for the original inventories or authorize an operation.
+The journal stores no bearer token, capability URL, file contents or
+transfer credentials. It does store sensitive profile and path metadata.
+Status exposes counts and the profile ID; plan output includes private
+filenames. Do not publish them. Plans contain at most the existing planner
+limits and are bounded to eight retained generations; exhaustion refuses
+further plans, with no silent pruning or replacement. The database is
+bounded to 128 MiB at a 4 KiB page size. No transfer claim, apply operation,
+automatic retry, baseline advance, daemon, or transfer queue execution is
+introduced. This is durable advisory planning state, not the finished
+Continuity operation journal. No automatic migration or deletion is
+available. Back up private state while closed using a reviewed recovery
+procedure before any future schema migration.
+
+The implementation retains existing read-only standalone inventory and
+plan commands. Production credentials, enrollment, persistent volume
+identity, atomic snapshots, power-loss/disk-full behavior, database backup
+and restoration, dependency security, actual deployment, and MIPS
+qualification remain outstanding. Rollback is a reviewed source revert;
+do not discard or reinterpret a journal created by a newer schema.
+
+Verification: the Linux/cgo synchronization suite (19 top-level scenario
+tests plus the subprocess crash helper) passed ten race-enabled repetitions.
+The focused journal CLI admission/reopen test, non-cgo suite including
+explicit unsupported-journal refusal, focused Go vet, and existing
+integrity package passed. Disposable tests cover account changes,
+private state admission, concurrent open refusal, immutable baselines,
+transaction refusal/rollback, process interruption and restart, retained
+record corruption, capacity exhaustion and unknown schema refusal.
+The previous exact inventory revision 0ab16cdf passed all three hosted
+checks including compiled CLI smoke tests (run 49100553777). The expanded
+workflow now includes the journal and compiled command tests. The full
+local server rebuild was omitted because the development host was at
+96% disk utilization; full executable qualification is delegated to CI.

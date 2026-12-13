@@ -62,10 +62,17 @@ func ReadToken(r io.Reader) (string, error) {
 	return token, nil
 }
 
+func newRemoteTransport() *http.Transport {
+	return &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableCompression: true, MaxIdleConns: 2, IdleConnTimeout: 10 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 10 * time.Second}
+}
 func RemoteInventory(ctx context.Context, origin, space, root, token string, maxBytes int64) (Inventory, error) {
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableCompression: true, MaxIdleConns: 2, IdleConnTimeout: 10 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 10 * time.Second}
+	transport := newRemoteTransport()
 	defer transport.CloseIdleConnections()
 	return remoteInventory(ctx, origin, space, root, token, maxBytes, transport)
+}
+func goodOrigin(origin string) bool {
+	u, e := url.Parse(origin)
+	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Opaque == "" && u.Path == "" && u.RawPath == "" && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.String() == origin
 }
 
 type remoteReader struct {
@@ -75,13 +82,28 @@ type remoteReader struct {
 }
 
 func remoteInventory(ctx context.Context, origin, space, root, token string, maxBytes int64, transport http.RoundTripper) (Inventory, error) {
-	u, e := url.Parse(origin)
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.String() != origin || !goodSpace(space) || !goodID(space, root) || !goodToken(token) || maxBytes < 1 || maxBytes > MaxInventoryBytes {
+	return remoteInventoryForActor(ctx, origin, space, root, token, "", maxBytes, transport)
+}
+func remoteInventoryForActor(ctx context.Context, origin, space, root, token, actor string, maxBytes int64, transport http.RoundTripper) (Inventory, error) {
+	if !goodOrigin(origin) || !goodSpace(space) || !goodID(space, root) || !goodToken(token) || maxBytes < 1 || maxBytes > MaxInventoryBytes {
 		return Inventory{}, ErrInventory
 	}
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	rr := remoteReader{client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, origin: origin, space: space, token: token}
+	checkActor := func() error {
+		if actor == "" {
+			return nil
+		}
+		obj, e := rr.object(ctx, "/graph/v1.0/me")
+		if e != nil || obj["id"] != actor {
+			return ErrInventory
+		}
+		return nil
+	}
+	if err := checkActor(); err != nil {
+		return Inventory{}, err
+	}
 	identity := origin + "|" + space + "|" + root
 	b := newInventory("remote-read-only", identity)
 	base := "/graph/v1.0/drives/" + url.PathEscape(space) + "/items/"
@@ -156,6 +178,9 @@ func remoteInventory(ctx context.Context, origin, space, root, token string, max
 		return Inventory{}, ErrInventory
 	}
 	if err := ctx.Err(); err != nil {
+		return Inventory{}, err
+	}
+	if err := checkActor(); err != nil {
 		return Inventory{}, err
 	}
 	return b.finish()

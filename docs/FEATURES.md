@@ -48,7 +48,8 @@ The required headless client begins with a shared offline, read-only
 three-way reconciliation planner in the existing Drive CLI. It detects
 one-sided changes, divergent edits, deletions requiring review and
 ambiguous paths without modifying files or contacting a server. The
-daemon, durable journal, inventory and transfer execution remain pending.
+daemon and transfer execution remain pending; the subsequent checkpoints
+add read-only inventory and durable advisory journal state.
 See [Headless sync](HEADLESS-SYNC.md).
 
 ### Headless local and remote inventory (development)
@@ -58,4 +59,14 @@ and authenticated HTTPS Graph/DAV inventory now feed the reconciliation
 planner's tuple schema. The remote scanner verifies scope, pagination,
 identity and conditional readback and repeats folder enumeration. No
 automatic baseline admission, transfer execution or daemon is implemented.
+See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless profile journal (development)
+
+A private per-profile SQLite journal binds the local root, remote space and
+expected Graph user, admits a one-time matching file baseline, and
+transactionally retains bounded advisory reconciliation plans. It can reopen
+committed records after restart and refuses uncommitted or inconsistent
+state. The actual transfer operation queue, baseline advancement, durable
+volume identity, and production service remain pending.
 See [Headless sync](HEADLESS-SYNC.md).

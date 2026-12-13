@@ -29,7 +29,9 @@ External installations must be independently configured. Do not embed private en
 The required headless server sync client and future Linux desktop client
 share the first-party Go reconciliation core in
 `opencloud/pkg/drivesync`. The offline planner and explicit read-only inventory commands are
-registered in the existing Drive binary. Future daemon and transport work must use
+registered in the existing Drive binary. The private Linux/cgo SQLite
+profile journal persists an initial matching file baseline and bounded
+advisory reconciliation generations. Future daemon and transport work must use
 authorized service APIs and a local durable journal, not storage internals
 or an alternate cloud application-state backend. See
 [Headless sync](HEADLESS-SYNC.md) for planned boundaries and qualification.
