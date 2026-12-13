@@ -37,3 +37,19 @@ export function organize(records,{query="",type="all",sort="name",onlyFavorites=
     return (sort==="reverse"?-name:name)||compare(a.id,b.id);
   });
 }
+
+// Direct listing only; folder sizes are not recursive totals. BigInt prevents
+// rounding when multiple individually safe integer sizes exceed MAX_SAFE_INTEGER.
+export function summarizeListing(records){
+  const summary={spaces:0,folders:0,files:0,other:0,unknownSizes:0,knownBytes:0n};
+  for(const record of records){
+    if(record.kind==="space")summary.spaces++;
+    else if(record.kind==="folder")summary.folders++;
+    else if(record.kind==="file"){
+      summary.files++;
+      if(Number.isSafeInteger(record.size)&&record.size>=0)summary.knownBytes+=BigInt(record.size);
+      else summary.unknownSizes++;
+    }else summary.other++;
+  }
+  return summary;
+}

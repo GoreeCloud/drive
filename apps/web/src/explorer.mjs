@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {applyTheme} from "./gc-ui/foundation.js";
 import {createGraphClient} from "./graph.mjs";
-import {organize,favoriteKey,toggleFavorite} from "./organize.mjs";
+import {organize,favoriteKey,toggleFavorite,summarizeListing} from "./organize.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin} from "./workspace.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
@@ -43,11 +43,27 @@ function uploadControls(){
 function workspaceControls(){const folder=stack.at(-1);$("refresh-folder").hidden=!folder;$("refresh-folder").disabled=busy;$("workspace-panel").hidden=!folder||!client?.canCreateFolder(space?.id,folder.id);$("new-folder-name").disabled=busy;$("create-folder").disabled=busy;}
 const favorites=new Set();
 function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value="name";$("folder-favorites").checked=false; }
+function clearListingSummary(){
+  for(const id of ["folder-summary","folder-empty"]){$(id).textContent="";$(id).hidden=true;}
+  $("clear-filters").hidden=true;
+}
 function repaint(){
+  if(!renderEntry)return;
   $("entries").replaceChildren();
   const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||""});
   for(const record of visible)renderEntry?.(record);
   $("folder-count").textContent=visible.length+" of "+inventory.length+" items";
+  const summary=summarizeListing(visible);
+  const count=(n,one,many=one+"s")=>n+" "+(n===1?one:many);
+  const counts=space
+    ?[count(summary.folders,"folder"),count(summary.files,"file"),count(summary.other,"unsupported item"),
+      summary.knownBytes.toLocaleString()+" known file bytes",count(summary.unknownSizes,"unknown file size")]
+    :[count(summary.spaces,"space")];
+  $("folder-summary").textContent=counts.join(" · ");
+  $("folder-summary").hidden=false;
+  $("folder-empty").hidden=visible.length!==0;
+  $("folder-empty").textContent=visible.length?"":inventory.length?"No items match these filters.":space?"This folder is empty.":"No spaces available.";
+  $("clear-filters").hidden=!($("folder-search").value||$("folder-type").value!=="all"||$("folder-sort").value!=="name"||$("folder-favorites").checked);
   controls();
 }
 const status=(text,kind="info")=>{ $("graph-status").textContent=text; $("graph-status").dataset.kind=kind; };
@@ -66,7 +82,7 @@ function reset(message="Disconnected.") {
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-status").textContent="";
   if(hadUpload)message+=" Upload state discarded locally; reconcile any staged data before retrying.";
 
-  clearDownload();clearSubtree();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";
+  clearDownload();clearSubtree();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";
   $("file-panel").hidden=true; $("connect-panel").hidden=false;
@@ -82,12 +98,12 @@ function controls() {
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
   for(const id of ["download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
   $("download-pause").disabled=!transferController;
-  for(const id of ["folder-search","folder-type","folder-sort","folder-favorites"])$(id).disabled=busy;
+  for(const id of ["folder-search","folder-type","folder-sort","folder-favorites","clear-filters"])$(id).disabled=busy||!renderEntry;
 }
 async function load(title,fn,render) {
   if(!client || busy || client.uploadState()) return;
   const current=++generation, active=client;
-  clearDownload();clearSubtree();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-status").textContent="";$("new-folder-name").value="";$("folder-count").textContent="";
+  clearDownload();clearSubtree();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-status").textContent="";$("new-folder-name").value="";$("folder-count").textContent="";clearListingSummary();
   busy=true; $("entries").replaceChildren(); controls();status("Loading…");
   try {
     const records=await fn(active);
@@ -218,6 +234,7 @@ $("download-resume").addEventListener("click",()=>{if($("download-form").reportV
 $("download-pause").addEventListener("click",()=>transferController?.abort());
 
 for(const id of ["folder-search","folder-type","folder-sort","folder-favorites"])$(id).addEventListener(id==="folder-search"?"input":"change",()=>{if(!busy)repaint();});
+$("clear-filters").addEventListener("click",()=>{if(!busy&&renderEntry){resetFilters();repaint();$("folder-search").focus();}});
 
 $("preview-open").addEventListener("click",async()=>{
   const blob=verifiedBlob, current=generation;

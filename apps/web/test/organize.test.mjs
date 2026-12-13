@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {organize,classify,favoriteKey,toggleFavorite} from "../src/organize.mjs";
+import {organize,classify,favoriteKey,toggleFavorite,summarizeListing} from "../src/organize.mjs";
 const rows=[{id:"a",name:"Café Report.PDF",kind:"file",size:8},{id:"b",name:"Photos",kind:"folder"},
  {id:"c",name:"PHOTO.jpg",kind:"file",size:12},{id:"d",name:"report archive.ZIP",kind:"file",size:2},
  {id:"e",name:"unknown",kind:"file",size:null},{id:"f",name:"archive.zip",kind:"other"}];
@@ -28,4 +28,18 @@ test("favorite cap and removal",()=>{
  assert.equal(toggleFavorite(favorites,"0"),true);
  assert.equal(toggleFavorite(favorites,"new"),true);
  assert.equal(favorites.size,5000);
+});
+
+test("listing summary includes only visible direct files",()=>{
+ assert.deepEqual(summarizeListing(rows),{spaces:0,folders:1,files:4,other:1,unknownSizes:1,knownBytes:22n});
+ assert.deepEqual(summarizeListing(organize(rows,{type:"images"})),{spaces:0,folders:0,files:1,other:0,unknownSizes:0,knownBytes:12n});
+});
+test("listing summary preserves exact totals beyond safe integer and distinguishes zero from unknown",()=>{
+ const sizes=[Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,0,null,-1,NaN,1.5,Number.MAX_SAFE_INTEGER+1];
+ const records=sizes.map(size=>({kind:"file",size}));
+ assert.deepEqual(summarizeListing(records),{spaces:0,folders:0,files:8,other:0,unknownSizes:5,knownBytes:18014398509481982n});
+});
+test("listing summary excludes folder and space aggregate sizes; empty is exact",()=>{
+ assert.deepEqual(summarizeListing([{kind:"folder",size:100},{kind:"space",size:200},{kind:"other",size:300}]),{spaces:1,folders:1,files:0,other:1,unknownSizes:0,knownBytes:0n});
+ assert.deepEqual(summarizeListing([]),{spaces:0,folders:0,files:0,other:0,unknownSizes:0,knownBytes:0n});
 });
