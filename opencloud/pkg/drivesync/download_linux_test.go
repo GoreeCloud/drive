@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,11 +21,13 @@ import (
 )
 
 type downloadFixture struct {
-	server  *httptest.Server
-	present atomic.Bool
-	reads   atomic.Int32
-	mode    atomic.Value
-	payload string
+	server     *httptest.Server
+	present    atomic.Bool
+	reads      atomic.Int32
+	rangeFirst atomic.Int32
+	rangeLater atomic.Int32
+	mode       atomic.Value
+	payload    string
 }
 
 func newDownloadFixture(t *testing.T, payload string, root string) *downloadFixture {
@@ -67,6 +70,62 @@ func newDownloadFixture(t *testing.T, payload string, root string) *downloadFixt
 			if r.Header.Get("If-Match") != testTag {
 				t.Error("missing If-Match")
 				w.WriteHeader(412)
+				return
+			}
+			if value := r.Header.Get("Range"); value != "" {
+				var start, end int64
+				if _, e := fmt.Sscanf(value, "bytes=%d-%d", &start, &end); e != nil || start < 0 || end < start || end >= int64(len(payload)) || end-start >= rangeChunk || value != fmt.Sprintf("bytes=%d-%d", start, end) {
+					t.Error("invalid range request")
+					w.WriteHeader(400)
+					return
+				}
+				if start == 0 {
+					f.rangeFirst.Add(1)
+				} else {
+					f.rangeLater.Add(1)
+				}
+				if mode == "range-fail" && start > 0 {
+					w.WriteHeader(503)
+					return
+				}
+				if mode == "range-version" {
+					w.WriteHeader(412)
+					return
+				}
+				if mode == "range-redirect" {
+					http.Redirect(w, r, "https://other.invalid/", 302)
+					return
+				}
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.Header().Set("OC-FileId", testFile)
+				w.Header().Set("ETag", testTag)
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+				data := payload[start : end+1]
+				switch mode {
+				case "range-bad-offset":
+					w.Header().Set("Content-Range", "bytes 0-0/1")
+				case "range-bad-id":
+					w.Header().Set("OC-FileId", testFolder)
+				case "range-bad-etag":
+					w.Header().Set("ETag", `"different"`)
+				case "range-duplicate":
+					w.Header().Add("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+				case "range-multipart":
+					w.Header().Set("Content-Type", "multipart/byteranges; boundary=fixture")
+				case "range-encoding":
+					w.Header().Set("Content-Encoding", "gzip")
+				case "range-wrong-content":
+					data = strings.Repeat("x", len(data))
+				case "range-truncated":
+					data = data[:len(data)-1]
+				case "range-ignored":
+					w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+					fmt.Fprint(w, data)
+					return
+				}
+				w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+				w.WriteHeader(206)
+				fmt.Fprint(w, data)
 				return
 			}
 			n := f.reads.Add(1)
@@ -121,6 +180,7 @@ func preparedDownload(t *testing.T, payload string) (string, SyncProfile, *Journ
 	if e := os.Chmod(p.LocalRoot, 0700); e != nil {
 		t.Fatal(e)
 	}
+	p.MaxBytes = max(p.MaxBytes, int64(len(payload))+10)
 	f := newDownloadFixture(t, payload, p.LocalRoot)
 	p.Origin = f.server.URL
 	if _, e := InitJournal(ctx, dir, p); e != nil {

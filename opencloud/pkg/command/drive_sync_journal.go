@@ -60,6 +60,51 @@ func addJournalCommands(root *cobra.Command) {
 		_ = run.MarkFlagRequired(flag)
 	}
 	root.AddCommand(run)
+	var resumeDir string
+	var resumeID int
+	var resumeConfirmed bool
+	resume := &cobra.Command{Use: "queue-resume-download", Short: "Resume private range staging and publish one confirmed disposable download", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if !resumeConfirmed || resumeID < 1 {
+			return drivesync.ErrResume
+		}
+		j, err := drivesync.OpenJournal(cmd.Context(), resumeDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		token, err := drivesync.ReadToken(cmd.InOrStdin())
+		if err != nil {
+			return err
+		}
+		result, err := j.RunResumableDownload(cmd.Context(), token, resumeID)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	resume.Flags().StringVar(&resumeDir, "state-dir", "", "Explicit private profile journal directory")
+	resume.Flags().IntVar(&resumeID, "operation", 0, "Next exact queued download operation ID")
+	resume.Flags().BoolVar(&resumeConfirmed, "confirm-disposable", false, "Confirm isolated disposable HTTPS loopback service and local root")
+	for _, flag := range []string{"state-dir", "operation", "confirm-disposable"} {
+		_ = resume.MarkFlagRequired(flag)
+	}
+	root.AddCommand(resume)
+	var progressDir string
+	progress := &cobra.Command{Use: "download-progress", Short: "Inspect durable download staging counts without network access", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		j, err := drivesync.OpenJournal(cmd.Context(), progressDir)
+		if err != nil {
+			return err
+		}
+		defer j.Close()
+		result, err := j.DownloadProgress(cmd.Context())
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	progress.Flags().StringVar(&progressDir, "state-dir", "", "Explicit private profile journal directory")
+	_ = progress.MarkFlagRequired("state-dir")
+	root.AddCommand(progress)
 	var uploadDir string
 	var uploadOperation int
 	var uploadConfirmed bool

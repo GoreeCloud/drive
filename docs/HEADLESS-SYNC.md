@@ -720,3 +720,95 @@ No automatic scheduler, continuous synchronization, restart-resumable
 transfer, pruning, database migration, persistent volume enrollment,
 power-loss/disk-full qualification, real deployed backend/Identity,
 MIPS or production service lifecycle is established by this checkpoint.
+
+## Eighth checkpoint: restart-resumable download staging
+
+New journals use schema version 6. Versions 1–5 retain their previously
+supported operations; automatic migration and downgrade remain disabled.
+This checkpoint adds an explicitly selected range-download executor for
+a nonempty, queued create-only file of at most 32 MiB in the existing
+flat-root, owner-private, disposable HTTPS literal-loopback profile.
+It does not enable production execution or a scheduler.
+
+    goreecloud-drive sync queue-resume-download --state-dir /private/disposable/state --operation 1 --confirm-disposable
+    goreecloud-drive sync download-progress --state-dir /private/disposable/state
+
+The operator supplies the bearer through private stdin for transfer;
+progress inspection requires no network access or credential. The
+operation ID is illustrative: use the next actual queued download.
+Ordinary downloads, including empty files, retain the existing path
+when there is no pending resumable staging.
+
+Before requesting ranges on each invocation, fresh authenticated scoped
+inventories must match the original admitted plan after accounting for
+verified earlier receipts. The pinned local root and current remote
+resource/version must remain eligible. Each range requests at most 1 MiB
+with If-Match and an exact inclusive byte interval. Only HTTP 206 with
+a single matching resource ID, strong ETag, exact Content-Range/total
+and exact body length is admitted. Unexpected encoding, multipart
+responses, redirects, full-body fallback, wrong ranges, expired
+authorization and mismatched identity are refused.
+
+Each complete admitted range and its SHA-256 are committed to the
+private SQLite database before requesting the next range. The rows bind
+the profile, plan, generation, operation, path, resource ID, ETag,
+expected file length and whole-file digest. Reopening verifies bounded,
+contiguous rows and their stored hashes. The status command returns
+only the operation number, byte counts and chunk count; a count does
+not imply whole-file integrity or successful publication. Incomplete
+ranges are not committed. An explicit subsequent invocation can continue
+from the last committed range, provided the operation remains queued and
+the fresh original observations still match. It does not issue the
+previously committed range requests again.
+
+All file bytes must match the admitted whole-file SHA-256 before the
+existing durable publication claim is taken. Durable staging bytes
+are read back and verified into an unnamed local inode, with the same
+fresh observation, non-replacing atomic publication, file/directory
+sync and independent destination readback checks used by ordinary
+downloads. Completion receipt persistence and deletion of the matching
+staging rows occur in one database transaction. A competing destination
+is not overwritten. Once publication is claimed, errors or interruption
+remain fenced under the existing in-flight/interrupted protocol; a
+matching published file does not justify automatic replay or attribution.
+Receipt/cleanup transaction failure preserves published bytes and the
+previous staging rows for investigation. Ordinary download dispatch is
+refused while staging exists. Baseline advancement refuses pending
+staging. Invalid or inconsistent complete staging has no automatic
+reset, overwrite or deletion path.
+
+**Private data handling change:** schema 6 stores partial file content,
+not just metadata, in the owner-private SQLite journal. At most one
+operation, 32 ranges and 32 MiB of staged content are admitted, subject
+to the existing 128 MiB database cap; memory use and journal/rollback
+storage overhead are additional. The operator must enroll a trusted
+private local storage location. No bearer or transfer capability is
+stored. SQLite secure_delete is enabled for schema 6 and buffers are
+cleared on a best-effort basis, but this is not proof of secure erasure,
+encryption at rest, removal from backups, or absence of residual disk
+copies. Treat the journal and all backups as sensitive file content.
+No production use is authorized. Database full or local I/O failure
+may leave a recoverable prefix or a fenced attempt, and no storage
+qualification for physical disk-full or power loss is implied.
+
+This checkpoint proves continuation of range staging, not bandwidth
+savings for the entire synchronization workflow: fresh inventory
+verification still performs full authenticated file reads. Each
+invocation is subject to a five-minute cooperative budget and existing
+per-request limits. There is no automatic retry loop, durable TUS upload
+resume, authenticated server-side session recovery, pause/cancel
+workflow, migration, unattended scheduling or production daemon.
+A failed complete digest requires explicit review. Real deployed
+backend/proxy range interoperability, Identity, encrypted private
+state, hostile same-user concurrency and MIPS qualification remain
+outstanding.
+
+Disposable tests cover actual HTTPS range requests and a subprocess
+that exits without closing its journal after the second range fails.
+Reopening retains the first range and fetches only the remainder before
+verified publication and baseline advancement. Tests also cover ten
+invalid range response types, incorrect whole-file digest, corrupt
+stored chunk, changed destination, old-schema refusal and atomic
+receipt/cleanup rollback. The real Cobra commands use standard TLS
+transport with process-local fixture certificate trust. No host trust
+store changes or live storage were used.

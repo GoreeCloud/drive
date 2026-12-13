@@ -110,3 +110,13 @@ baseline, plans and receipts in one transaction; the next cycle uses
 the advanced baseline. Four bounded archives are retained without
 pruning. Actual continuous synchronization, durable transfer resumption
 and production execution remain pending. See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless restart-resumable downloads (development)
+
+Schema-six journals can retain bounded private file ranges with exact
+resource/version and plan binding, continue at the last committed range
+after reopening, verify the whole-file SHA-256 and publish without
+replacement. Receipt and staging cleanup commit atomically. Partial
+content is sensitive local state, not encrypted by this implementation.
+Explicit disposable execution only; upload resume and production
+service qualification remain pending. See [Headless sync](HEADLESS-SYNC.md).

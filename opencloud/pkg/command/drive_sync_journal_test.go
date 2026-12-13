@@ -54,6 +54,9 @@ func TestJournalCommandAdmissionAndRestart(t *testing.T) {
 	for _, args := range [][]string{
 		{"journal-read-plan", "--state-dir", state},
 		{"queue-status", "--state-dir", state},
+		{"queue-resume-download", "--state-dir", state, "--operation", "1"},
+		{"queue-resume-download", "--state-dir", state, "--operation", "1", "--confirm-disposable=false"},
+		{"queue-resume-download", "--state-dir", state, "--operation", "1", "--confirm-disposable"},
 		{"batch-advance", "--state-dir", state},
 		{"batch-advance", "--state-dir", state, "--confirm-disposable=false"},
 		{"batch-advance", "--state-dir", state, "--confirm-disposable"},
@@ -79,6 +82,10 @@ func TestJournalCommandAdmissionAndRestart(t *testing.T) {
 // Run the real command and its standard HTTPS transport using the isolated
 // test process trust configuration, not a host certificate-store mutation.
 func TestDevelopmentDownloadCommandTLS(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { testDevelopmentDownloadCommandTLS(t, false) })
+	t.Run("resumable", func(t *testing.T) { testDevelopmentDownloadCommandTLS(t, true) })
+}
+func testDevelopmentDownloadCommandTLS(t *testing.T, resumable bool) {
 	rootPath, state := t.TempDir(), t.TempDir()
 	for _, dir := range []string{rootPath, state} {
 		if err := os.Chmod(dir, 0700); err != nil {
@@ -89,7 +96,7 @@ func TestDevelopmentDownloadCommandTLS(t *testing.T) {
 	const item = space + "!file"
 	const tag = `"fixture-v1"`
 	var present atomic.Bool
-	var reads atomic.Int32
+	var reads, ranges atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer fixture.test-token" || r.Header.Get("Cookie") != "" {
 			t.Error("unexpected request")
@@ -124,6 +131,16 @@ func TestDevelopmentDownloadCommandTLS(t *testing.T) {
 			w.Header().Set("ETag", tag)
 			w.Header().Set("OC-FileId", item)
 			w.Header().Set("Content-Length", "3")
+			if rangeValue := r.Header.Get("Range"); rangeValue != "" {
+				if !resumable || rangeValue != "bytes=0-2" {
+					t.Error("unexpected range")
+					w.WriteHeader(400)
+					return
+				}
+				ranges.Add(1)
+				w.Header().Set("Content-Range", "bytes 0-2/3")
+				w.WriteHeader(206)
+			}
 			fmt.Fprint(w, "abc")
 		default:
 			t.Error("unexpected route")
@@ -165,21 +182,34 @@ func TestDevelopmentDownloadCommandTLS(t *testing.T) {
 		}
 	}
 	reads.Store(0)
-	args := []string{"queue-run-download", "--state-dir", state, "--operation", "1", "--confirm-disposable"}
+	command := "queue-run-download"
+	wantReads := int32(3)
+	wantRanges := int32(0)
+	if resumable {
+		command = "queue-resume-download"
+		wantReads = 4
+		wantRanges = 1
+	}
+	args := []string{command, "--state-dir", state, "--operation", "1", "--confirm-disposable"}
 	out, err := run("fixture.test-token\n", args...)
 	var got drivesync.OperationQueue
-	if err != nil || json.Unmarshal([]byte(out), &got) != nil || len(got.Operations) != 1 || got.Operations[0].State != "verified" || got.Operations[0].Receipt == nil || got.Operations[0].Receipt.Bytes != 3 || reads.Load() != 3 {
+	if err != nil || json.Unmarshal([]byte(out), &got) != nil || len(got.Operations) != 1 || got.Operations[0].State != "verified" || got.Operations[0].Receipt == nil || got.Operations[0].Receipt.Bytes != 3 || reads.Load() != wantReads || ranges.Load() != wantRanges {
 		t.Fatal("CLI verified download failed", err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(rootPath, "test.txt")); err != nil || string(raw) != "abc" {
 		t.Fatal("local file mismatch", err)
 	}
-	if out, err = run("fixture.test-token\n", args...); err == nil || out != "" || reads.Load() != 3 {
+	if out, err = run("fixture.test-token\n", args...); err == nil || out != "" || reads.Load() != wantReads || ranges.Load() != wantRanges {
 		t.Fatal("duplicate CLI download")
 	}
 	out, err = run("", "queue-status", "--state-dir", state)
 	if err != nil || !strings.Contains(out, `"state":"verified"`) {
 		t.Fatal("persistent receipt not read back", err)
+	}
+	out, err = run("", "download-progress", "--state-dir", state)
+	var progress drivesync.DownloadProgress
+	if err != nil || json.Unmarshal([]byte(out), &progress) != nil || progress.Bytes != 0 {
+		t.Fatal("CLI progress", err)
 	}
 }
 

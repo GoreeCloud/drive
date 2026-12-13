@@ -173,6 +173,18 @@ func (j *Journal) RunDevelopmentDownload(ctx context.Context, token string, id i
 	return j.runDevelopmentDownload(ctx, token, id, transport)
 }
 func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id int, transport http.RoundTripper) (OperationQueue, error) {
+	if j.version == 6 {
+		if p, _, e := j.readDownloadProgress(ctx); e != nil || p.Bytes != 0 {
+			return OperationQueue{}, ErrTransfer
+		}
+	}
+	return j.executeDownload(ctx, token, id, transport, stageDownload, false)
+}
+
+type downloadStager func(context.Context, *os.File, Operation, *remoteReader) (*os.File, error)
+
+func (j *Journal) executeDownload(ctx context.Context, token string, id int, transport http.RoundTripper, stage downloadStager, cleanup bool) (OperationQueue, error) {
+
 	if j.version < 3 || !developmentOrigin(j.profile.Origin) || !goodToken(token) || id < 1 || (j.version < 5 && id != 1) {
 		return OperationQueue{}, ErrTransfer
 	}
@@ -197,7 +209,7 @@ func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id i
 		return OperationQueue{}, ErrTransfer
 	}
 	r := downloadReader(j.profile, token, transport)
-	staged, e := stageDownload(ctx, root, o, r)
+	staged, e := stage(ctx, root, o, r)
 	if e != nil {
 		return OperationQueue{}, ErrTransfer
 	}
@@ -240,7 +252,7 @@ func (j *Journal) runDevelopmentDownload(ctx context.Context, token string, id i
 	next.Operations = append([]Operation{}, prior.Operations...)
 	next.Operations[id-1].State = "verified"
 	next.Operations[id-1].Receipt = &receipt
-	if e = j.storeQueue(ctx, prior, next); e != nil {
+	if e = j.storeQueueWithCleanup(ctx, prior, next, cleanup); e != nil {
 		return OperationQueue{}, ErrTransfer
 	}
 	done, e := j.ReadQueue(ctx)

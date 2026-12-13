@@ -96,7 +96,7 @@ func (j *Journal) checkExpectedObservations(ctx context.Context, root *os.File, 
 }
 
 func (j *Journal) loadHistory(ctx context.Context) ([]CompletedBatch, []BatchSummary, error) {
-	if j.version != 5 {
+	if j.version < 5 {
 		return nil, nil, ErrBatch
 	}
 	var count, max int
@@ -173,8 +173,13 @@ func (j *Journal) ReadBatch(ctx context.Context, cycle int) (CompletedBatch, err
 // verified queue in the same SQLite transaction as baseline replacement.
 // The batch remains historical evidence; never implicitly dispatch writes.
 func (j *Journal) AdvanceBaseline(ctx context.Context, token string) (BatchSummary, error) {
-	if j.version != 5 || !developmentOrigin(j.profile.Origin) || !goodToken(token) {
+	if j.version < 5 || !developmentOrigin(j.profile.Origin) || !goodToken(token) {
 		return BatchSummary{}, ErrBatch
+	}
+	if j.version == 6 {
+		if progress, _, e := j.readDownloadProgress(ctx); e != nil || progress.Bytes != 0 {
+			return BatchSummary{}, ErrBatch
+		}
 	}
 	history, e := j.BatchHistory(ctx)
 	if e != nil || len(history) >= MaxCompletedBatches {

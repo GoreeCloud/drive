@@ -14,7 +14,8 @@ import (
 const queueSchemaSQL = `
 CREATE TABLE operation_queue (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL, digest TEXT NOT NULL);
 CREATE TABLE completed_batches (cycle INTEGER PRIMARY KEY CHECK(cycle BETWEEN 1 AND 4), data BLOB NOT NULL, digest TEXT NOT NULL);
-PRAGMA user_version=5;
+CREATE TABLE download_chunks (idx INTEGER PRIMARY KEY CHECK(idx BETWEEN 0 AND 31), binding TEXT NOT NULL, data BLOB NOT NULL, digest TEXT NOT NULL);
+PRAGMA user_version=6;
 `
 
 func (j *Journal) queueMode() string {
@@ -158,6 +159,9 @@ func (j *Journal) ReadQueue(ctx context.Context) (OperationQueue, error) {
 	return q, nil
 }
 func (j *Journal) storeQueue(ctx context.Context, old OperationQueue, next OperationQueue) error {
+	return j.storeQueueWithCleanup(ctx, old, next, false)
+}
+func (j *Journal) storeQueueWithCleanup(ctx context.Context, old OperationQueue, next OperationQueue, cleanup bool) error {
 	raw, e := json.Marshal(next)
 	if e != nil || len(raw) > MaxManifestBytes {
 		return ErrQueue
@@ -185,6 +189,33 @@ func (j *Journal) storeQueue(ctx context.Context, old OperationQueue, next Opera
 			return ErrQueue
 		}
 	}
+	if cleanup {
+		if j.version != 6 || len(old.Operations) != len(next.Operations) {
+			return ErrQueue
+		}
+		var op Operation
+		for i, o := range old.Operations {
+			if o.State == "in-flight" && next.Operations[i].State == "verified" && o.Action == "download-create" {
+				if op.ID != 0 {
+					return ErrQueue
+				}
+				op = o
+			}
+		}
+		if op.ID == 0 || op.Size < 1 || op.Size > MaxDevelopmentDownloadBytes {
+			return ErrQueue
+		}
+		result, e := tx.ExecContext(ctx, "DELETE FROM download_chunks WHERE binding=?", progressBinding(old, op))
+		if e != nil {
+			return ErrQueue
+		}
+		n, e := result.RowsAffected()
+		var remaining int
+		if e != nil || n != (op.Size+rangeChunk-1)/rangeChunk || tx.QueryRowContext(ctx, "SELECT count(*) FROM download_chunks").Scan(&remaining) != nil || remaining != 0 {
+			return ErrQueue
+		}
+	}
+
 	if tx.Commit() != nil {
 		return ErrQueue
 	}
@@ -224,7 +255,7 @@ func resourceAt(b Inventory, path string) (RemoteResource, bool) {
 	return r, found
 }
 func (j *Journal) QueuePlan(ctx context.Context, token string) (OperationQueue, error) {
-	if j.version == 5 {
+	if j.version >= 5 {
 		history, e := j.BatchHistory(ctx)
 		if e != nil || len(history) >= MaxCompletedBatches {
 			return OperationQueue{}, ErrBatch
@@ -310,7 +341,7 @@ func (j *Journal) QueuePlan(ctx context.Context, token string) (OperationQueue, 
 		if o.Action == "upload-create" && (f.Size < 1 || f.Size > 32<<20) {
 			return OperationQueue{}, ErrQueue
 		}
-		if j.version == 5 && ((o.Action == "download-create" && f.Size > MaxDevelopmentDownloadBytes) || (o.Action == "upload-create" && chunkingName.MatchString(o.Path))) {
+		if j.version >= 5 && ((o.Action == "download-create" && f.Size > MaxDevelopmentDownloadBytes) || (o.Action == "upload-create" && chunkingName.MatchString(o.Path))) {
 			return OperationQueue{}, ErrQueue
 		}
 		o.SHA256 = f.SHA256
@@ -320,7 +351,7 @@ func (j *Journal) QueuePlan(ctx context.Context, token string) (OperationQueue, 
 	if len(q.Operations) == 0 {
 		return OperationQueue{}, ErrQueue
 	}
-	if j.version == 5 && j.checkArchiveCapacity(ctx, q, base, a, b) != nil {
+	if j.version >= 5 && j.checkArchiveCapacity(ctx, q, base, a, b) != nil {
 		return OperationQueue{}, ErrBatch
 	}
 	if e = j.storeQueue(ctx, old, q); e != nil {

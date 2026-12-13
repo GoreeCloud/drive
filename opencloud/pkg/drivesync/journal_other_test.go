@@ -12,6 +12,12 @@ import (
 func TestJournalUnsupportedBuildFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	j := &Journal{}
+	if _, e := j.DownloadProgress(ctx); !errors.Is(e, ErrResume) {
+		t.Fatal(e)
+	}
+	if _, e := j.RunResumableDownload(ctx, "fixture", 1); !errors.Is(e, ErrResume) {
+		t.Fatal(e)
+	}
 	if _, e := j.AdvanceBaseline(ctx, "fixture"); !errors.Is(e, ErrBatch) {
 		t.Fatal(e)
 	}

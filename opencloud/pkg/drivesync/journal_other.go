@@ -44,3 +44,10 @@ func (*Journal) BatchHistory(context.Context) ([]BatchSummary, error) { return n
 func (*Journal) ReadBatch(context.Context, int) (CompletedBatch, error) {
 	return CompletedBatch{}, ErrBatch
 }
+
+func (*Journal) DownloadProgress(context.Context) (DownloadProgress, error) {
+	return DownloadProgress{}, ErrResume
+}
+func (*Journal) RunResumableDownload(context.Context, string, int) (OperationQueue, error) {
+	return OperationQueue{}, ErrResume
+}
