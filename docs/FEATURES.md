@@ -50,3 +50,12 @@ one-sided changes, divergent edits, deletions requiring review and
 ambiguous paths without modifying files or contacting a server. The
 daemon, durable journal, inventory and transfer execution remain pending.
 See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless local and remote inventory (development)
+
+Explicit Linux root identity, bounded descriptor-relative SHA-256 scanning,
+and authenticated HTTPS Graph/DAV inventory now feed the reconciliation
+planner's tuple schema. The remote scanner verifies scope, pagination,
+identity and conditional readback and repeats folder enumeration. No
+automatic baseline admission, transfer execution or daemon is implemented.
+See [Headless sync](HEADLESS-SYNC.md).

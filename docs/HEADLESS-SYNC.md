@@ -22,7 +22,7 @@ Existing Plane work items #4 (resumable transfer), #9 (Continuity sync engine),
 headless-specific acceptance there after authorized write admission. No task
 closure, fleet enrollment or new deployment is implied.
 
-## Implemented first checkpoint: offline reconciliation
+## First checkpoint: offline reconciliation
 
 The existing Drive binary provides:
 
@@ -47,8 +47,10 @@ Output:
 
 The result is a classification of provided metadata, never an executable
 mutation plan or an authorization receipt. Every path is sorted deterministically.
-There are no network calls, file-tree scanning, server credentials, daemon
-activation, profile or journal persistence, or apply command. JSON success
+The planner itself performs no network calls, file-tree scanning or
+credential handling. The separate read-only inventory commands are described
+below. No daemon activation, profile or journal persistence, or apply command
+exists. JSON success
 means the classification finished, not that synchronization occurred. A
 review-required decision is returned in successful plan JSON. Invalid,
 incomplete-schema, ambiguous or oversized input produces nonzero exit and no
@@ -83,7 +85,8 @@ or proof of provenance.
 
 ## Required capability matrix
 
-All rows except the offline classifier describe planned capabilities and
+The capability matrix describes the required final client; except for the
+explicit development checkpoints, its rows describe planned capabilities and
 acceptance requirements, not implemented features. The names below are
 proposed engineering labels, not new product authorities.
 
@@ -158,3 +161,100 @@ expansion. Focused Go vet and existing integrity package tests passed. The
 backend CI workflow now also runs the planner race tests and compiled CLI
 positive/negative smoke checks. The preceding Android checkpoint
 71a2d977 passed all three hosted checks (run 49034270979).
+
+## Second checkpoint: local and remote inventory — December 13, 2026
+
+Three additional CLI commands produce read-only inventory evidence:
+
+    goreecloud-drive sync root-info --root /absolute/disposable/root
+    goreecloud-drive sync inventory-local --root /absolute/disposable/root --root-identity PREVIOUSLY_VERIFIED_ID --max-bytes 1048576
+    goreecloud-drive sync inventory-remote --origin https://drive.example.invalid --space 'storage$space' --root-id 'storage$space!root' --max-bytes 1048576
+
+The remote command consumes exactly one bounded development bearer token from
+private stdin (optional final LF), not an argument, environment fallback,
+interactive echo or saved profile. Supply it through an operator-controlled
+private credential channel; never paste it into a shell command or public
+log. The example origin and IDs are placeholders, not a configured service.
+No server is contacted without an explicit valid HTTPS origin and scope.
+The client uses the platform trust store, TLS 1.2 or newer, no HTTP proxy or
+cookie jar, no redirects, and identity content encoding. Credential renewal,
+Identity enrollment and secure unattended credential retrieval remain
+unqualified. No real credentials were used in development.
+
+The Linux scanner requires a canonical absolute non-root directory,
+previously inspected root identity, Linux openat2, procfs descriptor
+reopening and statx unique mount IDs (supported kernel required, no insecure
+fallback). It pins inodes before reading, rejects links (including multiply
+linked files), FIFOs, devices, sockets, unsafe names, case-folded collisions
+including empty directories, and nested mount crossings. It compares inode,
+mount, device, mode, link count, size, mtime and ctime across reads; a final
+descriptor-relative metadata pass and root reopening check observed
+changes. No file contents are emitted. Reads can update filesystem access
+times. The scan requires a stable, authorized root; it is not an adversarial
+concurrent-rename security proof or a filesystem snapshot. Mount identity is
+runtime-specific and must be re-enrolled after a mount/boot change; this is
+not the persistent volume identifier required by the eventual journal.
+Non-Linux local inventory fails closed.
+
+The remote scanner first verifies the selected scoped folder ID and strong
+ETag through Graph. It enumerates the bounded query-relative pagination
+contract, checks ordered unique resource IDs, stable continuation offsets
+and digests, portable names, supported file/folder facets and same-space
+scope. Each file is read from the fixed DAV resource-ID path with If-Match.
+The response must be HTTP 200 with exact resource ID, strong ETag and
+Content-Length, no Content-Range, and the exact streamed byte count.
+SHA-256 is calculated independently over those received bytes. Every folder
+listing and the root record are fetched again; observed metadata changes
+invalidate the entire inventory. No supplied remote download URL is used.
+Server-side ETags are not guaranteed content hashes, so even a matching
+version and repeated listing do not establish an atomic snapshot. A
+restricted principal may see only its authorized view; absent items do not
+authorize deletions. The client requires a compatible paginated backend;
+legacy or unfamiliar responses fail closed.
+
+Output is one JSON object with schema 1, a read-only mode, explicit
+root_identity, entries (sorted [path, sha256, size] tuples), total bytes and
+directory count. Remote output additionally contains sorted resource
+metadata (path, id, etag, folder and size). This is observed inventory
+evidence, not an authorization or signed baseline. Local empty directories
+are counted but not represented as planner entries. Preserve private output
+and bind it to the authorized profile; the existing plan command accepts
+the entries arrays only after an operator explicitly supplies matching
+baseline/local/remote scope. There is no automatic baseline admission or
+transfer executor. On any detected incomplete scan, malformed response,
+permission failure, scope mismatch or exceeded budget, no successful
+inventory is returned.
+
+Limits: 1 GiB total content (operator may lower it), 10,000 items including
+directories per tree, existing portable path/depth limits, 8 MiB serialized
+inventory, 4 MiB combined path/key bytes, 60-second local and 120-second
+remote cooperative scan budgets, 15 seconds per HTTP request, at most 32
+pages and 5,000 entries per remote folder, 200 entries per page, 4 MiB
+response and 32 MiB aggregate remote metadata budgets including rechecks.
+Local blocked filesystem operations and caller-owned stdin reads can need
+external interruption. These development limits are not large-tree or
+large-file performance qualification.
+
+Verification uses disposable Linux filesystem fixtures and synthetic HTTPS
+Graph/DAV servers with test-only trusted transports. The production
+transport refuses the untrusted fixture certificate. Tests cover root
+identity replacement, unsafe entries, directory aliases, byte limits,
+pagination, duplicate JSON keys, cross-space IDs, malicious continuation
+URLs, redirects, missing/changed metadata, wrong response IDs/ETags,
+unexpected ranges, encoded and oversized content, denied and stale
+requests, and no successful partial result. Actual nested mount creation,
+adversarial concurrent rename, real deployed Identity, real proxy/backend
+interop, persistent volume enrollment and crash recovery remain
+unqualified. Hosted CI includes compiled CLI smoke tests for explicit
+local inventory, wrong root and insecure remote origin refusal.
+
+Local verification: all 11 top-level sync tests (six added at this
+checkpoint, including their negative subtests) passed 20 repetitions
+with the Go race detector. Focused vet and existing integrity tests
+passed. The initial test process exposed a Go regexp repetition-count
+limit; the token bound is now enforced explicitly outside the regexp.
+No safeguards or tests were relaxed. The preceding exact revision
+a7e0a7a5 passed all three hosted jobs including compiled CLI smoke
+checks. The new full executable build is delegated to hosted CI due
+to the development host's observed 95% disk utilization; local
+package test success is not compiled command/runtime qualification.
