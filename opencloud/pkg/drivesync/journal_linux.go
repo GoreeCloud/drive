@@ -36,6 +36,7 @@ type Journal struct {
 	dir     *os.File
 	profile SyncProfile
 	scan    inventoryScan
+	version int
 }
 
 func digestBytes(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -152,7 +153,7 @@ func openJournal(ctx context.Context, path string, create *SyncProfile) (j *Jour
 			return nil, ErrJournal
 		}
 		defer tx.Rollback()
-		if _, e = tx.ExecContext(ctx, schemaSQL); e != nil {
+		if _, e = tx.ExecContext(ctx, schemaSQL+queueSchemaSQL); e != nil {
 			return nil, ErrJournal
 		}
 		if _, e = tx.ExecContext(ctx, "INSERT INTO profile VALUES (1,?,?)", raw, digestBytes(raw)); e != nil {
@@ -164,9 +165,10 @@ func openJournal(ctx context.Context, path string, create *SyncProfile) (j *Jour
 	}
 	var app, version int
 	var check string
-	if j.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app) != nil || app != journalAppID || j.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || version != 1 || j.db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&check) != nil || check != "ok" {
+	if j.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app) != nil || app != journalAppID || j.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || (version != 1 && version != 2) || j.db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&check) != nil || check != "ok" {
 		return nil, ErrJournal
 	}
+	j.version = version
 	var raw []byte
 	var hash string
 	if j.db.QueryRowContext(ctx, "SELECT data,digest FROM profile WHERE id=1 AND length(data)<=8192").Scan(&raw, &hash) != nil || digestBytes(raw) != hash || json.Unmarshal(raw, &j.profile) != nil || !j.profile.valid() || inside(path, j.profile.LocalRoot) || inside(j.profile.LocalRoot, path) {
@@ -183,6 +185,9 @@ func openJournal(ctx context.Context, path string, create *SyncProfile) (j *Jour
 	other.Close()
 	if rootIdentity(st) != rootIdentity(current) {
 		return nil, ErrJournal
+	}
+	if e = j.recoverQueue(ctx); e != nil {
+		return nil, e
 	}
 	if _, e = j.Status(ctx); e != nil {
 		return nil, e
@@ -367,6 +372,12 @@ func (j *Journal) AdmitBaseline(ctx context.Context, token string) (JournalStatu
 	return j.Status(ctx)
 }
 func (j *Journal) RecordPlan(ctx context.Context, token string) (JournalPlan, error) {
+	if j.version == 2 {
+		q, e := j.queue(ctx)
+		if e != nil || q.Generation != 0 {
+			return JournalPlan{}, ErrQueue
+		}
+	}
 	base, hash, e := j.baseline(ctx)
 	if e != nil || base == nil {
 		return JournalPlan{}, ErrJournal

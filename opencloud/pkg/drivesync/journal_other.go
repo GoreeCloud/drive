@@ -20,3 +20,11 @@ func (*Journal) AdmitBaseline(context.Context, string) (JournalStatus, error) {
 func (*Journal) RecordPlan(context.Context, string) (JournalPlan, error) {
 	return JournalPlan{}, ErrJournal
 }
+
+func (*Journal) ReadQueue(context.Context) (OperationQueue, error) { return OperationQueue{}, ErrQueue }
+func (*Journal) QueuePlan(context.Context, string) (OperationQueue, error) {
+	return OperationQueue{}, ErrQueue
+}
+func (*Journal) ReconcileQueue(context.Context, string) (OperationQueue, error) {
+	return OperationQueue{}, ErrQueue
+}

@@ -6,6 +6,7 @@ package command
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,6 +16,9 @@ import (
 
 func TestJournalCommandAdmissionAndRestart(t *testing.T) {
 	rootPath, state := t.TempDir(), t.TempDir()
+	if err := os.Chmod(state, 0700); err != nil {
+		t.Fatal(err)
+	}
 	id, err := drivesync.LocalRootIdentity(rootPath)
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +46,9 @@ func TestJournalCommandAdmissionAndRestart(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"journal-read-plan", "--state-dir", state},
+		{"queue-status", "--state-dir", state},
+		{"queue-plan", "--state-dir", state},
+		{"queue-reconcile", "--state-dir", state},
 		{"journal-plan", "--state-dir", state},
 		{"journal-status"},
 		{"journal-baseline", "--state-dir", state, "--token", "fixture"},

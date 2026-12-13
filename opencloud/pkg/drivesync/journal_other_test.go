@@ -11,6 +11,16 @@ import (
 
 func TestJournalUnsupportedBuildFailsClosed(t *testing.T) {
 	ctx := context.Background()
+	j := &Journal{}
+	if _, e := j.ReadQueue(ctx); !errors.Is(e, ErrQueue) {
+		t.Fatal(e)
+	}
+	if _, e := j.QueuePlan(ctx, "fixture"); !errors.Is(e, ErrQueue) {
+		t.Fatal(e)
+	}
+	if _, e := j.ReconcileQueue(ctx, "fixture"); !errors.Is(e, ErrQueue) {
+		t.Fatal(e)
+	}
 	if _, e := InitJournal(ctx, t.TempDir(), SyncProfile{}); !errors.Is(e, ErrJournal) {
 		t.Fatal(e)
 	}

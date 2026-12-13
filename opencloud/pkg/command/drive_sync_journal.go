@@ -31,7 +31,7 @@ func addJournalCommands(root *cobra.Command) {
 		_ = init.MarkFlagRequired(flag)
 	}
 	root.AddCommand(init)
-	for _, name := range []string{"journal-status", "journal-baseline", "journal-plan", "journal-read-plan"} {
+	for _, name := range []string{"journal-status", "journal-baseline", "journal-plan", "journal-read-plan", "queue-plan", "queue-status", "queue-reconcile"} {
 		name := name
 		var dir string
 		cmd := &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -46,6 +46,18 @@ func addJournalCommands(root *cobra.Command) {
 				result, err = j.Status(cmd.Context())
 			case "journal-read-plan":
 				result, err = j.ReadPlan(cmd.Context())
+			case "queue-status":
+				result, err = j.ReadQueue(cmd.Context())
+			case "queue-plan", "queue-reconcile":
+				token, e := drivesync.ReadToken(cmd.InOrStdin())
+				if e != nil {
+					return e
+				}
+				if name == "queue-plan" {
+					result, err = j.QueuePlan(cmd.Context(), token)
+				} else {
+					result, err = j.ReconcileQueue(cmd.Context(), token)
+				}
 			case "journal-baseline", "journal-plan":
 				token, e := drivesync.ReadToken(cmd.InOrStdin())
 				if e != nil {
@@ -63,6 +75,12 @@ func addJournalCommands(root *cobra.Command) {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 		}}
 		switch name {
+		case "queue-plan":
+			cmd.Short = "Persist bounded create-only intents from a fresh matching plan (no execution)"
+		case "queue-status":
+			cmd.Short = "Read durable operation intents"
+		case "queue-reconcile":
+			cmd.Short = "Observe operation preconditions without transferring data"
 		case "journal-status":
 			cmd.Short = "Inspect durable profile and plan status"
 		case "journal-baseline":

@@ -70,3 +70,12 @@ committed records after restart and refuses uncommitted or inconsistent
 state. The actual transfer operation queue, baseline advancement, durable
 volume identity, and production service remain pending.
 See [Headless sync](HEADLESS-SYNC.md).
+
+### Headless durable operation intents (development)
+
+New schema-two private journals retain bounded create-only operation
+intents from a fresh matching advisory plan. Source fingerprint, observed
+destination absence, download identity/version and exact plan/profile
+binding are retained. Interrupted internal claims require explicit review;
+matching content does not establish operation ownership. No transfer
+executor or run command is available. See [Headless sync](HEADLESS-SYNC.md).

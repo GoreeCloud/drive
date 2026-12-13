@@ -20,6 +20,10 @@ func journalFixture(t *testing.T) (string, SyncProfile) {
 	t.Helper()
 	root := t.TempDir()
 	state := t.TempDir()
+	// testing.TempDir child mode is affected by runner umask. Enroll a private fixture explicitly.
+	if err := os.Chmod(state, 0700); err != nil {
+		t.Fatal(err)
+	}
 	id, e := LocalRootIdentity(root)
 	if e != nil {
 		t.Fatal(e)
@@ -355,7 +359,7 @@ func TestJournalUnknownSchema(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = db.Exec("PRAGMA user_version=2"); e != nil {
+	if _, e = db.Exec("PRAGMA user_version=99"); e != nil {
 		t.Fatal(e)
 	}
 	db.Close()

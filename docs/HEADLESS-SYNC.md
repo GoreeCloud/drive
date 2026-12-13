@@ -350,3 +350,95 @@ checks including compiled CLI smoke tests (run 49100553777). The expanded
 workflow now includes the journal and compiled command tests. The full
 local server rebuild was omitted because the development host was at
 96% disk utilization; full executable qualification is delegated to CI.
+
+## Fourth checkpoint: durable create-only operation intents
+
+New journals use SQLite schema version 2. Existing version-one journals
+remain available for the prior baseline, status and advisory plan
+operations, with queue commands refusing them. No automatic migration,
+backup, downgrade or imported database admission is introduced. A version-2
+journal must not be opened with a version-1 executable; use a reviewed
+backup/recovery procedure before any future migration.
+
+The following commands extend the same private journal:
+
+    goreecloud-drive sync queue-plan --state-dir /private/disposable/state
+    goreecloud-drive sync queue-status --state-dir /private/disposable/state
+    goreecloud-drive sync queue-reconcile --state-dir /private/disposable/state
+
+Queue admission and reconciliation consume the same private stdin bearer
+used by the profile journal. Status performs no network access. The
+commands do not accept credentials or operation receipts through arguments.
+The explicit queue-plan command requires an admitted baseline, an existing
+persisted advisory plan with no review-required decisions, and a newly
+scanned pair of inventories matching the exact serialized inventory digests
+and plan decisions. Profile identity and the exact plan generation/digest
+are bound to the persisted queue. The source path, digest and length are
+recorded per operation; remote downloads also bind the observed resource
+ID and strong ETag. Destination absence is a prior observation, never an
+authorization or atomic create precondition by itself. The future executor
+must revalidate the exact scope, actor, source and destination and enforce
+conditional creation at the actual mutation boundary.
+
+The current batch supports at most 128 root-level upload-create and
+download-create intents in a profile with flat local and remote roots.
+Any directory, review-required decision, incompatible source metadata,
+unsupported upload size (empty or more than 32 MiB), changed inventory
+or stale plan refuses the entire admission. Downloads may be empty and
+remain subject to the existing profile inventory budget. A queue with
+no create decisions is refused. One durable batch is allowed per journal;
+existing batches cannot be overwritten, replayed, superseded by a new
+plan, cleared or automatically pruned. The generation and profile
+digests and each operation's permitted action, state and metadata are
+revalidated on read; the queue's serialized bytes and digest are updated
+by a transactional compare-and-swap. The local database is trusted
+private state, not tamper-proof or proof of remote authorization.
+
+The internal claim transition is tested, but **not exposed as a CLI
+operation or wired to a transfer executor**. One queued operation can
+be fenced in-flight only after fresh reconciliation and refusal of
+outstanding review/attempt states. A subsequent journal open with
+exclusive lock changes an abandoned in-flight record to interrupted;
+opening a journal may therefore write this recovery state, even when
+the intended command is inspection. Process death after a committed
+claim does not imply that any transfer happened. Reconciliation uses
+fresh scoped inventory and preserves terminal review states; it never
+automatically retries, promotes a matching destination to success,
+advances the baseline, or attributes a write to a prior attempt.
+
+| State | Meaning |
+| --- | --- |
+| queued | Intent retained; no attempt dispatched |
+| in-flight | Internal durable attempt fence; no production dispatcher exists |
+| interrupted | Prior claim survived reopening; attempt outcome unknown |
+| review | Source changed, destination present, matching but unattributed destination, absent destination after interruption, conflicting plan, or non-flat scope |
+
+Missing, failed or ambiguous observations refuse reconciliation without
+updating the queue. Unrelated review-required changes fence otherwise
+unchanged queued intents. Case-fold collisions and ambiguous file paths
+are refused by the existing reconciliation core. Readback matching the
+expected digest is not enough to prove operation ownership or safe retry.
+
+This checkpoint adds durable intent and restart fencing, not synchronization
+execution. No create, overwrite, delete, upload, download publication,
+automatic baseline advance, transfer-capability persistence or daemon
+activation is available. The next executor checkpoint must establish
+source revalidation, atomic local non-replacing publication, conditional
+remote initiation, receipt and resource identity validation, verified
+content readback, durable outcome recording, and restart reconciliation
+before exposing any run command. The full inventory observation pair
+is still not retained as a separate artifact; source fingerprints and
+plan/observation digests are retained. Power-loss, disk-full, real
+backend integration, real credential enrollment and stable volume
+identity remain unqualified.
+
+Previous hosted regression: exact revision eef296db (run 49101343874)
+compiled the backend and passed web/Android jobs, but its sync race-test
+step failed journal initialization. The same failure was reproduced on the
+development host by changing the test subprocess umask from 0077 to 0022.
+Go testing.TempDir creates its numbered child using 0777 before umask;
+the original test assumed owner-private mode. The journal correctly
+refused the resulting 0755 directory. The journal and command test
+fixtures now explicitly set 0700, without changing production admission
+or the existing insecure-permission negative tests. The compiled CLI
+smoke already created its state directory with mode 0700.

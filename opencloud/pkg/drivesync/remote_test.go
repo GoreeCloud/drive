@@ -74,6 +74,11 @@ func remoteFixture(t *testing.T, mode string) *httptest.Server {
 			if r.URL.RawQuery == "gc-page-size=200" {
 				count := lists.Add(1)
 				rec := remoteRecord(testFile, "file.txt", false, 3)
+				if mode == "flat" {
+					send(map[string]any{"value": []any{rec}})
+					return
+				}
+
 				next := "?gc-page-size=200&gc-page-token=1." + strings.Repeat("a", 64)
 				switch mode {
 				case "changed":
