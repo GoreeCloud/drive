@@ -141,3 +141,109 @@ func TestBoundedReadAndPrefixExpansion(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestResolveDecisionMatrix exhaustively checks the three-way decision contract
+// for absence and three distinct fingerprints. The tables are explicit policy
+// expectations rather than a second implementation of Reconcile.
+func TestResolveDecisionMatrix(t *testing.T) {
+	type outcome struct {
+		action string
+		review bool
+	}
+	// Rows are local state, columns remote state. The absent-baseline
+	// matrix uses absence, A, B, C; the present-baseline matrix uses
+	// absence, baseline, different version 1, different version 2.
+	absent := [4][4]outcome{
+		{{"", false}, {"download-create", false}, {"download-create", false}, {"download-create", false}},
+		{{"upload-create", false}, {"converged", false}, {"conflict", true}, {"conflict", true}},
+		{{"upload-create", false}, {"conflict", true}, {"converged", false}, {"conflict", true}},
+		{{"upload-create", false}, {"conflict", true}, {"conflict", true}, {"converged", false}},
+	}
+	present := [4][4]outcome{
+		{{"both-absent-review", true}, {"local-deletion-review", true}, {"conflict", true}, {"conflict", true}},
+		{{"remote-deletion-review", true}, {"unchanged", false}, {"download-update-review", true}, {"download-update-review", true}},
+		{{"conflict", true}, {"upload-update-review", true}, {"converged", false}, {"conflict", true}},
+		{{"conflict", true}, {"upload-update-review", true}, {"conflict", true}, {"converged", false}},
+	}
+	versions := []string{"", a, b, c}
+	snapshotFor := func(digest string) []row {
+		if digest == "" {
+			return nil
+		}
+		return []row{{"document.txt", digest, 1}}
+	}
+	for baselineIndex, baseline := range versions {
+		states := versions
+		table := absent
+		if baseline != "" {
+			states = []string{"", baseline}
+			for _, digest := range versions[1:] {
+				if digest != baseline {
+					states = append(states, digest)
+				}
+			}
+			table = present
+		}
+		for localIndex, local := range states {
+			for remoteIndex, remote := range states {
+				name := fmt.Sprintf("baseline=%d/local=%d/remote=%d", baselineIndex, localIndex, remoteIndex)
+				t.Run(name, func(t *testing.T) {
+					got, err := Reconcile(context.Background(), strings.NewReader(
+						manifest(snapshotFor(baseline), snapshotFor(local), snapshotFor(remote))))
+					if err != nil {
+						t.Fatal(err)
+					}
+					want := table[localIndex][remoteIndex]
+					expected := []Decision{}
+					reviews := 0
+					if want.action != "" {
+						expected = append(expected, Decision{Path: "document.txt", Action: want.action, Review: want.review})
+					}
+					if want.review {
+						reviews = 1
+					}
+					if got.Schema != 1 || got.Mode != "dry-run-only" || got.ReviewCount != reviews ||
+						!reflect.DeepEqual(got.Decisions, expected) {
+						t.Fatalf("got %+v, want decisions %+v and %d reviews", got, expected, reviews)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestResolveSizeMetadataDisagreement(t *testing.T) {
+	// A digest alone is not sufficient to declare metadata convergence.
+	// These synthetic manifests are not evidence of actual file bytes.
+	cases := []struct {
+		name       string
+		localSize  int64
+		remoteSize int64
+		wantAction string
+		wantReview bool
+	}{
+		{"local-size-change", 2, 1, "upload-update-review", true},
+		{"remote-size-change", 1, 2, "download-update-review", true},
+		{"both-differ", 2, 3, "conflict", true},
+		{"same-metadata-change", 2, 2, "converged", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := manifest([]row{{"document.txt", a, 1}},
+				[]row{{"document.txt", a, tc.localSize}},
+				[]row{{"document.txt", a, tc.remoteSize}})
+			got, err := Reconcile(context.Background(), strings.NewReader(in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []Decision{{Path: "document.txt", Action: tc.wantAction, Review: tc.wantReview}}
+			reviews := 0
+			if tc.wantReview {
+				reviews = 1
+			}
+			if got.Mode != "dry-run-only" || got.ReviewCount != reviews || !reflect.DeepEqual(got.Decisions, want) {
+				t.Fatalf("got %+v, want %+v with %d reviews", got, want, reviews)
+			}
+		})
+	}
+}
