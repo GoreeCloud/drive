@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/GoreeCloud/gc-ui",
-  "revision": "a462c68f9ec33fcef53e0070532a8e95790d70f2",
+  "revision": "15724afcfbc703537debbe86cd56d40eed1ae381",
   "files": {
     "LICENSE": "cf6d03d1d5b1a0bf28ce369c3df4a9386ca5fe1449014a2f540a8d21181a10f6",
     "android/material3-expressive/README.md": "02951257432840dc579fda74be6a395c3f5609070b3863d12a8120916110ddf6",
@@ -19,7 +19,7 @@
     "src/combobox.js": "d95de184efe2c2ef770a58e06d6012d35588983765ca80a8aca5cc16f017990f",
     "src/commands.d.ts": "3483a10950b483d2782974e843d0332d615cfdc2fbb3809996a5d90ed30da44b",
     "src/commands.js": "b5393e218b3193753a67513233b5ba3da0e086f10f5a065222cae88ddcf45fc2",
-    "src/components.css": "9fb79619db570b8a5a430a458f56ba71cac593fbce21ff43cff448d59248dd5e",
+    "src/components.css": "511d0192d513050c5dc7cecc433b429564abd1c304ef238c9702e41d080d7f3f",
     "src/elements.js": "c809e31ed0fb8ce2a0c5cdccfcdb37a632986409303b541941d8599ec1a17539",
     "src/feedback.d.ts": "13e4cf4c94e6be169f9ec985ca2fdef4d0db009d87a7be97d2ed64d8843d9de5",
     "src/feedback.js": "bd5ce8ae8f78b0a23f1a62a7b550347824f8ef30481a8404f30121981857f7db",

@@ -116,7 +116,10 @@ jobs:
           set -euo pipefail
           revision=$(jq -er .revision third_party/gc-ui/SOURCE.json)
           git clone --no-checkout --depth 1 --branch main https://github.com/GoreeCloud/gc-ui.git "$RUNNER_TEMP/gc-ui"
-          test "$(git -C "$RUNNER_TEMP/gc-ui" rev-parse HEAD)" = "$revision"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$(git -C "$RUNNER_TEMP/gc-ui" rev-parse HEAD)" != "$revision" ]]; then
+            git -C "$RUNNER_TEMP/gc-ui" fetch --depth 1 origin "$revision"
+          fi
           git -C "$RUNNER_TEMP/gc-ui" checkout --detach "$revision"
           python3 -B scripts/drive/verify_ui.py "$RUNNER_TEMP/gc-ui"
       - name: Web integrity and migration comparison tests
@@ -126,6 +129,17 @@ jobs:
           node apps/web/build.mjs
       - name: Chromium interaction smoke
         run: node apps/web/test/browser-smoke.mjs
+      - name: Require current protected-main UI source
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(jq -er .revision third_party/gc-ui/SOURCE.json)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          current=$(git ls-remote --exit-code https://github.com/GoreeCloud/gc-ui.git refs/heads/main | cut -f1)
+          if [[ "$current" != "$revision" ]]; then
+            echo "GC UI source pin is stale; review and update the consumed source before qualification." >&2
+            exit 1
+          fi
   client-android:
     name: client-android
     runs-on: ubuntu-latest

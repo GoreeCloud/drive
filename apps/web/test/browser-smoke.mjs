@@ -284,6 +284,25 @@ try {
   assert.deepEqual(resumeRequests,[{range:"bytes=0-1048575",version:undefined,match:undefined},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'},{range:"bytes=1048576-1048578",version:'"fixture-v1"',match:'"fixture-v1"'}]);
   console.log("Chromium synthetic Graph explorer: rejected token, discovery, nested navigation, safe names, local organization, nested search and containing-folder jump, memory-only session, verified download, interrupted range resume, opt-in folder creation, collision refusal and disconnect PASS");
 
+  // Exercise the actual upload progress element with a disposable visual state,
+  // after the ordinary transfer and disconnect assertions have all passed.
+  await cdp("Emulation.setEmulatedMedia",{features:[{name:"forced-colors",value:"active"}]});
+  const progressStyle=await evaluate(String.raw`(()=>{
+    const p=document.getElementById("upload-progress");
+    document.getElementById("file-panel").hidden=false;
+    document.getElementById("upload-panel").hidden=false;
+    p.hidden=false;p.max=10;p.value=4;
+    const style=getComputedStyle(p);
+    return {forced:matchMedia("(forced-colors: active)").matches,
+      native:p instanceof HTMLProgressElement, label:p.getAttribute("aria-label"),
+      position:p.position,visible:p.getBoundingClientRect().width>0,
+      adjustment:style.forcedColorAdjust,border:style.borderTopWidth,
+      appearance:style.appearance};
+  })()`);
+  assert.deepEqual(progressStyle,{forced:true,native:true,label:"Upload progress",position:0.4,visible:true,adjustment:"none",border:"1px",appearance:"none"});
+  await cdp("Emulation.setEmulatedMedia",{features:[]});
+  console.log("Chromium forced-colors upload progress: native semantics and shared visible track PASS");
+
 } finally {
   socket?.close();
   if(browser && browser.exitCode===null) {browser.kill("SIGTERM");for(let i=0;i<20&&browser.exitCode===null;i++)await delay(100);if(browser.exitCode===null)browser.kill("SIGKILL");}
