@@ -8,6 +8,8 @@ import android.content.pm.ApplicationInfo
 import android.provider.OpenableColumns
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -28,7 +31,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class FolderStep(val id: String, val name: String)
 private data class ExplorerRow(val id: String, val name: String, val description: String, val folder: Boolean, val space: GraphSpace? = null, val downloadable: Boolean = false, val kind: String = "space", val size: Long? = null)
 
 @Composable
@@ -48,6 +50,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     var currentSpace by remember { mutableStateOf<GraphSpace?>(null) }
     var stack by remember { mutableStateOf<List<FolderStep>>(emptyList()) }
     var rows by remember { mutableStateOf<List<ExplorerRow>>(emptyList()) }
+    var listingReady by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("Spaces") }
     var status by remember { mutableStateOf("Not connected.") }
     var error by remember { mutableStateOf(false) }
@@ -68,8 +71,11 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     var sort by remember { mutableStateOf(FolderSort.Name) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var favorites by remember { mutableStateOf(emptySet<FavoriteKey>()) }
-    fun resetFilters() {
+    fun resetLocalFilters() {
         query = ""; type = FolderType.All; sort = FolderSort.Name; favoritesOnly = false
+    }
+    fun resetFilters() {
+        resetLocalFilters()
         nestedQuery = ""; nestedReport = null; searchCancel = null
     }
 
@@ -84,7 +90,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         clearDownload(); saving = false; favorites = emptySet(); resetFilters()
         session?.close(); session = null
         request?.cancel(); request = null
-        token = ""; origin = ""; rows = emptyList(); stack = emptyList(); currentSpace = null
+        token = ""; origin = ""; rows = emptyList(); listingReady = false; stack = emptyList(); currentSpace = null
         title = "Spaces"; busy = false; status = message + if (hadUpload) " Local upload state discarded; reconcile staged data before retrying." else ""; error = failed
     }
     // Closing the session on navigation or Activity destruction invalidates any delayed response.
@@ -94,10 +100,10 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     }
     fun load(nextSpace: GraphSpace?, nextStack: List<FolderStep>) {
         val active = session ?: return
-        if (busy || active.uploadState() != null) return
+        if (busy || active.uploadState() != null || !validFolderPath(nextSpace, nextStack)) return
         clearDownload(); resetFilters()
         val operation = ++generation
-        busy = true; error = false; rows = emptyList(); status = "Loading…"
+        busy = true; error = false; rows = emptyList(); listingReady = false; status = "Loading…"
         currentSpace = nextSpace; stack = nextStack
         title = nextStack.lastOrNull()?.name ?: "Spaces"
         request = scope.launch {
@@ -118,7 +124,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     }
                 }
                 if (operation == generation && session === active) {
-                    rows = loaded; status = if (loaded.isEmpty()) "No entries." else "${loaded.size} entries"
+                    rows = loaded; listingReady = true; status = if (loaded.isEmpty()) "No entries." else "${loaded.size} entries"
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: GraphFailure) {
@@ -138,7 +144,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         val active = session ?: return
         val space = currentSpace ?: return
         val folder = stack.lastOrNull() ?: return
-        if (busy || active.uploadState() != null || nestedQuery.isBlank()) return
+        if (busy || active.uploadState() != null || !listingReady || nestedQuery.isBlank()) return
         val term = nestedQuery
         val cancelled = AtomicBoolean(false)
         val operation = ++generation
@@ -315,7 +321,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
             } finally {
                 if (operation == generation && session === active) {
                     uploadPause = null; uploadProgress = active.uploadState(); busy = false
-                    if (uploadProgress == null && !active.canUpload(space.id, folder.id)) rows = emptyList()
+                    if (uploadProgress == null && !active.canUpload(space.id, folder.id)) { rows = emptyList(); listingReady = false }
                 }
             }
             // Preserve the outcome and require an explicit refresh to re-admit writes.
@@ -330,11 +336,17 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     }
     val uploadPending = uploadProgress != null
     val navigationEnabled = !busy && !uploadPending
+    val filtersEnabled = navigationEnabled && listingReady
     val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace) {
         val byId = rows.associateBy { it.id }
         organizeItems(rows.map { OrganizeItem(it.id, it.name, it.kind, it.size) }, query, type, sort,
             favoritesOnly, favorites, currentSpace?.id ?: "").mapNotNull { byId[it.id] }
     }
+    val summary = remember(visibleRows) {
+        summarizeListing(visibleRows.map { OrganizeItem(it.id, it.name, it.kind, it.size) })
+    }
+    val pathScroll = rememberScrollState()
+    LaunchedEffect(stack, currentSpace) { pathScroll.scrollTo(pathScroll.maxValue) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             modifier = Modifier.safeDrawingPadding().fillMaxSize(),
@@ -389,8 +401,34 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(enabled = navigationEnabled, onClick = { load(null, emptyList()) }) { Text("Spaces") }
-                        TextButton(enabled = navigationEnabled && stack.size > 1, onClick = { load(currentSpace, stack.dropLast(1)) }) { Text("Back") }
+                        TextButton(enabled = navigationEnabled && stack.size > 1, onClick = { ancestorPath(stack, stack.lastIndex - 1)?.let { load(currentSpace, it) } }) { Text("Back") }
                         TextButton(enabled = !saving && !uploadPicking, onClick = { disconnect() }) { Text("Disconnect") }
+                    }
+                    if (currentSpace != null && stack.isNotEmpty()) {
+                        val displayedSession = session
+                        val displayedSpace = currentSpace
+                        val displayedStack = stack
+                        Row(Modifier.fillMaxWidth().horizontalScroll(pathScroll),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(enabled = navigationEnabled, onClick = {
+                                if (session === displayedSession && currentSpace == displayedSpace && stack == displayedStack)
+                                    load(null, emptyList())
+                            }) { Text("Spaces") }
+                            displayedStack.forEachIndexed { index, step ->
+                                Text("›", modifier = Modifier.semantics { contentDescription = "Folder separator" })
+                                if (index == displayedStack.lastIndex) {
+                                    Text("Current folder: " + step.name,
+                                        modifier = Modifier.widthIn(max = 240.dp),
+                                        style = MaterialTheme.typography.titleSmall)
+                                } else {
+                                    TextButton(enabled = navigationEnabled, modifier = Modifier.widthIn(max = 240.dp), onClick = {
+                                        if (session === displayedSession && currentSpace == displayedSpace && stack == displayedStack)
+                                            ancestorPath(stack, index)?.let { load(currentSpace, it) }
+                                    }) { Text(step.name) }
+                                }
+                            }
+                        }
                     }
                     Text(title, style = MaterialTheme.typography.headlineSmall)
                     if (currentSpace != null) TextButton(enabled = navigationEnabled, onClick = { load(currentSpace, stack) }) { Text("Refresh folder") }
@@ -416,24 +454,39 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                 }
                 item {
                     OutlinedTextField(value = query, onValueChange = { if (it.length <= 256) query = it },
-                        enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        enabled = filtersEnabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Search current folder") })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OrganizationMenu("Type: " + type.label, FolderType.entries.map { it.label }, !busy) { type = FolderType.entries[it] }
-                        OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, !busy) { sort = FolderSort.entries[it] }
+                        OrganizationMenu("Type: " + type.label, FolderType.entries.map { it.label }, filtersEnabled) { type = FolderType.entries[it] }
+                        OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, filtersEnabled) { sort = FolderSort.entries[it] }
                     }
                     FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly },
-                        enabled = !busy, label = { Text("Session favorites only") })
-                    Text("Viewing " + visibleRows.size + " of " + rows.size + " items", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        enabled = filtersEnabled, label = { Text("Session favorites only") })
+                    if (listingReady) {
+                        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                            Text("Viewing " + visibleRows.size + " of " + rows.size + " items")
+                            if (currentSpace == null) Text("${summary.spaces} spaces")
+                            else {
+                                Text("${summary.folders} folders · ${summary.files} files · ${summary.other} unsupported items")
+                                Text("${summary.knownBytes} known file bytes · ${summary.unknownSizes} unknown file sizes")
+                            }
+                            if (visibleRows.isEmpty()) Text(
+                                if (rows.isNotEmpty()) "No items match these filters."
+                                else if (currentSpace == null) "No spaces available." else "This folder is empty."
+                            )
+                        }
+                        if (query.isNotEmpty() || type != FolderType.All || sort != FolderSort.Name || favoritesOnly)
+                            TextButton(enabled = filtersEnabled, onClick = { if (filtersEnabled) resetLocalFilters() }) { Text("Clear filters") }
+                    }
                     Text("Filters use file extensions. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
                 }
                 if (currentSpace != null) {
                     item {
                         OutlinedTextField(value = nestedQuery, onValueChange = {
                             if (it.length <= 256) { nestedQuery = it; nestedReport = null }
-                        }, enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        }, enabled = filtersEnabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
                             label = { Text("Search nested folders") })
-                        OutlinedButton(enabled = navigationEnabled && nestedQuery.isNotBlank(), onClick = { searchNested() }) {
+                        OutlinedButton(enabled = filtersEnabled && nestedQuery.isNotBlank(), onClick = { searchNested() }) {
                             Text("Search this subtree")
                         }
                         searchCancel?.let { flag ->
@@ -486,7 +539,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     }
                     val key = FavoriteKey(currentSpace?.id ?: "", row.id)
                     val starred = key in favorites
-                    TextButton(enabled = !busy, onClick = {
+                    TextButton(enabled = filtersEnabled, onClick = {
                         val changed = toggleFavorite(favorites, key)
                         if (changed == null) { status = "Session favorite limit reached."; error = true }
                         else favorites = changed

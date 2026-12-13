@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.drive
 
+import java.math.BigInteger
 import java.text.Normalizer
 import java.util.Locale
 
@@ -55,3 +56,37 @@ internal fun organizeItems(items: List<OrganizeItem>, query: String = "", type: 
         }
     }
 }
+
+internal data class ListingSummary(
+    val spaces: Int, val folders: Int, val files: Int, val other: Int,
+    val knownBytes: BigInteger, val unknownSizes: Int
+)
+
+// Direct visible file bytes only, without overflow even for multiple Long.MAX_VALUE sizes.
+internal fun summarizeListing(items: List<OrganizeItem>): ListingSummary {
+    var spaces = 0; var folders = 0; var files = 0; var other = 0; var unknownSizes = 0
+    var knownBytes = BigInteger.ZERO
+    for (item in items) when (item.kind) {
+        "space" -> spaces++
+        "folder" -> folders++
+        "file" -> {
+            files++
+            val size = item.size
+            if (size != null && size >= 0) knownBytes = knownBytes.add(BigInteger.valueOf(size))
+            else unknownSizes++
+        }
+        else -> other++
+    }
+    return ListingSummary(spaces, folders, files, other, knownBytes, unknownSizes)
+}
+
+internal data class FolderStep(val id: String, val name: String)
+
+// A breadcrumb can only truncate the current admitted path, never add a resource.
+internal fun ancestorPath(stack: List<FolderStep>, index: Int): List<FolderStep>? =
+    if (index >= 0 && index < stack.lastIndex) stack.take(index + 1) else null
+
+internal fun validFolderPath(space: GraphSpace?, stack: List<FolderStep>): Boolean =
+    if (space == null) stack.isEmpty()
+    else stack.size in 1..64 && stack.first().id == space.root &&
+        stack.map { it.id }.distinct().size == stack.size

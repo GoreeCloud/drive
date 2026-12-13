@@ -34,4 +34,38 @@ class OrganizeTest {
         val removed = toggleFavorite(stars,FavoriteKey("s","0"))!!
         assertEquals(5000,toggleFavorite(removed,FavoriteKey("s","new"))!!.size)
     }
+
+    @Test fun summaryOfVisibleDirectFiles() {
+        assertEquals(ListingSummary(0,1,4,1,java.math.BigInteger.valueOf(22),1), summarizeListing(rows))
+        assertEquals(ListingSummary(0,0,1,0,java.math.BigInteger.valueOf(12),0),
+            summarizeListing(organizeItems(rows,type=FolderType.Images)))
+    }
+    @Test fun summaryDoesNotOverflowOrCountUnknownAndNonfiles() {
+        val items = listOf(OrganizeItem("a","a","file",Long.MAX_VALUE),OrganizeItem("b","b","file",Long.MAX_VALUE),
+            OrganizeItem("c","c","file",0),OrganizeItem("d","d","file",-1),OrganizeItem("e","e","file"),
+            OrganizeItem("f","f","folder",123),OrganizeItem("g","g","space",456),OrganizeItem("h","h","other",789))
+        assertEquals(ListingSummary(1,1,5,1,java.math.BigInteger("18446744073709551614"),2), summarizeListing(items))
+        assertEquals(ListingSummary(0,0,0,0,java.math.BigInteger.ZERO,0),summarizeListing(emptyList()))
+    }
+    @Test fun ancestorOnlyTruncatesExistingPath() {
+        val path = listOf(FolderStep("root","Space"),FolderStep("a","Projects"),FolderStep("b","Archive"))
+        assertEquals(path.take(1),ancestorPath(path,0))
+        assertEquals(path.take(2),ancestorPath(path,1))
+        assertNull(ancestorPath(path,-1))
+        assertNull(ancestorPath(path,2))
+        assertNull(ancestorPath(path,Int.MAX_VALUE))
+        assertNull(ancestorPath(emptyList(),0))
+        assertEquals(3,path.size)
+    }
+    @Test fun pathValidationRejectsWrongRootCycleAndExcessDepth() {
+        val space = GraphSpace("space","Space","root")
+        val path = listOf(FolderStep("root","Space"),FolderStep("a","Projects"))
+        assertTrue(validFolderPath(space,path))
+        assertTrue(validFolderPath(null,emptyList()))
+        assertFalse(validFolderPath(null,path))
+        assertFalse(validFolderPath(space,emptyList()))
+        assertFalse(validFolderPath(space,path.drop(1)))
+        assertFalse(validFolderPath(space,path+path.first()))
+        assertFalse(validFolderPath(space,path+(0..63).map { FolderStep("item"+it,"Folder") }))
+    }
 }
