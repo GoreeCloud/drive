@@ -120,6 +120,11 @@ func (c *coordinator) InitiateUpload(ctx context.Context, ref *provider.Referenc
 	if sessionExpired(metadata, time.Now()) {
 		return nil, errtypes.BadRequest("invalid or expired upload deadline")
 	}
+	if source, ok := metadata[recoverySourceKey]; ok {
+		if _, ok := c.store.(*FileStore); !ok || c.async || !validRecoveryAdmission(ctx, ref, uploadLength, metadata, source) {
+			return nil, errtypes.BadRequest("invalid recoverable upload admission")
+		}
+	}
 	if err := c.checkExclusiveUpload(metadata["if-none-match"], chunking.IsChunked(ref.GetPath())); err != nil {
 		return nil, err
 	}
@@ -221,6 +226,9 @@ func (c *coordinator) applyRequestMetadata(session Session, metadata map[string]
 		}
 	}
 
+	if source, ok := metadata[recoverySourceKey]; ok {
+		session.SetMetadata(recoverySourceKey, source)
+	}
 	checksum, ok := metadata["checksum"]
 	if !ok {
 		return nil
@@ -633,6 +641,18 @@ func verifyAndStoreChecksums(ctx context.Context, session Session) error {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
 		return err
+	}
+	if source, ok := info.MetaData[recoverySourceKey]; ok {
+		if !recoveryDigest.MatchString(source) || session.Metadata()["if-none-match"] != "*" || session.NodeExists() {
+			return errtypes.BadRequest("invalid recoverable upload metadata")
+		}
+		actual, err := hashRecoveryFile(ctx, session.BinPath(), session.Size())
+		if err != nil {
+			return err
+		}
+		if actual != source {
+			return errtypes.ChecksumMismatch("recoverable upload SHA-256 mismatch")
+		}
 	}
 	if checksum := info.MetaData["checksum"]; checksum != "" {
 		parts := strings.SplitN(checksum, " ", 2)

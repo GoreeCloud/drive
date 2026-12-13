@@ -112,7 +112,7 @@ func (s *FileSession) GetReader(_ context.Context) (io.ReadCloser, error) {
 	return os.Open(s.binPath())
 }
 
-func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reader) (int64, error) {
+func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reader) (written int64, writeErr error) {
 	if sessionExpired(s.Metadata(), time.Now()) {
 		return 0, errtypes.PermissionDenied("upload session expired")
 	}
@@ -136,8 +136,12 @@ func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reade
 	defer func() {
 		// sync each chunk right away: the upload can be resumed after a crash, and slow
 		// disks are spared one large flush at the end of the upload
-		_ = disk.Fdatasync(file)
-		_ = file.Close()
+		if err := disk.Fdatasync(file); err != nil && writeErr == nil {
+			writeErr = err
+		}
+		if err := file.Close(); err != nil && writeErr == nil {
+			writeErr = err
+		}
 		_ = lock.Unlock()
 	}()
 

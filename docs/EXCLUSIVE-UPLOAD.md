@@ -399,3 +399,64 @@ transport tests are not proof of Android platform PATCH, document
 picker interaction or actual backend integration. Production uploads,
 durable recovery and release readiness remain unqualified. See
 [Graph explorer](GRAPH-EXPLORER.md) for the complete constraints.
+
+## Provider-local recoverable upload admission (development checkpoint)
+
+The upload coordinator now provides a narrow, internal
+InitiateRecoverableUpload / InspectExclusiveRecovery contract. It is not
+registered as a Graph endpoint or CS3 RPC and is not reachable from the
+headless client. In particular, do not encode a recovery request as an
+ordinary InitiateFileUpload call to an older provider: that could create
+a new session. A dedicated, version-qualified authenticated RPC and
+gateway route are required before exposing recovery to clients.
+
+Opted-in initiation requires a current primary user context, explicit
+storage, space and parent IDs, a restricted single-component filename,
+exclusive creation, positive length at most 32 MiB, a canonical
+lowercase SHA-256 of the intended complete file and a valid, explicit
+future session deadline no more than 24 hours ahead. Public-share contexts are refused. The digest
+is persisted in the existing session metadata, separately from the
+legacy checksum algorithm metadata, and is mandatory at finish before
+node creation or storage preparation. Existing non-opted-in sessions
+are not eligible for this recovery method. No existing protocol response
+or schema is changed.
+
+Recovery inspection accepts only the canonical UUID of an existing
+incomplete session, its exact destination reference, length, full
+source SHA-256, observed offset and the SHA-256 of the intended prefix.
+The server compares current actor opaque ID, issuer and user type to the
+persisted executant. It checks the existing exclusive driver capability,
+session state and expiry, original provider/space/parent/name and
+source digest, and re-resolves the destination using the current
+request context to check present permissions and destination absence.
+It does not use the persisted user context for authorization. The
+current candidate refuses async coordinators, legacy chunking, full or
+processing sessions, non-FileStore implementations and public shares.
+
+The inspection acquires the existing staging-file lock without creating
+a missing file, reloads session state, confirms the actual regular inode
+and offset, synchronizes the file, hashes the exact prefix and rechecks
+file identity, length, deadline and context before returning a bounded
+observation. Wrong actor, wrong scope, stale offset, wrong digest, locked
+or expired session and incompatible state return the same generic
+denial without session details. No new session is created, no staging
+bytes are appended, and no capability is issued. This is an observation
+at the locked inspection boundary, not a lease or authority to append
+after the lock is released. The existing TUS offset fence and final
+exclusive publication checks remain necessary.
+
+The existing staged writer previously discarded fdatasync and file
+close errors. Successful writes now propagate such errors rather than
+reporting success when durability could not be established. This applies
+to the shared staged writer, including legacy sessions; a failed write
+may still have changed the staged offset. The file-store also rejects
+a mismatched persisted session ID before resolving the binary path.
+
+Remaining gates: dedicated authenticated CS3 and Graph recovery
+contract, non-secret session reference delivery, bounded reissue using
+the existing signing implementation, current authorization at resumed
+mutation and final commit, recovery of ambiguous initiation and final
+completion, live identity and storage integration, distributed
+filesystem lock/durability, actual sync failure and disk-full injection,
+power loss, compatibility and MIPS. Do not expose a recovery credential
+based only on this inspection or an untrusted client offset.
