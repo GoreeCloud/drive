@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: Apache-2.0
+import {applyTheme} from "./gc-ui/foundation.js";
+import {createGraphClient} from "./graph.mjs";
+import {organize,favoriteKey,toggleFavorite,summarizeListing} from "./organize.mjs";
+import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
+import {isLocalWriteOrigin} from "./workspace.mjs";
+applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
+const $=id=>document.getElementById(id);
+$("test-writes-label").hidden=!isLocalWriteOrigin(location.origin);
+let client=null, generation=0, stack=[], space=null, busy=false;
+let selectedFile=null, downloadUrl=null, transferController=null, verifiedBlob=null;
+function clearPreview(){verifiedBlob=null;$("preview-open").hidden=true;$("preview-panel").hidden=true;$("preview-text").textContent="";}
+let inventory=[], renderEntry=null;
+let searchController=null, uploadController=null;
+function clearSubtree(){
+  searchController?.abort();searchController=null;
+  $("subtree-query").value="";$("subtree-status").textContent="";
+  $("subtree-results").replaceChildren();
+}
+function subtreeControls(){
+  $("subtree-panel").hidden=!space||!stack.length||!renderEntry;
+  for(const id of ["subtree-query","subtree-run","subtree-clear"])$(id).disabled=busy;
+  $("subtree-cancel").hidden=!searchController;
+  $("subtree-cancel").disabled=!searchController;
+  $("subtree-results").querySelectorAll("button").forEach(b=>b.disabled=busy);
+}
+
+function uploadControls(){
+  const pending=client?.uploadState(),folder=stack.at(-1);
+  $("upload-panel").hidden=!pending&&!client?.canUpload(space?.id,folder?.id);
+  $("upload-file").disabled=busy||!!pending;
+  $("upload-start").disabled=busy||!!pending;
+  $("upload-resume").hidden=!pending||!["paused","verify"].includes(pending.phase);
+  $("upload-resume").disabled=busy;
+  $("upload-cancel").hidden=pending?.phase!=="paused";
+  $("upload-cancel").disabled=busy;
+  $("upload-pause").hidden=!uploadController;
+  $("upload-pause").disabled=!uploadController;
+  $("upload-progress").hidden=!pending;
+  if(pending){$("upload-progress").max=pending.total;$("upload-progress").value=pending.received;}
+  return !!pending;
+}
+function workspaceControls(){const folder=stack.at(-1);$("refresh-folder").hidden=!folder;$("refresh-folder").disabled=busy;$("workspace-panel").hidden=!folder||!client?.canCreateFolder(space?.id,folder.id);$("new-folder-name").disabled=busy;$("create-folder").disabled=busy;}
+const favorites=new Set();
+function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value="name";$("folder-favorites").checked=false; }
+function clearListingSummary(){
+  for(const id of ["folder-summary","folder-empty"]){$(id).textContent="";$(id).hidden=true;}
+  $("clear-filters").hidden=true;
+}
+function repaint(){
+  if(!renderEntry)return;
+  $("entries").replaceChildren();
+  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||""});
+  for(const record of visible)renderEntry?.(record);
+  $("folder-count").textContent=visible.length+" of "+inventory.length+" items";
+  const summary=summarizeListing(visible);
+  const count=(n,one,many=one+"s")=>n+" "+(n===1?one:many);
+  const counts=space
+    ?[count(summary.folders,"folder"),count(summary.files,"file"),count(summary.other,"unsupported item"),
+      summary.knownBytes.toLocaleString()+" known file bytes",count(summary.unknownSizes,"unknown file size")]
+    :[count(summary.spaces,"space")];
+  $("folder-summary").textContent=counts.join(" · ");
+  $("folder-summary").hidden=false;
+  $("folder-empty").hidden=visible.length!==0;
+  $("folder-empty").textContent=visible.length?"":inventory.length?"No items match these filters.":space?"This folder is empty.":"No spaces available.";
+  $("clear-filters").hidden=!($("folder-search").value||$("folder-type").value!=="all"||$("folder-sort").value!=="name"||$("folder-favorites").checked);
+  controls();
+}
+const status=(text,kind="info")=>{ $("graph-status").textContent=text; $("graph-status").dataset.kind=kind; };
+function clearDownload() {
+  clearPreview();
+  transferController?.abort(); transferController=null; client?.clearContinuity();
+  $("download-pause").hidden=true; $("download-resume").textContent="Resume-capable transfer";
+  if(downloadUrl)URL.revokeObjectURL(downloadUrl);
+  downloadUrl=null; selectedFile=null;
+  $("download-name").textContent=""; $("download-hash").value="";
+  $("download-save").hidden=true; $("download-save").removeAttribute("href"); $("download-save").removeAttribute("download");
+  $("download-panel").hidden=true;
+}
+function reset(message="Disconnected.") {
+  const hadUpload=!!client?.uploadState();
+  uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-status").textContent="";
+  if(hadUpload)message+=" Upload state discarded locally; reconcile any staged data before retrying.";
+
+  clearDownload();clearSubtree();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
+  generation++; client?.close(); client=null; stack=[];space=null;busy=false;
+  $("entries").replaceChildren(); $("files-title").textContent="Spaces";renderPath();
+  $("file-panel").hidden=true; $("connect-panel").hidden=false;
+  $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();subtreeControls();uploadControls();status(message);
+}
+function navigateAncestor(index){
+  if(!client||busy||client.uploadState()||!space||!Number.isInteger(index)||index<0||index>=stack.length-1)return;
+  stack=stack.slice(0,index+1);
+  return showFolder();
+}
+function renderPath(){
+  const list=$("folder-crumbs");
+  list.replaceChildren();
+  $("folder-path").hidden=!client||!space||!stack.length;
+  if($("folder-path").hidden)return;
+  function crumb(name,action){
+    const item=document.createElement("li");
+    const label=document.createElement(action?"button":"span");
+    label.dir="auto";label.textContent=name;
+    if(action){
+      label.type="button";label.className="gc-button gc-button--quiet";
+      label.addEventListener("click",()=>{if(list.contains(label)&&!busy&&!client?.uploadState())action();});
+    }else label.setAttribute("aria-current","location");
+    item.append(label);list.append(item);
+  }
+  crumb("Spaces",showSpaces);
+  stack.forEach((folder,index)=>crumb(folder.name,index===stack.length-1?null:()=>navigateAncestor(index)));
+}
+function controls() {
+  workspaceControls();subtreeControls();
+  const pending=uploadControls(),locked=busy||pending;
+  $("spaces").disabled=locked; $("back").disabled=locked||stack.length<2;
+  $("folder-crumbs").querySelectorAll("button").forEach(button=>button.disabled=locked);
+  if(pending){$("refresh-folder").disabled=true;for(const id of ["subtree-query","subtree-run","subtree-clear"])$(id).disabled=true;}
+
+  $("file-panel").setAttribute("aria-busy",String(busy));
+  $("entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
+  for(const id of ["download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
+  $("download-pause").disabled=!transferController;
+  for(const id of ["folder-search","folder-type","folder-sort","folder-favorites","clear-filters"])$(id).disabled=busy||!renderEntry;
+}
+async function load(title,fn,render) {
+  if(!client || busy || client.uploadState()) return;
+  const current=++generation, active=client;
+  clearDownload();clearSubtree();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-status").textContent="";$("new-folder-name").value="";$("folder-count").textContent="";clearListingSummary();
+  busy=true; $("entries").replaceChildren(); $("files-title").textContent=title;renderPath();controls();status("Loading…");
+  try {
+    const records=await fn(active);
+    if(current!==generation||client!==active)return;
+    $("files-title").textContent=title;render(records);
+    status(records.length?records.length+" entries":"No entries.");
+    $("files-title").focus();return true;
+  } catch(error) {
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    status(error.message||"Unable to load entries.","negative");
+  } finally {
+    if(current===generation&&client===active){busy=false;controls();}
+  }
+}
+function row(record,detail,action) {
+  const name=record.name;
+  const line=document.createElement("div");line.className="drive-entry";
+  const title=document.createElement(action?"button":"span");
+  title.textContent=name;title.dir="auto";
+  if(action){title.type="button";title.className="gc-button gc-button--quiet drive-entry-button";title.addEventListener("click",action);}
+  const meta=document.createElement("span");meta.className="gc-field__hint";meta.textContent=detail;
+  line.append(title,meta);
+  const key=favoriteKey(space?.id||"",record);
+  const star=document.createElement("button");star.type="button";star.className="gc-button gc-button--quiet drive-star";
+  const starred=favorites.has(key);star.textContent=starred?"★":"☆";star.setAttribute("aria-pressed",String(starred));
+  star.setAttribute("aria-label",(starred?"Remove favorite: ":"Add favorite: ")+name);
+  star.addEventListener("click",()=>{
+    if(busy)return;
+    if(!toggleFavorite(favorites,key)){status("Session favorite limit reached.","negative");return;}
+    repaint();
+    const replacement=[...$("entries").querySelectorAll(".drive-star")].find(b=>b.dataset.favoriteKey===key);
+    (replacement||$("folder-favorites")).focus();
+  });
+  star.dataset.favoriteKey=key;
+  line.append(star);$("entries").append(line);
+}
+function showSpaces() {
+  if(busy||client?.uploadState())return;
+  space=null;stack=[];
+  load("Spaces",c=>c.listSpaces(),records=>{
+    inventory=records.map(r=>({...r,kind:"space"}));
+    renderEntry=record=>row(record,"Space",()=>{space=record;stack=[{id:record.root,name:record.name}];showFolder();});repaint();
+  });
+}
+function showFolder() {
+  if(!space||!stack.length||busy||client?.uploadState())return;
+  const selected=space,folder=stack.at(-1);
+  return load(folder.name,c=>c.listChildren(selected.id,folder.id),records=>{
+    inventory=records;
+    renderEntry=record=>{
+      const traversable=record.kind==="folder"&&!stack.some(s=>s.id===record.id)&&stack.length<64;
+      row(record,record.kind==="file"?(record.size===null?"File":record.size.toLocaleString()+" bytes"):record.kind==="folder"?"Folder":"Unsupported item",
+        traversable?()=>{stack.push({id:record.id,name:record.name});showFolder();}:
+        client.canDownload(selected.id,record.id)?()=>selectDownload(record):null);
+    };repaint();
+  });
+}
+$("connect-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  const input=$("access-token");
+  try { client=createGraphClient({origin:location.origin,token:input.value,developmentWrites:$("test-writes").checked}); }
+  catch(error){status(error.message,"negative");return;}
+  finally{input.value="";}
+  $("connect-panel").hidden=true;$("file-panel").hidden=false;showSpaces();
+});
+$("spaces").addEventListener("click",showSpaces);
+$("back").addEventListener("click",()=>navigateAncestor(stack.length-2));
+$("disconnect").addEventListener("click",()=>reset());
+addEventListener("pagehide",()=>reset());
+
+function selectDownload(record) {
+  if(busy || client?.uploadState() || !space || !client?.canDownload(space.id,record.id))return;
+  clearDownload();
+  selectedFile={spaceId:space.id,record};
+  $("download-name").textContent=record.name;
+  $("download-panel").hidden=false;
+  $("download-resume").hidden=record.size===0;
+  $("download-hash").focus();
+  status("Enter an independently trusted fingerprint.");
+}
+function safeDownloadName(name) {
+  // Local filename only; never trust server Content-Disposition.
+  const clean=name.replace(/[<>:"/\\|?*]/g,"_").replace(/[. ]+$/g,"").slice(0,180);
+  return "drive-"+(clean||"file");
+}
+$("download-clear").addEventListener("click",()=>{if(!busy)clearDownload();});
+$("download-hash").addEventListener("input",()=>{
+  clearPreview();
+  client?.clearContinuity(); $("download-resume").textContent="Resume-capable transfer";
+  if(downloadUrl)URL.revokeObjectURL(downloadUrl);
+  downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
+});
+async function performDownload(resumable=false){
+  if(busy||!client||!selectedFile)return;
+  const active=client, selection=selectedFile, current=++generation, expected=$("download-hash").value;
+  clearPreview();
+  if(downloadUrl)URL.revokeObjectURL(downloadUrl);
+  downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
+  transferController=resumable?new AbortController():null;
+  $("download-pause").hidden=!resumable;
+  busy=true;controls();status("Downloading and verifying…");
+  try {
+    const result=resumable
+      ?await active.resumeVerified(selection.spaceId,selection.record.id,expected,transferController.signal,progress=>{
+        if(current===generation&&client===active)status("Drive Continuity: "+progress.received.toLocaleString()+" / "+progress.total.toLocaleString()+" bytes");
+      })
+      :await active.downloadVerified(selection.spaceId,selection.record.id,expected);
+    if(current!==generation||client!==active||selectedFile!==selection)return;
+    downloadUrl=URL.createObjectURL(result.blob);
+    verifiedBlob=result.blob;$("preview-open").hidden=result.blob.size>MAX_PREVIEW_BYTES;
+    const save=$("download-save");
+    save.href=downloadUrl;save.download=safeDownloadName(selection.record.name);save.hidden=false;
+    $("download-resume").textContent="Resume-capable transfer";
+    status("Verified "+result.bytes.toLocaleString()+" bytes. Ready to save.","positive");
+  } catch(error) {
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    if(resumable&&error.code==="network")$("download-resume").textContent="Retry / resume";
+    else $("download-resume").textContent="Resume-capable transfer";
+    status(error.message||"Download failed.","negative");
+  } finally {
+    if(current===generation&&client===active){transferController=null;$("download-pause").hidden=true;busy=false;controls();}
+  }
+}
+$("download-form").addEventListener("submit",event=>{event.preventDefault();performDownload();});
+$("download-resume").addEventListener("click",()=>{if($("download-form").reportValidity())performDownload(true);});
+$("download-pause").addEventListener("click",()=>transferController?.abort());
+
+for(const id of ["folder-search","folder-type","folder-sort","folder-favorites"])$(id).addEventListener(id==="folder-search"?"input":"change",()=>{if(!busy)repaint();});
+$("clear-filters").addEventListener("click",()=>{if(!busy&&renderEntry){resetFilters();repaint();$("folder-search").focus();}});
+
+$("preview-open").addEventListener("click",async()=>{
+  const blob=verifiedBlob, current=generation;
+  if(!blob||busy)return;
+  try{
+    const text=await plainTextPreview(blob);
+    if(verifiedBlob!==blob||generation!==current)return;
+    $("preview-text").textContent=text;$("preview-panel").hidden=false;$("preview-text").focus();
+  }catch{
+    if(verifiedBlob===blob&&generation===current)status("Verified file cannot be previewed as plain UTF-8 text.","negative");
+  }
+});
+
+$("refresh-folder").addEventListener("click",showFolder);
+$("folder-create-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const folder=stack.at(-1);
+  if(busy||!folder||!client?.canCreateFolder(space?.id,folder.id))return;
+  const active=client,current=++generation,name=$("new-folder-name").value;
+  clearDownload();clearSubtree();busy=true;controls();status("Creating test folder…");
+  let outcome=null;
+  try{
+    const created=await active.createFolder(space.id,folder.id,name);
+    if(current!==generation||client!==active)return;
+    outcome="Folder created and verified in refreshed listing: "+created.name;
+  }catch(error){
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    status(error.message||"Folder creation not confirmed.","negative");
+  }finally{
+    if(current===generation&&client===active){busy=false;controls();}
+  }
+  if(current===generation&&client===active&&outcome!==null){
+    const refreshed=await showFolder();
+    if(refreshed&&client===active&&space&&stack.at(-1)?.id===folder.id)status(outcome,"positive");
+  }
+});
+
+
+$("subtree-clear").addEventListener("click",()=>{if(!busy)clearSubtree();});
+$("subtree-cancel").addEventListener("click",()=>searchController?.abort());
+$("subtree-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const folder=stack.at(-1),active=client,selected=space;
+  if(busy||active?.uploadState()||!active||!selected||!folder||!renderEntry)return;
+  const query=$("subtree-query").value,current=++generation;
+  clearDownload();$("subtree-results").replaceChildren();
+  const controller=new AbortController();searchController=controller;
+  $("subtree-status").textContent="Searching…";busy=true;controls();
+  try{
+    const report=await active.searchSubtree(selected.id,folder.id,query,controller.signal);
+    if(current!==generation||client!==active)return;
+    for(const result of report.results){
+      const row=document.createElement("div");row.className="drive-entry";
+      const title=document.createElement("span");title.textContent=result.record.name;title.dir="auto";
+      const path=document.createElement("span");path.className="gc-field__hint";
+      path.textContent=[folder.name,...result.path.map(step=>step.name)].join(" / ");path.dir="auto";
+      const open=document.createElement("button");open.type="button";
+      open.className="gc-button gc-button--quiet";open.textContent="Open containing folder";
+      open.setAttribute("aria-label","Open containing folder for "+result.record.name);
+      open.addEventListener("click",()=>{
+        if(busy||client!==active||active.uploadState()||space!==selected||stack.at(-1)?.id!==folder.id)return;
+        if(result.path.some(step=>stack.some(ancestor=>ancestor.id===step.id))){
+          $("subtree-status").textContent="Folder path repeats an ancestor; navigation refused.";return;
+        }
+        if(stack.length+result.path.length>64){
+          $("subtree-status").textContent="Folder depth limit reached.";return;
+        }
+        stack.push(...result.path);showFolder();
+      });
+      row.append(title,path,open);$("subtree-results").append(row);
+    }
+    $("subtree-status").textContent=report.results.length+(report.results.length===1?" match · ":" matches · ")+report.folders+
+      " folders · "+report.inspected+" items"+(report.limited?" · Limit reached; results are partial.":" · Search complete.");
+  }catch(error){
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    $("subtree-results").replaceChildren();
+    $("subtree-status").textContent=controller.signal.aborted?"Search cancelled.":error.message||"Search failed.";
+  }finally{
+    if(current===generation&&client===active){searchController=null;busy=false;controls();}
+  }
+});
+
+async function performUpload(mode){
+  const active=client,folder=stack.at(-1),selected=space;
+  if(busy||!active||!folder||!selected)return;
+  if(mode==="start"&&!active.canUpload(selected.id,folder.id))return;
+  const file=$("upload-file").files[0];
+  if(mode==="start"&&!file)return;
+  $("upload-file").value="";
+  const current=++generation;
+  clearDownload();clearSubtree();busy=true;
+  const controller=new AbortController();
+  if(mode!=="cancel")uploadController=controller;
+  controls();$("upload-status").textContent=mode==="cancel"?"Checking staged upload…":"Preparing upload…";
+  let outcome=null,refresh=false;
+  const progress=p=>{
+    if(current!==generation||client!==active)return;
+    uploadControls();
+    $("upload-status").textContent=p.phase==="verify"?"Verifying stored content…":p.received.toLocaleString()+" / "+p.total.toLocaleString()+" bytes";
+  };
+  try{
+    if(mode==="cancel"){
+      await active.cancelUpload(controller.signal);
+      outcome="Staged upload cancelled.";refresh=true;
+    }else{
+      const result=mode==="start"?await active.startUpload(selected.id,folder.id,file,controller.signal,progress):await active.resumeUpload(controller.signal,progress);
+      outcome="Uploaded and SHA-256 verified: "+result.name;refresh=true;
+    }
+  }catch(e){
+    if(current!==generation||client!==active)return;
+    if(e.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    $("upload-status").textContent=e.message||"Upload not confirmed.";
+    status(e.message||"Upload not confirmed.","negative");
+    if(!active.uploadState()&&!active.canUpload(selected.id,folder.id)){refresh=true;outcome=e.message;}
+  }finally{
+    if(current===generation&&client===active){uploadController=null;busy=false;controls();}
+  }
+  if(current===generation&&client===active&&refresh){
+    const refreshed=await showFolder();
+    if(client===active&&space===selected&&stack.at(-1)?.id===folder.id){
+      $("upload-status").textContent=outcome+(refreshed?"":" Folder refresh unavailable.");
+      if(refreshed)status(outcome,mode==="cancel"||outcome.startsWith("Uploaded")?"positive":"negative");
+    }
+  }
+}
+$("upload-form").addEventListener("submit",e=>{e.preventDefault();performUpload("start");});
+$("upload-resume").addEventListener("click",()=>performUpload("resume"));
+$("upload-pause").addEventListener("click",()=>uploadController?.abort());
+$("upload-cancel").addEventListener("click",()=>performUpload("cancel"));
