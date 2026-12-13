@@ -43,6 +43,7 @@ import (
 	"github.com/opencloud-eu/reva/v3/pkg/mime"
 	"github.com/opencloud-eu/reva/v3/pkg/rgrpc"
 	"github.com/opencloud-eu/reva/v3/pkg/rgrpc/status"
+	"github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery"
 	"github.com/opencloud-eu/reva/v3/pkg/rhttp/router"
 	"github.com/opencloud-eu/reva/v3/pkg/storage"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/registry"
@@ -120,6 +121,7 @@ func (s *Service) Close() error {
 func (s *Service) UnprotectedEndpoints() []string { return []string{} }
 
 func (s *Service) Register(ss *grpc.Server) {
+	uploadrecovery.Register(ss, uploadrecovery.ProviderService, s)
 	provider.RegisterProviderAPIServer(ss, s)
 	provider.RegisterSpacesAPIServer(ss, s)
 }

@@ -1218,6 +1218,9 @@ func (s *svc) findProvider(ctx context.Context, listReq *registry.ListStoragePro
 		return nil, errors.Wrap(err, "gateway: error calling ListStorageProviders")
 	}
 
+	if res == nil || res.GetStatus() == nil {
+		return nil, errtypes.InternalError("gateway: missing storage registry response status")
+	}
 	if res.Status.Code != rpc.Code_CODE_OK {
 		switch res.Status.Code {
 		case rpc.Code_CODE_NOT_FOUND:

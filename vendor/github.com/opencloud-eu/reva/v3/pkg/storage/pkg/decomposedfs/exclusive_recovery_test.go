@@ -73,6 +73,7 @@ func TestExclusiveRecoveryAdmissionAndFinish(t *testing.T) {
 	for _, uid := range []*user.UserId{
 		{OpaqueId: "other", Type: actor.Id.Type, Idp: actor.Id.Idp},
 		{OpaqueId: actor.Id.OpaqueId, Type: actor.Id.Type, Idp: "other-idp"},
+		{OpaqueId: actor.Id.OpaqueId, Type: actor.Id.Type, Idp: actor.Id.Idp, TenantId: "other-tenant"},
 		{OpaqueId: actor.Id.OpaqueId, Type: user.UserType_USER_TYPE_SERVICE, Idp: actor.Id.Idp},
 	} {
 		deny(ctxpkg.ContextSetUser(ctx, &user.User{Id: uid}), req)
@@ -111,6 +112,25 @@ func TestExclusiveRecoveryAdmissionAndFinish(t *testing.T) {
 	}
 	session, e = store.Get(ctx, id)
 	if e != nil {
+		t.Fatal(e)
+	}
+	// Pre-tenant-binding recoverable metadata must not silently inherit
+	// a tenant from the current actor.
+	info, e := session.GetInfo(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	savedTenant, present := info.Storage["UserTenantId"]
+	if !present {
+		t.Fatal("tenant binding was not persisted")
+	}
+	delete(info.Storage, "UserTenantId")
+	if e = session.Persist(ctx); e != nil {
+		t.Fatal(e)
+	}
+	deny(ctx, req)
+	info.Storage["UserTenantId"] = savedTenant
+	if e = session.Persist(ctx); e != nil {
 		t.Fatal(e)
 	}
 	session.SetMetadata("expires", "1")

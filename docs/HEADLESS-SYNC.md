@@ -894,3 +894,15 @@ The existing private SQLite state still includes sensitive metadata
 and schema-six download staging; no encrypted-state, disk-full,
 physical power-loss, production backend/Identity, durable TUS session
 resumption or MIPS qualification is implied.
+
+### Server recovery dependency checkpoint
+
+The server now has versioned, authenticated internal gateway/provider
+inspection RPCs for explicitly opted-in recoverable sessions, with
+strict primary-user owner scope, tenant binding, exact destination
+and locked prefix validation. They return observations only; no
+session initiation, offset discovery or transfer capability is available
+over this new RPC. Existing headless schema-seven behavior is unchanged.
+Unfinished-session continuation remains blocked on the qualified
+network initiation/reissue and offset reconciliation contracts.
+See [Exclusive upload](EXCLUSIVE-UPLOAD.md).

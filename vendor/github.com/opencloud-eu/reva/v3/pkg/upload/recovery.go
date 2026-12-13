@@ -117,7 +117,8 @@ func (c *coordinator) InspectExclusiveRecovery(ctx context.Context, req Recovery
 	owner := s.Executant()
 	metadata := s.Metadata()
 	info, e := s.GetInfo(ctx)
-	if e != nil || owner.GetOpaqueId() != actor.GetOpaqueId() || owner.GetIdp() != actor.GetIdp() || owner.GetType() != actor.GetType() ||
+	_, tenantRecorded := info.Storage["UserTenantId"]
+	if e != nil || !tenantRecorded || owner.GetTenantId() != actor.GetTenantId() || owner.GetOpaqueId() != actor.GetOpaqueId() || owner.GetIdp() != actor.GetIdp() || owner.GetType() != actor.GetType() ||
 		s.Status() != SessionStatusUploading || s.NodeExists() || s.Chunk() != "" || info.SizeIsDeferred || info.IsPartial || info.IsFinal ||
 		metadata["if-none-match"] != "*" || metadata["if-match"] != "" || metadata["if-unmodified-since"] != "" || metadata["expires"] == "" || sessionExpired(metadata, time.Now()) ||
 		info.MetaData[recoverySourceKey] != req.SourceSHA256 || s.Size() != req.Size || s.Offset() != req.Offset ||

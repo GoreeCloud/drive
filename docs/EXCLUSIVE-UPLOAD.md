@@ -460,3 +460,110 @@ completion, live identity and storage integration, distributed
 filesystem lock/durability, actual sync failure and disk-full injection,
 power loss, compatibility and MIPS. Do not expose a recovery credential
 based only on this inspection or an untrusted client offset.
+
+## Versioned authenticated recovery observation RPC (development checkpoint)
+
+The provider-local admission above is now reachable through two distinct
+internal gRPC service/method names:
+
+- `/goreecloud.drive.transfer.v1.GatewayRecovery/Inspect`
+- `/goreecloud.drive.transfer.v1.ProviderRecovery/Inspect`
+
+These methods use the existing generated CS3
+`InitiateFileUploadRequest` and `InitiateFileUploadResponse` protobuf
+message types. Only the message encoding is reused; neither handler
+calls ordinary initiation. The separate method names provide an
+explicit version boundary, preserve existing request-type-aware
+authentication, scope and read-only interceptors, and prevent an
+older peer from interpreting a recovery as a request to create a
+session. The manually registered unary service descriptors use the
+standard gRPC interceptor dispatch. No new protobuf runtime, signing
+algorithm or dependency was introduced. No reflection descriptor or
+generated client in another language is qualified.
+
+The request must have the existing exclusive-create option
+`IfNotExist=true`, no lock ID, and a reference to a specific provider,
+space, parent and portable single-component name. The opaque map is
+exactly these five entries, all using decoder `plain`:
+
+| Key | Value |
+| --- | --- |
+| gc-recovery-session | Canonical non-nil session UUID |
+| gc-recovery-source-sha256 | Lowercase hex whole-source SHA-256 |
+| gc-recovery-length | Canonical decimal size, 1 through 33554432 |
+| gc-recovery-offset | Canonical decimal offset, from zero to size minus one |
+| gc-recovery-prefix-sha256 | Lowercase hex SHA-256 of the prefix at that offset |
+
+The complete decoded protobuf request is limited to 4096 bytes; unknown
+fields, extra opaque keys, alternate decoder, noncanonical integers,
+invalid identifiers, reserved names and unsupported paths are refused.
+Normal protobuf map decoding semantics apply. The client must know the
+exact current staged offset and intended prefix digest; this method does
+not disclose an unknown offset or enable probing arbitrary sessions.
+
+Both services require the existing authenticated request context,
+exactly one incoming core token matching that context, a primary user,
+and exactly the canonical full `user` owner scope with root reference.
+Restricted resource/share scopes, viewer roles, public-share tokens,
+service identities, duplicate credentials and anonymous requests are
+not admitted. The new service names are outside the legacy gateway
+unprotected prefix. The existing read-only interceptor denies these
+upload-message requests before dispatch. Authentication is not invented
+in this package: the normal token and auth interceptors validate the
+core JWT before these additional checks. The test fixtures exercise
+the actual JWT manager and interceptor chain.
+
+The gateway resolves the exact storage reference through the existing
+storage registry using the authenticated context, requires precisely
+one non-nil provider result with matching provider ID and a nonempty
+address, then uses the existing configured gRPC connection pool to
+invoke only the versioned provider method. There is no path rewrite,
+alternate provider selection, legacy initiation fallback or automatic
+application-level retry. Missing/malformed registry status is handled
+as an error instead of dereferencing it. The provider checks its
+configured mount ID and refuses direct-exposure configurations,
+unsupported coordinators and failed provider-local inspection. Current
+actor authorization and staged-byte verification remain at the
+coordinator boundary.
+
+Successful response: CS3 OK status, no protocols, and exactly six
+plain opaque entries: session, length, offset and prefix as above,
+plus `gc-recovery-resource` (the prospective resource opaque ID)
+and `gc-recovery-expires` (canonical decimal UTC Unix seconds,
+future and bounded to 24 hours). The gateway validates the response
+against the admitted request, including no capability/protocol field,
+and reconstructs the response rather than forwarding arbitrary data.
+Provider errors are normalized; an unsupported version remains
+Unimplemented. The observation is not a capability, lease, signed
+receipt, or authorization to mutate after the inspection lock releases.
+
+Tenant identity is now retained in the persisted executant and
+reconstructed user context. Recovery requires presence of the tenant
+binding (including the explicit empty value for single-tenant
+fixtures), exact tenant equality, original issuer, opaque user ID
+and user type. Older recoverable metadata with no tenant binding
+is not eligible for inspection. Ordinary upload behavior retains
+the existing empty-tenant representation for legacy sessions.
+
+Verification includes strict message and owner-scope tests, actual
+loopback gRPC provider registration with the existing JWT and read-only
+interceptors, authenticated gateway -> storage registry -> provider
+routing over real loopback gRPC, older peer rejection without ordinary
+initiation, malformed provider/registry response refusal, and the
+real disposable decomposedfs recovery tests including tenant mismatch
+and missing tenant binding. The RPC routing peers and storage
+permission decisions in these tests are synthetic; no deployed
+Identity, actual service registry, production TLS or distributed
+storage qualification is claimed. The loopback gRPC fixtures use
+test-only insecure transport; runtime clients continue to inherit
+the existing shared gRPC transport configuration. No runtime
+configuration, listener activation, or production data was changed.
+
+Remaining gates: explicit network initiation that delivers a non-secret
+session reference, an authenticated offset discovery/reconciliation
+contract for ambiguous partial PATCH outcomes, capability reissue with
+existing scoped signer and bounded original expiry, live authorization
+at resumed mutation/finalization, Graph integration, headless durable
+continuation, completion recovery, cancellation, quotas and fault
+injection. The new observation method does not yet make unfinished
+uploads restart-resumable.
