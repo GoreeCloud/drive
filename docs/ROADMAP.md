@@ -7,3 +7,10 @@
 5. Pass release and operational readiness gates before any replacement or production migration.
 
 This is a sequencing document, not a second task tracker or delivery commitment.
+
+The founder requires a first-party headless server sync client in addition
+to GUI clients. Share the synchronization core with the Linux desktop
+client; include durable recovery, selective sync, conflict protection,
+unattended service lifecycle and advanced/intelligent/AI capabilities.
+See [Headless sync](HEADLESS-SYNC.md) for the development checkpoint and
+acceptance matrix; Plane remains the task authority.

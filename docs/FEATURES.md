@@ -41,3 +41,12 @@ The gateway requires the existing HS256 transfer-token algorithm, audience, expi
 
 ### HTTP TUS resume qualification (development)
 Real loopback TUS HEAD/PATCH tests verify persisted offset recovery after receiver reconstruction, invalid-token refusal, stale-offset and excess-chunk rejection, final resource identity and SHA-256 readback, session cleanup and completed-session replay refusal. Production user authentication and client upload remain unqualified.
+
+### Headless server synchronization (development)
+
+The required headless client begins with a shared offline, read-only
+three-way reconciliation planner in the existing Drive CLI. It detects
+one-sided changes, divergent edits, deletions requiring review and
+ambiguous paths without modifying files or contacting a server. The
+daemon, durable journal, inventory and transfer execution remain pending.
+See [Headless sync](HEADLESS-SYNC.md).

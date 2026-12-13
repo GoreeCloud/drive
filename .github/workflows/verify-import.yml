@@ -37,6 +37,8 @@ jobs:
         run: go test -mod=vendor -tags disable_crypt -count=1 ./services/graph/pkg/service/v0 -run 'TestExclusive|TestFolderPag|TestGraph' -ginkgo.focus='ExclusiveCreateUploadSession|GetDriveItemChildren|GetRootDriveChildren'
       - name: Independent Drive integrity tests
         run: go test -mod=vendor -race -count=1 ./opencloud/pkg/driveintegrity
+      - name: Headless reconciliation planner tests
+        run: go test -mod=vendor -race -count=1 ./opencloud/pkg/drivesync
       - name: Compiled Drive CLI smoke tests
         shell: bash
         run: |
@@ -51,6 +53,9 @@ jobs:
           if printf abcd | "$bin" integrity digest --max-bytes 3 > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/drive-negative.json"
           if printf abc | "$bin" integrity verify --sha256 invalid > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/drive-negative.json"
+          printf '{"schema":1,"baseline":[],"local":[["test.txt","%s",3]],"remote":[]}' "$expected" | "$bin" sync plan | jq -e '.mode == "dry-run-only" and .review_count == 0 and .decisions == [{"path":"test.txt","action":"upload-create","review_required":false}]'
+          if printf '{"schema":1,"baseline":[],"local":[]}' | "$bin" sync plan > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/drive-negative.json"
   client-web:
     name: client-web

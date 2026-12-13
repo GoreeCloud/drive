@@ -23,3 +23,13 @@ The initial native clients have local file integrity functionality. Future conne
 All six require qualification before Anchor eligibility. GoreeCloud UI applies to future native and web experiences; Mesh to scoped interoperability and service discovery; Identity to authentication and authorization; Open Sync to applicable application state, without duplicating file synchronization authority; Wardveil to cybersecurity and vulnerability management; GoreeShield to privacy and data protection. Shared UI source integration exists for both local client foundations; visual and device acceptance remain pending. The other five MIPS are not yet qualified.
 
 External installations must be independently configured. Do not embed private endpoints, credentials, family data or production service access.
+
+## Headless client
+
+The required headless server sync client and future Linux desktop client
+share the first-party Go reconciliation core in
+`opencloud/pkg/drivesync`. The current offline-only command is registered
+in the existing Drive binary. Future daemon and transport work must use
+authorized service APIs and a local durable journal, not storage internals
+or an alternate cloud application-state backend. See
+[Headless sync](HEADLESS-SYNC.md) for planned boundaries and qualification.
