@@ -84,14 +84,38 @@ function reset(message="Disconnected.") {
 
   clearDownload();clearSubtree();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
-  $("entries").replaceChildren(); $("files-title").textContent="Spaces";
+  $("entries").replaceChildren(); $("files-title").textContent="Spaces";renderPath();
   $("file-panel").hidden=true; $("connect-panel").hidden=false;
   $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();subtreeControls();uploadControls();status(message);
+}
+function navigateAncestor(index){
+  if(!client||busy||client.uploadState()||!space||!Number.isInteger(index)||index<0||index>=stack.length-1)return;
+  stack=stack.slice(0,index+1);
+  return showFolder();
+}
+function renderPath(){
+  const list=$("folder-crumbs");
+  list.replaceChildren();
+  $("folder-path").hidden=!client||!space||!stack.length;
+  if($("folder-path").hidden)return;
+  function crumb(name,action){
+    const item=document.createElement("li");
+    const label=document.createElement(action?"button":"span");
+    label.dir="auto";label.textContent=name;
+    if(action){
+      label.type="button";label.className="gc-button gc-button--quiet";
+      label.addEventListener("click",()=>{if(list.contains(label)&&!busy&&!client?.uploadState())action();});
+    }else label.setAttribute("aria-current","location");
+    item.append(label);list.append(item);
+  }
+  crumb("Spaces",showSpaces);
+  stack.forEach((folder,index)=>crumb(folder.name,index===stack.length-1?null:()=>navigateAncestor(index)));
 }
 function controls() {
   workspaceControls();subtreeControls();
   const pending=uploadControls(),locked=busy||pending;
   $("spaces").disabled=locked; $("back").disabled=locked||stack.length<2;
+  $("folder-crumbs").querySelectorAll("button").forEach(button=>button.disabled=locked);
   if(pending){$("refresh-folder").disabled=true;for(const id of ["subtree-query","subtree-run","subtree-clear"])$(id).disabled=true;}
 
   $("file-panel").setAttribute("aria-busy",String(busy));
@@ -104,7 +128,7 @@ async function load(title,fn,render) {
   if(!client || busy || client.uploadState()) return;
   const current=++generation, active=client;
   clearDownload();clearSubtree();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-status").textContent="";$("new-folder-name").value="";$("folder-count").textContent="";clearListingSummary();
-  busy=true; $("entries").replaceChildren(); controls();status("Loading…");
+  busy=true; $("entries").replaceChildren(); $("files-title").textContent=title;renderPath();controls();status("Loading…");
   try {
     const records=await fn(active);
     if(current!==generation||client!==active)return;
@@ -171,7 +195,7 @@ $("connect-form").addEventListener("submit",event=>{
   $("connect-panel").hidden=true;$("file-panel").hidden=false;showSpaces();
 });
 $("spaces").addEventListener("click",showSpaces);
-$("back").addEventListener("click",()=>{if(!busy&&!client?.uploadState()&&stack.length>1){stack.pop();showFolder();}});
+$("back").addEventListener("click",()=>navigateAncestor(stack.length-2));
 $("disconnect").addEventListener("click",()=>reset());
 addEventListener("pagehide",()=>reset());
 
@@ -296,7 +320,10 @@ $("subtree-form").addEventListener("submit",async event=>{
       open.className="gc-button gc-button--quiet";open.textContent="Open containing folder";
       open.setAttribute("aria-label","Open containing folder for "+result.record.name);
       open.addEventListener("click",()=>{
-        if(busy||client!==active||space!==selected||stack.at(-1)?.id!==folder.id)return;
+        if(busy||client!==active||active.uploadState()||space!==selected||stack.at(-1)?.id!==folder.id)return;
+        if(result.path.some(step=>stack.some(ancestor=>ancestor.id===step.id))){
+          $("subtree-status").textContent="Folder path repeats an ancestor; navigation refused.";return;
+        }
         if(stack.length+result.path.length>64){
           $("subtree-status").textContent="Folder depth limit reached.";return;
         }

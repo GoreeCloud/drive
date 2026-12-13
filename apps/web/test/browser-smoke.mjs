@@ -14,7 +14,7 @@ const resumeData=Buffer.alloc(1048579,97), resumeHash=createHash("sha256").updat
 const resumeRequests=[];
 const folderWrites=[];
 const folderPages=[];
-let newFolder=false;
+let newFolder=false,denyProjects=false;
 const uploadRequests=[],uploadData=Buffer.alloc(1048579,98),uploadId="storage$space!uploaded";
 let uploadOffset=0,uploadAttempted=false,uploaded=false,uploadInitiations=0;
 const uploadCapability="/data/upload.fixture.signature";
@@ -90,6 +90,7 @@ const server = createServer(async (req,res)=>{
         send(200,{value:[]});return;
       }
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!folder/children"){
+        if(denyProjects){send(403,{});return;}
         send(200,{value:[{id:"storage$space!archive",name:"Archive",folder:{}}]});return;
       }
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space!archive/children"){
@@ -141,7 +142,7 @@ try {
   await cdp("Page.navigate",{url:base+"/index.html"});
   const evaluate=async expression=>{
     const r=await cdp("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true});
-    if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
+    if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);
     return r.result.value;
   };
   let ready=false;
@@ -222,10 +223,21 @@ try {
     $("subtree-results").querySelector("button").click();
     await wait(()=>$("files-title").textContent==="Archive"&&!$("back").disabled);
     const jumpOK=$("entries").textContent.includes("Nested report.txt")&&$("subtree-results").children.length===0;
+    const crumbs=()=>$("folder-crumbs");
+    const pathOK=!$("folder-path").hidden&&[...crumbs().querySelectorAll("li")].map(li=>li.textContent).join("|")==="Spaces|Fixture space|Projects|Archive"&&crumbs().querySelectorAll("[aria-current=location]").length===1&&crumbs().querySelector("[aria-current=location]").textContent==="Archive";
+    const oldCrumb=crumbs().querySelector("button");
+    [...crumbs().querySelectorAll("button")].find(button=>button.textContent==="Fixture space").click();
+    await wait(()=>$("files-title").textContent==="Fixture space"&&!$("spaces").disabled&&$("entries").textContent.includes("Projects"));
+    oldCrumb.click();
+    const ancestorOK=$("back").disabled&&crumbs().querySelector("[aria-current=location]").textContent==="Fixture space"&&document.activeElement===$("files-title")&&$("entries").textContent.includes("Resume fixture");
+    [...$("entries").querySelectorAll("button")].find(button=>button.textContent==="Projects").click();
+    await wait(()=>$("entries").textContent.includes("Archive")&&!$("spaces").disabled);
+    [...$("entries").querySelectorAll("button")].find(button=>button.textContent==="Archive").click();
+    await wait(()=>$("entries").textContent.includes("Nested report.txt")&&!$("spaces").disabled);
     $("back").click();
     await wait(()=>$("files-title").textContent==="Projects"&&!$("back").disabled);
     $("back").click();
-    await wait(()=>$("files-title").textContent==="Fixture space"&&$("back").disabled);
+    await wait(()=>$("files-title").textContent==="Fixture space"&&$("back").disabled&&!$("spaces").disabled&&$("entries").textContent.includes("Resume fixture"));
     const fileButton=[...$("entries").querySelectorAll("button")].find(button=>button.textContent==="<img src=x>");
     fileButton.click();
     const digest="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -270,7 +282,9 @@ try {
     $("upload-file").files=dt.files;
     $("upload-form").requestSubmit();
     await wait(()=>!$("upload-resume").hidden&&!$("upload-resume").disabled);
-    const uploadPaused=$("spaces").disabled&&$("upload-start").disabled&&$("upload-status").textContent.includes("Upload paused");
+    const uploadPaused=$("spaces").disabled&&$("upload-start").disabled&&$("upload-status").textContent.includes("Upload paused")&&[...$("folder-crumbs").querySelectorAll("button")].every(button=>button.disabled);
+    $("folder-crumbs").querySelector("button").click();
+    const uploadNavigationLocked=$("files-title").textContent==="Fixture space"&&!$("upload-resume").hidden;
     $("upload-resume").click();
     await wait(()=>$("graph-status").textContent.includes("Uploaded and SHA-256 verified")&&!$("upload-start").disabled);
     const uploadVerified=$("entries").textContent.includes("Uploaded test.txt")&&$("upload-file").files.length===0&&$("upload-resume").hidden&&localStorage.length===0&&sessionStorage.length===0;
@@ -278,10 +292,32 @@ try {
     await wait(()=>$("files-title").textContent==="Test folder"&&!$("back").disabled);
     const actualEmpty=$("folder-count").textContent==="0 of 0 items"&&!$("folder-empty").hidden&&$("folder-empty").textContent==="This folder is empty."&&$("clear-filters").hidden;
     $("disconnect").click();
-    const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden;
-    return {rejected,memoryOnly,safeName,searchOK,summaryOK,emptyOK,resetOK,typeOK,favoritesOK,sortOK,subtreeOK,jumpOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden&&$("folder-path").hidden&&$("folder-crumbs").children.length===0;
+    return {rejected,memoryOnly,safeName,searchOK,summaryOK,emptyOK,resetOK,typeOK,favoritesOK,sortOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  denyProjects=true;
+  const failedPath=await evaluate(String.raw`(async()=>{
+    const $=id=>document.getElementById(id);
+    const wait=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("Denied navigation state timeout");};
+    $("access-token").value="fixture.test-token";$("connect-form").requestSubmit();
+    await wait(()=>$("entries").textContent.includes("Fixture space")&&!$("spaces").disabled);
+    $("entries").querySelector("button").click();
+    await wait(()=>$("entries").textContent.includes("Projects")&&!$("spaces").disabled);
+    [...$("entries").querySelectorAll("button")].find(b=>b.textContent==="Projects").click();
+    await wait(()=>$("graph-status").dataset.kind==="negative"&&!$("spaces").disabled);
+    const refused=$("files-title").textContent==="Projects"&&$("folder-crumbs").querySelector("[aria-current=location]").textContent==="Projects"&&$("entries").children.length===0&&$("folder-summary").hidden&&$("folder-search").disabled&&$("upload-panel").hidden&&$("workspace-panel").hidden;
+    [...$("folder-crumbs").querySelectorAll("button")].find(b=>b.textContent==="Fixture space").click();
+    await wait(()=>$("entries").textContent.includes("Projects")&&!$("spaces").disabled);
+    const recovered=$("files-title").textContent==="Fixture space"&&document.activeElement===$("files-title")&&!$("folder-summary").hidden;
+    $("folder-crumbs").querySelector("button").click();
+    await wait(()=>$("entries").textContent.includes("Fixture space")&&!$("spaces").disabled);
+    const rediscovered=$("folder-path").hidden&&$("folder-crumbs").children.length===0&&$("files-title").textContent==="Spaces";
+    $("disconnect").click();
+    return {refused,recovered,rediscovered};
+  })()`);
+  assert.deepEqual(failedPath,{refused:true,recovered:true,rediscovered:true});
+  console.log("Chromium breadcrumb navigation: direct ancestor, stale control, upload lock, denied listing, recovery, space discovery and teardown PASS");
   assert.equal(uploadInitiations,1);
   assert.deepEqual(uploadRequests,[["HEAD",null],["PATCH","0"],["PATCH","1048576"],["HEAD",null],["PATCH","1048577"]]);
   console.log("Chromium synthetic upload: exclusive POST, interrupted PATCH, offset recovery, and independent readback PASS");

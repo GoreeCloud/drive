@@ -15,6 +15,10 @@ The web and Android development applications are original Drive clients, not wra
 
 Refreshed the 46-file shared UI source inventory to protected-main revision 05a0ea1ceecf16668709de369d06835cc2371e33. Upstream GC UI quality, UI web and Slint availability workflows passed. Three consumed files changed (availability.js, components.css, elements.js): availability labels and accessible notification behavior. Original license and Android source are unchanged. Web now includes current-listing summaries, precise known-byte totals, distinct empty states and a clear-filters action. See ORGANIZATION.md. This update does not qualify production sign-in or release.
 
+### Folder navigation follow-up
+
+Added session-only accessible ancestor navigation with fresh Graph listing, upload-lock and disconnect safeguards. Corrected stale heading on failed navigation and guarded subtree jumps against repeating an existing ancestor. See ORGANIZATION.md. Existing transfer admission and protected-main UI currency checks are unchanged. Initial Chromium regression exposed a fixture timing assumption: the root heading and disabled Back control no longer imply completed enumeration. The test now waits for unlocked navigation and refreshed rows; the full browser suite passes, including denied listing recovery. Rollback: reviewed revert on the draft branch. No production changes.
+
 ## Development
 
 Web: Node 24, no package downloads. Run node --test apps/web/test/*.test.mjs and node apps/web/build.mjs, then serve only apps/web/dist on a private local HTTP loopback origin for development or HTTPS for a qualified deployment. WebCrypto needs a secure context. The current 32 MiB cap bounds whole-file browser buffering. No service worker, persistence, external runtime calls or telemetry. The integrity page never connects; the separate development explorer uses only explicit same-origin Graph GET requests.

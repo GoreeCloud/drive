@@ -37,3 +37,10 @@
 #subtree-results .drive-entry { align-items:start; }
 #subtree-results .drive-entry > span { min-width:0; overflow-wrap:anywhere; }
 #subtree-results .drive-entry > .gc-field__hint { flex:1 1 100%; }
+
+/* Session-only breadcrumb path; wrap long literal names on compact displays. */
+.drive-crumbs { display:flex; flex-wrap:wrap; align-items:center; gap:var(--gc-space-2); list-style:none; padding:0; margin-block:var(--gc-space-4); }
+.drive-crumbs > li { display:flex; align-items:center; gap:var(--gc-space-2); min-inline-size:0; max-inline-size:100%; }
+.drive-crumbs > li + li::before { content:""; border-inline-start:1px solid var(--gc-outline); align-self:stretch; }
+.drive-crumbs > li > * { min-inline-size:0; max-inline-size:100%; overflow-wrap:anywhere; white-space:normal; text-align:start; }
+.drive-crumbs [aria-current="location"] { font-weight:680; padding:var(--gc-space-2); }
