@@ -1,0 +1,52 @@
+# Backend-only import boundary
+
+Drive owns its first-party frontend under `apps/`; the upstream OpenCloud
+v9.3.0 import supplies storage and protocol engines, not the product UI.
+
+This first extraction removes the upstream React identity application source,
+translations, UI build scripts and Node manifests, the bundled OpenCloud web
+theme, and automatic upstream web downloads. The Go IDP implementation,
+storage, CS3/Graph/WebDAV, proxy, search, transfer, sharing, permissions and
+other service implementations, vendored libraries, licenses, and tests are
+retained. The service named `frontend` is a protocol engine, not a browser app.
+No file history is rewritten; the original upstream revision is documented
+in IMPORT.md.
+
+## Build and runtime boundary
+
+The empty embedded asset directories are required by the current Go embed
+contracts. The IDP and web Makefile node generation targets no longer
+download or build upstream UI. The root Dockerfile no longer uses the Node
+generation stage; it remains an unqualified development image recipe.
+No production runtime or container image is claimed.
+
+The Go web service retains API/configuration, branding and external asset
+interfaces. Compatible UI assets can be supplied explicitly through
+WEB_ASSET_CORE_PATH, WEB_ASSET_APPS_PATH and WEB_ASSET_THEMES_PATH; no
+bundled OpenCloud theme is supplied. Do not treat the old theme URL as
+a valid first-party UI. The first-party web and Android clients remain
+unchanged.
+
+The built-in identity provider requires reviewed compatible identifier
+assets including identifier/index.html under IDP_ASSET_PATH. Without them,
+its existing startup checks fail closed. Do not start the default all-service
+configuration as a deployment. A qualified external OIDC provider and
+explicit service configuration must be validated before a backend-only
+runtime is accepted. Preserve issuer, audience, authentication and
+authorization checks; do not enable insecure or demo authentication.
+The legacy scanner retains its runtime checks and now requires locally
+staged reviewed identity assets; it has not been requalified. No production
+credentials, data or services are used.
+
+## Verification and remaining work
+
+Test the exact backend compile, focused backend tests, existing first-party
+client tests, external asset behavior, and the new source boundary check.
+The full runtime, container builds, external identity, license inventory,
+complete service dependency closure, and all MIPS release gates remain
+separate. In particular, do not delete services, vendored packages, schema,
+or compatibility tests merely on the basis of their name. Remove additional
+services only after dependency and behavior evidence supports it.
+
+Rollback: reviewed revert of this scoped commit on the development branch.
+No production cutover or change to the authoritative OpenCloud store.

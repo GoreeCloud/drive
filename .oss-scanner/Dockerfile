@@ -1,17 +1,8 @@
 # Dockerfile OpenCloud for oss-scanner
 #
 
-# The IDP login page is a React app that the idp service embeds. Build it in its own stage.
-FROM node:24-trixie AS idp
-COPY services/idp /idp
-WORKDIR /idp
-RUN corepack enable \
-    && pnpm install --frozen-lockfile \
-    && pnpm build \
-    && cp src/images/favicon.svg src/images/icon-lilac.svg assets/identifier/static/ \
-    && rm -f assets/identifier/static/favicon.ico
-
-
+# This legacy scanner requires separately reviewed, locally staged IDP assets.
+# It must not fetch or rebuild the removed OpenCloud login UI.
 FROM golang:1.26-trixie
 ENV DEBIAN_FRONTEND=noninteractive \
     GOTOOLCHAIN=local \
@@ -32,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # scanner contract: the checkout lives inside the image, at /src
 COPY --chown=www-data:www-data . /src
 WORKDIR /src
-COPY --from=idp --chown=www-data:www-data /idp/assets/identifier /src/services/idp/assets/identifier
+RUN test -s /src/services/idp/assets/identifier/index.html
 
 # Create the config and data directories and set the correct user
 RUN mkdir config data && chown www-data config data

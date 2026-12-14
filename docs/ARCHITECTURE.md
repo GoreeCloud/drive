@@ -16,7 +16,7 @@ Preserve the tested upstream directory and Go package relationships during initi
 | docs/ | GoreeCloud architecture and product documentation plus retained upstream ADRs |
 | docs/upstream/ | Original README, contribution guidance and inactive GitHub configuration |
 
-The initial native clients have local file integrity functionality. Future connected capabilities consume authenticated service APIs (WebDAV, graph and supported sharing/transfer contracts), never access storage internals directly. Preserve authorization at the service boundary and test client interoperability. Upstream web assets and built-in identity UI remain compatibility components; the independent client foundations are implemented but not connected to the cloud.
+The initial native clients have local file integrity functionality. Future connected capabilities consume authenticated service APIs (WebDAV, graph and supported sharing/transfer contracts), never access storage internals directly. Preserve authorization at the service boundary and test client interoperability. The upstream web theme, automatic upstream UI acquisition and React login application have been removed. Go asset interfaces and identity/protocol services remain for explicit, independently qualified integration; see [backend boundary](BACKEND-BOUNDARY.md). The independent clients are development candidates, not production-qualified cloud clients.
 
 ## Mandatory Integrated Platform Systems
 

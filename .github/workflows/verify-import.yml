@@ -25,6 +25,8 @@ jobs:
           cache: false
       - name: Compile vendored backend
         run: go build -mod=vendor -tags disable_crypt -trimpath -o "$RUNNER_TEMP/goreecloud-drive" ./opencloud/cmd/opencloud
+      - name: External asset boundary tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 ./services/idp/pkg/assets ./services/web/pkg/assets ./services/web/pkg/theme
       - name: Focused configuration tests
         run: go test -mod=vendor -tags disable_crypt -count=1 ./pkg/config/envdecode/...
       - name: Conditional WebDAV download tests

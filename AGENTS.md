@@ -1,6 +1,6 @@
-# AGENTS.md - AI Assistant Guide for the OpenCloud server
+# AGENTS.md - AI Assistant Guide for GoreeCloud Drive
 
-This file holds conventions of this repository that are easy to miss when changing the code. Skills for specific tasks, such as bumping reva or web, are in `.agents/skills/`. For commit messages, branch names and pull requests, follow [CONTRIBUTING.md](CONTRIBUTING.md).
+This file holds conventions of this repository that are easy to miss when changing the code. The retained Reva maintenance guidance is in `.agents/skills/`. Do not restore or download the removed upstream frontend; follow [the backend boundary](docs/BACKEND-BOUNDARY.md) and use first-party clients in `apps/`. Preserve backend authorization, compatibility, licenses and existing tests. For commit messages, branch names and pull requests, follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Configuration options
 
