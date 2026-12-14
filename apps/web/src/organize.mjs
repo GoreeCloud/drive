@@ -28,10 +28,11 @@ export function organize(records,{query="",type="all",sort="name",onlyFavorites=
   return filtered.sort((a,b)=>{
     const group=Number(classify(b)==="folders")-Number(classify(a)==="folders");
     if(group)return group;
-    if(sort==="size"){
-      const av=a.size,bv=b.size;
+    if(sort==="size"||sort==="smallest"){
+      const validSize=r=>r.kind==="file"&&Number.isSafeInteger(r.size)&&r.size>=0?r.size:null;
+      const av=validSize(a),bv=validSize(b);
       if(av==null&&bv!=null)return 1;if(bv==null&&av!=null)return -1;
-      if(av!=null&&bv!=null&&av!==bv)return av>bv?-1:1;
+      if(av!=null&&bv!=null&&av!==bv)return (av>bv?-1:1)*(sort==="smallest"?-1:1);
     }
     const name=compare(fold(a.name),fold(b.name));
     return (sort==="reverse"?-name:name)||compare(a.id,b.id);

@@ -68,4 +68,13 @@ class OrganizeTest {
         assertFalse(validFolderPath(space,path+path.first()))
         assertFalse(validFolderPath(space,path+(0..63).map { FolderStep("item"+it,"Folder") }))
     }
+    @Test fun smallestKnownDirectFilesFirstAndStableTies() {
+        val extra = listOf(OrganizeItem("zero","zero","file",0),
+            OrganizeItem("negative","negative","file",-1), OrganizeItem("folder","A folder","folder",100),
+            OrganizeItem("tie","Café Report.PDF","file",8))
+        assertEquals(listOf("folder","b","zero","d","a","tie","c","f","negative","e"),
+            organizeItems(rows+extra,sort=FolderSort.Smallest).map { it.id })
+        assertEquals(listOf("folder","tie","zero","negative"),
+            organizeItems(extra,sort=FolderSort.Size).map { it.id })
+    }
 }

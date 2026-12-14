@@ -208,6 +208,8 @@ try {
     sort.value="size";sort.dispatchEvent(new Event("change"));
     const sorted=[...$("entries").children].map(row=>row.firstElementChild.textContent);
     const sortOK=sorted.join("|")==="Projects|Resume fixture|<img src=x>";
+    sort.value="smallest";sort.dispatchEvent(new Event("change"));
+    const smallestOK=[...$("entries").children].map(row=>row.firstElementChild.textContent).join("|")==="Projects|<img src=x>|Resume fixture";
     sort.value="name";sort.dispatchEvent(new Event("change"));
     $("subtree-query").value="nested report";
     $("subtree-form").requestSubmit();
@@ -288,9 +290,9 @@ try {
     const actualEmpty=$("folder-count").textContent==="0 of 0 items"&&!$("folder-empty").hidden&&$("folder-empty").textContent==="This folder is empty."&&$("clear-filters").hidden;
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden&&$("folder-path").hidden&&$("folder-crumbs").children.length===0;
-    return {rejected,memoryOnly,safeName,searchOK,summaryOK,emptyOK,resetOK,typeOK,favoritesOK,sortOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,memoryOnly,safeName,searchOK,summaryOK,emptyOK,resetOK,typeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
   denyProjects=true;
   const failedPath=await evaluate(String.raw`(async()=>{
     const $=id=>document.getElementById(id);

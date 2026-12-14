@@ -43,3 +43,9 @@ test("listing summary excludes folder and space aggregate sizes; empty is exact"
  assert.deepEqual(summarizeListing([{kind:"folder",size:100},{kind:"space",size:200},{kind:"other",size:300}]),{spaces:1,folders:1,files:0,other:1,unknownSizes:0,knownBytes:0n});
  assert.deepEqual(summarizeListing([]),{spaces:0,folders:0,files:0,other:0,unknownSizes:0,knownBytes:0n});
 });
+
+test("smallest known direct files first, unknown last, stable ties",()=>{
+ const extra=[{id:"zero",name:"zero",kind:"file",size:0},{id:"negative",name:"negative",kind:"file",size:-1},{id:"folder",name:"A folder",kind:"folder",size:100},{id:"tie",name:"Café Report.PDF",kind:"file",size:8}];
+ assert.deepEqual(ids(organize([...rows,...extra],{sort:"smallest"})),["folder","b","zero","d","a","tie","c","f","negative","e"]);
+ assert.deepEqual(ids(organize(extra,{sort:"size"})),["folder","tie","zero","negative"]);
+});

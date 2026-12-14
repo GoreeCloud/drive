@@ -10,7 +10,7 @@ internal enum class FolderType(val label: String) {
     Media("Audio & video"), Archives("Archives"), Other("Other")
 }
 internal enum class FolderSort(val label: String) {
-    Name("Name A–Z"), Reverse("Name Z–A"), Size("Largest first")
+    Name("Name A–Z"), Reverse("Name Z–A"), Size("Largest first"), Smallest("Smallest first")
 }
 internal data class OrganizeItem(val id: String, val name: String, val kind: String, val size: Long? = null)
 internal data class FavoriteKey(val space: String, val item: String)
@@ -45,10 +45,12 @@ internal fun organizeItems(items: List<OrganizeItem>, query: String = "", type: 
             (if (classifyItem(a) == FolderType.Folders) 1 else 0)
         if (group != 0) group
         else {
-            val sizeOrder = if (sort == FolderSort.Size) when {
-                a.size == null && b.size != null -> 1
-                a.size != null && b.size == null -> -1
-                a.size != null && b.size != null -> b.size.compareTo(a.size)
+            val av = a.size?.takeIf { a.kind == "file" && it >= 0 }
+            val bv = b.size?.takeIf { b.kind == "file" && it >= 0 }
+            val sizeOrder = if (sort == FolderSort.Size || sort == FolderSort.Smallest) when {
+                av == null && bv != null -> 1
+                av != null && bv == null -> -1
+                av != null && bv != null -> if (sort == FolderSort.Smallest) av.compareTo(bv) else bv.compareTo(av)
                 else -> 0
             } else 0
             val nameOrder = if (sort == FolderSort.Reverse) fold(b.name).compareTo(fold(a.name)) else fold(a.name).compareTo(fold(b.name))
