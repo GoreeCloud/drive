@@ -25,3 +25,11 @@ memory, performance, independent rebuilds, production crypto, license
 distribution review and release artifact signing remain separate gates.
 The upstream-derived Dockerfile is still not a qualified production
 packaging path.
+
+### Recorded comparison — phase seven
+
+Hosted run [49247576448, combined job 151509252582](https://github.com/GoreeCloud/drive/actions/runs/49247576448/job/151509252582), Go 1.26.0 Linux amd64, measured 159,285,656 standard bytes and 158,163,800 combined bytes, a difference of 1,121,856 bytes (0.7043%). The checked-out PR merge commit was `3e3932d6b16b42ae10b4c43a2628137a3a01c17b`, source tree `ae7093b22297a8f4cb70f2865895aec48ea3b737`, independently matched to extraction head `b8082263c8747e7259bf6f69e86ba967ba12d630`. Standard SHA-256 `96e3fbed0fc7c67e80eea3ab1512dcf2f702d720b890f8d03fe7fd7c53427abf`; combined SHA-256 `775c5a0a331462be6760997e2325f80565dc9c670ab080094b1aba0916892caa`. Both builds used the development-only disable_crypt tag. This is measured executable size, not memory or production performance.
+
+### Native LDAP crypt compatibility candidate
+
+An additional Linux CGO CI job omits the upstream disable_crypt tag while retaining drive_no_office and drive_no_web. It checks the existing libcrypt development prerequisite, vendored native crypt dependency, synthetic password verification (including wrong-password rejection), reduced runtime and proxy tests, compilation and dynamic linkage. It does not alter the standard development job, production configuration, identity policy, or credentials. This is compatibility testing of a retained library, not authorization to enable legacy password schemes or a production security qualification. No dependency version or vendored source changes. The job deliberately fails if the runner prerequisite is missing; it never silently falls back to the disabled build. Argon2 remains the existing password hashing scheme for newly created service credentials.

@@ -222,6 +222,51 @@ jobs:
             cat "$RUNNER_TEMP/backend-measurement.json"
             printf '```\n'
           } >> "$GITHUB_STEP_SUMMARY"
+  backend-native-crypt-compat:
+    name: backend-native-crypt-compat
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify native compatibility prerequisite and dependency closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /usr/include/crypt.h
+          dpkg-query -W libcrypt-dev
+          go list -mod=vendor -tags drive_no_office,drive_no_web -deps ./opencloud/cmd/opencloud > "$RUNNER_TEMP/native-crypt-deps"
+          grep -Fx github.com/amoghe/go-crypt "$RUNNER_TEMP/native-crypt-deps"
+          if grep -E '^github.com/opencloud-eu/opencloud/services/(collaboration|web)/pkg/command$' "$RUNNER_TEMP/native-crypt-deps"; then exit 1; fi
+      - name: Synthetic password and reduced registration compatibility
+        run: |
+          go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivecompat
+          go test -mod=vendor -tags drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivecompat ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
+      - name: Compile native-crypt compatibility candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-native-crypt-compat"
+          go build -mod=vendor -tags drive_no_office,drive_no_web -trimpath -o "$bin" ./opencloud/cmd/opencloud
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          go version -m "$bin" > "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F 'github.com/amoghe/go-crypt' "$RUNNER_TEMP/native-crypt-build-info"
+          ldd "$bin" > "$RUNNER_TEMP/native-crypt-linkage"
+          grep -F 'libcrypt.so' "$RUNNER_TEMP/native-crypt-linkage"
+          "$bin" --help > "$RUNNER_TEMP/native-crypt-help"
+          if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/native-crypt-help"; then exit 1; fi
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
   client-web:
     name: client-web
     runs-on: ubuntu-latest
