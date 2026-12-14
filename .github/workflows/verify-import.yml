@@ -268,6 +268,15 @@ jobs:
           "$bin" --help > "$RUNNER_TEMP/native-crypt-help"
           if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/native-crypt-help"; then exit 1; fi
           printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+      - name: Inventory direct native runtime requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-native-crypt-compat"
+          LC_ALL=C readelf --wide --program-headers --dynamic --version-info "$bin" > "$RUNNER_TEMP/native-elf-report.txt"
+          python3 -B scripts/drive/native_runtime_inventory.py --report "$RUNNER_TEMP/native-elf-report.txt" | tee "$RUNNER_TEMP/native-runtime-evidence.json"
+          jq -e '.interpreter == "/lib64/ld-linux-x86-64.so.2" and (.needed | index("libcrypt.so.1") != null) and (.needed | index("libc.so.6") != null) and (.has_embedded_search_path == false)' "$RUNNER_TEMP/native-runtime-evidence.json"
+          dpkg-query -W libc6 libcrypt1
       - name: Inventory retained native module license evidence
         shell: bash
         run: |

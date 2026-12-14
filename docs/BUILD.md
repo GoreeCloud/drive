@@ -84,3 +84,22 @@ nested/package-specific licenses, copied code and assets, Go standard
 library and native runtime components, source availability and
 distribution obligations separately before release. No dependency or
 license text is modified.
+
+### Direct native runtime evidence
+
+The native compatibility CI job also records GNU readelf program
+interpreter, direct DT_NEEDED library names, per-library ELF version
+requirements and embedded library-search-path presence from the
+already built executable, without executing it in the inspection step.
+It separately records the runner's libc6 and libcrypt1 package versions.
+The expected Linux amd64 interpreter, libc and libcrypt dependency
+and absence of embedded library search paths are checked. Existing
+native executable and linkage checks remain unchanged.
+
+This evidence is deliberately narrower than a complete runtime inventory:
+transitive dependencies, dynamically loaded modules, external programs,
+runtime data, filesystem and configuration behavior, minimum supported
+distribution, license obligations and vulnerabilities require separate
+qualification. The parser expects trusted English GNU readelf output from
+the build job, not arbitrary third-party executable input. A production
+container image or release is not created.
