@@ -121,3 +121,26 @@ delivery or security notifications without a qualified replacement.
 The development build retains `disable_crypt`; no production build or
 performance qualification is implied. Roll back by using the normal build
 or a reviewed revert.
+
+## Reduced-profile proxy configuration admission
+
+Both reduced build tags now refuse to start the proxy if its effective
+routing policies still reference the corresponding omitted registry
+service (eu.opencloud.web.web or eu.opencloud.web.collaboration). The
+check runs after the normal proxy configuration parser and before the
+proxy starts. It covers the default and additional policies resolved by
+the parser, including other named policies. The standard build is
+unchanged. This deliberately makes the default upstream routing policies
+incompatible with either reduced build, even when the runtime service
+selection is otherwise valid. Use a separately reviewed routing
+configuration that does not reference the omitted engines.
+
+Routes are not automatically removed or rewritten: doing so could
+change prefix matching, authentication, header forwarding, or fallback
+behavior. The check does not verify arbitrary static backends, alternate
+registry identities, route completeness, authorization or frontend
+hosting. The positive test fixtures are not deployment recipes. All
+normal proxy configuration validation continues to run first. The
+reduced profiles remain development candidates; external identity,
+complete authenticated request routing and storage behavior need
+independent qualification.
