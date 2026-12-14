@@ -378,7 +378,7 @@ jobs:
         run: |
           cmp LICENSE apps/android/app/src/main/assets/licenses/Drive-Apache-2.0.txt
           cmp third_party/gc-ui/LICENSE apps/android/app/src/main/assets/licenses/GC-UI-MIT.txt
-          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2
+          python3 -B scripts/drive/android_ci_build.py
       - name: Verify APK and permission boundary
         shell: bash
         run: |

@@ -159,3 +159,16 @@ evidence, not independent provenance. A recipient must obtain an expected
 digest through a trusted separate channel. This is not a signature,
 publisher authentication, a recovery/install tool or production approval.
 Only trusted, quiescent inputs are supported.
+
+### Bounded Android CI dependency-resolution retry
+
+The Android CI job runs its original pinned Gradle tasks through
+android_ci_build.py. It retries once after 15 seconds only when the
+observed Kotlin Compose 2.2.10 plugin marker resolution failure occurs
+in the root Android build file before any task output. All other
+failures, including compilation and unit test failures, return the
+original result without a retry. The second result is authoritative;
+both attempt logs remain visible. No dependency pin, repository,
+test selection, APK check or cache trust policy changes. This mitigates
+the recurring hosted resolution failure, not its unconfirmed upstream
+cause. Actual hosted retry behavior requires CI observation.
