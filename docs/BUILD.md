@@ -33,3 +33,27 @@ Hosted run [49247576448, combined job 151509252582](https://github.com/GoreeClou
 ### Native LDAP crypt compatibility candidate
 
 An additional Linux CGO CI job omits the upstream disable_crypt tag while retaining drive_no_office and drive_no_web. It checks the existing libcrypt development prerequisite, vendored native crypt dependency, synthetic password verification (including wrong-password rejection), reduced runtime and proxy tests, compilation and dynamic linkage. It does not alter the standard development job, production configuration, identity policy, or credentials. This is compatibility testing of a retained library, not authorization to enable legacy password schemes or a production security qualification. No dependency version or vendored source changes. The job deliberately fails if the runner prerequisite is missing; it never silently falls back to the disabled build. Argon2 remains the existing password hashing scheme for newly created service credentials.
+
+### Private native backend packaging rehearsal
+
+The native-crypt compatibility job creates and independently reads back a
+private, unsigned USTAR archive in runner temporary storage. Its exact
+inventory is bin/opencloud, LICENSE and BUILD.json; no configuration,
+frontend, storage data or credentials are included. The executable is
+the already tested Linux amd64 CGO candidate. The workflow checks its Go
+build metadata before supplying the checkout revision and toolchain.
+The Python helper uses fixed member order, modes, zero timestamps and
+numeric ownership, verifies all three members against the trusted build
+inputs, and refuses pre-existing output paths. Verification never extracts
+files. A failed creation may leave an incomplete archive; do not use it.
+The archive is not uploaded, installed or distributed.
+
+Identical input bytes and metadata yield identical archive bytes. This is
+not independent executable reproducibility or signed provenance. The
+helper expects trusted, quiescent runner inputs and its own archive, not
+untrusted package files. It does not establish ELF identity on its own,
+dependency authenticity, complete third-party license notices, or runtime
+compatibility. A compatible C runtime and libcrypt are still required and
+are not bundled. Production container base selection, runtime package
+inventory, vulnerability and license review, external identity and storage
+qualification, and release acceptance remain outstanding.

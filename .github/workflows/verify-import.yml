@@ -268,6 +268,21 @@ jobs:
           "$bin" --help > "$RUNNER_TEMP/native-crypt-help"
           if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/native-crypt-help"; then exit 1; fi
           printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+      - name: Rehearse private native backend packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-native-crypt-compat"
+          bundle="$RUNNER_TEMP/drive-native-development.tar"
+          revision=$(git rev-parse HEAD)
+          toolchain=$(go version)
+          grep -F 'CGO_ENABLED=1' "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F 'GOOS=linux' "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F 'GOARCH=amd64' "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F -- '-tags=drive_no_office,drive_no_web' "$RUNNER_TEMP/native-crypt-build-info"
+          python3 -B scripts/drive/package_backend.py create --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
+          python3 -B scripts/drive/package_backend.py verify --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
+          tar -tvf "$bundle"
   client-web:
     name: client-web
     runs-on: ubuntu-latest
