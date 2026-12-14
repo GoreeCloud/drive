@@ -19,9 +19,11 @@ MAX_MANIFEST = 16384
 SHA = re.compile(r"[0-9a-f]{64}")
 
 
-def inspect(bundle, expected_sha):
+def inspect(bundle, expected_sha, expected_revision=None):
     if not SHA.fullmatch(expected_sha):
         raise ValueError("expected independently obtained archive SHA-256")
+    if expected_revision is not None and not re.fullmatch(r"[0-9a-f]{40}", expected_revision):
+        raise ValueError("expected full checkout revision SHA")
     bounded_file(bundle, MAX_BINARY + MAX_LICENSE + 65536)
     actual = measure(bundle)
     if actual["sha256"] != expected_sha:
@@ -45,6 +47,8 @@ def inspect(bundle, expected_sha):
                 or not re.fullmatch(r"[0-9a-f]{40}", meta.get("source_revision", ""))
                 or not re.fullmatch(r"go version go[0-9.]+ linux/amd64", meta.get("toolchain", ""))):
             raise ValueError("unexpected build manifest")
+        if expected_revision is not None and meta["source_revision"] != expected_revision:
+            raise ValueError("source revision mismatch")
         for key, entry in zip(("binary", "license"), entries):
             with archive.extractfile(entry) as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -60,9 +64,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--expected-sha256", required=True)
+    parser.add_argument("--expected-revision", help="independently reviewed full checkout commit SHA")
     args = parser.parse_args()
     try:
-        print(json.dumps(inspect(args.bundle, args.expected_sha256), sort_keys=True))
+        print(json.dumps(inspect(args.bundle, args.expected_sha256, args.expected_revision), sort_keys=True))
     except (OSError, ValueError, TypeError, tarfile.TarError) as error:
         print(f"bundle inspection refused: {error}", file=sys.stderr)
         return 1

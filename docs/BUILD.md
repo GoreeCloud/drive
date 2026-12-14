@@ -172,3 +172,12 @@ both attempt logs remain visible. No dependency pin, repository,
 test selection, APK check or cache trust policy changes. This mitigates
 the recurring hosted resolution failure, not its unconfirmed upstream
 cause. Actual hosted retry behavior requires CI observation.
+
+### Expected source identity for package inspection
+
+An optional --expected-revision argument compares the independently
+reviewed full checkout SHA against the archive's build manifest, in
+addition to the required expected archive digest and existing member
+checks. CI supplies the actual checkout revision. Older digest-only
+inspection remains available. A matching revision claim is not signed
+provenance or proof that the executable was compiled from that source.

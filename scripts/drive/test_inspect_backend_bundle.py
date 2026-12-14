@@ -59,6 +59,16 @@ class InspectBackendBundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "member digest"):
             inspect(self.archive, measure(self.archive)["sha256"])
 
+    def test_independently_expected_revision(self):
+        self.assertTrue(inspect(self.archive, self.digest, REV)["verified"])
+        with self.assertRaisesRegex(ValueError, "source revision mismatch"):
+            inspect(self.archive, self.digest, "b"*40)
+
+    def test_invalid_expected_revision_refused(self):
+        for revision in ("", "a"*39, "A"*40):
+            with self.subTest(revision=revision), self.assertRaises(ValueError):
+                inspect(self.archive, self.digest, revision)
+
     def test_invalid_digest_refused(self):
         with self.assertRaises(ValueError):
             inspect(self.archive, "")

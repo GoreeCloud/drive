@@ -314,7 +314,7 @@ jobs:
           python3 -B scripts/drive/package_backend.py create --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
           python3 -B scripts/drive/package_backend.py verify --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
           digest=$(sha256sum "$bundle" | cut -d' ' -f1)
-          python3 -B scripts/drive/inspect_backend_bundle.py --bundle "$bundle" --expected-sha256 "$digest"
+          python3 -B scripts/drive/inspect_backend_bundle.py --bundle "$bundle" --expected-sha256 "$digest" --expected-revision "$revision"
           tar -tvf "$bundle"
   client-web:
     name: client-web
