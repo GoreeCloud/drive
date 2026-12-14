@@ -7,7 +7,7 @@ import java.util.Locale
 
 internal enum class FolderType(val label: String) {
     All("All items"), Folders("Folders"), Documents("Documents"), Images("Images"),
-    Media("Audio & video"), Archives("Archives"), Other("Other")
+    Media("Audio & video"), Archives("Archives"), Other("Other"), Empty("Empty files"), UnknownSize("Unknown file size")
 }
 internal enum class FolderSort(val label: String) {
     Name("Name A–Z"), Reverse("Name Z–A"), Size("Largest first"), Smallest("Smallest first")
@@ -32,12 +32,20 @@ internal fun classifyItem(item: OrganizeItem): FolderType {
 internal fun toggleFavorite(favorites: Set<FavoriteKey>, key: FavoriteKey): Set<FavoriteKey>? =
     if (key in favorites) favorites - key else if (favorites.size >= 5000) null else favorites + key
 
+private fun knownSize(item: OrganizeItem): Long? = item.size?.takeIf { item.kind == "file" && it >= 0 }
+private fun matchesType(item: OrganizeItem, type: FolderType): Boolean = when (type) {
+    FolderType.All -> true
+    FolderType.Empty -> knownSize(item) == 0L
+    FolderType.UnknownSize -> item.kind == "file" && knownSize(item) == null
+    else -> classifyItem(item) == type
+}
+
 internal fun organizeItems(items: List<OrganizeItem>, query: String = "", type: FolderType = FolderType.All,
     sort: FolderSort = FolderSort.Name, onlyFavorites: Boolean = false,
     favorites: Set<FavoriteKey> = emptySet(), space: String = ""): List<OrganizeItem> {
     val words = fold(query.take(256)).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     return items.filter { item ->
-        (type == FolderType.All || classifyItem(item) == type) &&
+        matchesType(item, type) &&
             (!onlyFavorites || FavoriteKey(space, item.id) in favorites) &&
             words.all { fold(item.name).contains(it) }
     }.sortedWith { a, b ->
@@ -45,8 +53,8 @@ internal fun organizeItems(items: List<OrganizeItem>, query: String = "", type: 
             (if (classifyItem(a) == FolderType.Folders) 1 else 0)
         if (group != 0) group
         else {
-            val av = a.size?.takeIf { a.kind == "file" && it >= 0 }
-            val bv = b.size?.takeIf { b.kind == "file" && it >= 0 }
+            val av = knownSize(a)
+            val bv = knownSize(b)
             val sizeOrder = if (sort == FolderSort.Size || sort == FolderSort.Smallest) when {
                 av == null && bv != null -> 1
                 av != null && bv == null -> -1

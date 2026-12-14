@@ -457,7 +457,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                         enabled = filtersEnabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Search current folder") })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OrganizationMenu("Type: " + type.label, FolderType.entries.map { it.label }, filtersEnabled) { type = FolderType.entries[it] }
+                        OrganizationMenu("Filter: " + type.label, FolderType.entries.map { it.label }, filtersEnabled) { type = FolderType.entries[it] }
                         OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, filtersEnabled) { sort = FolderSort.entries[it] }
                     }
                     FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly },
@@ -478,7 +478,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                         if (query.isNotEmpty() || type != FolderType.All || sort != FolderSort.Name || favoritesOnly)
                             TextButton(enabled = filtersEnabled, onClick = { if (filtersEnabled) resetLocalFilters() }) { Text("Clear filters") }
                     }
-                    Text("Filters use file extensions. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
+                    Text("File categories use extensions. Size filters use known direct file sizes. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
                 }
                 if (currentSpace != null) {
                     item {

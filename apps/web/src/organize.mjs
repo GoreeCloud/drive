@@ -21,16 +21,22 @@ export function toggleFavorite(favorites,key){
   if(favorites.size>=MAX_FAVORITES)return false;
   favorites.add(key);return true;
 }
+const knownSize=r=>r.kind==="file"&&Number.isSafeInteger(r.size)&&r.size>=0?r.size:null;
+function matchesType(r,type){
+  if(type==="all")return true;
+  if(type==="empty")return knownSize(r)===0;
+  if(type==="unknown-size")return r.kind==="file"&&knownSize(r)===null;
+  return classify(r)===type;
+}
 export function organize(records,{query="",type="all",sort="name",onlyFavorites=false,favorites=new Set(),space=""}={}){
   const words=fold(query.slice(0,256)).trim().split(/\s+/u).filter(Boolean);
-  const filtered=records.filter(r=>(type==="all"||classify(r)===type)&&
+  const filtered=records.filter(r=>matchesType(r,type)&&
     (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&words.every(w=>fold(r.name).includes(w)));
   return filtered.sort((a,b)=>{
     const group=Number(classify(b)==="folders")-Number(classify(a)==="folders");
     if(group)return group;
     if(sort==="size"||sort==="smallest"){
-      const validSize=r=>r.kind==="file"&&Number.isSafeInteger(r.size)&&r.size>=0?r.size:null;
-      const av=validSize(a),bv=validSize(b);
+      const av=knownSize(a),bv=knownSize(b);
       if(av==null&&bv!=null)return 1;if(bv==null&&av!=null)return -1;
       if(av!=null&&bv!=null&&av!==bv)return (av>bv?-1:1)*(sort==="smallest"?-1:1);
     }

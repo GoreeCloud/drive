@@ -77,4 +77,11 @@ class OrganizeTest {
         assertEquals(listOf("folder","tie","zero","negative"),
             organizeItems(extra,sort=FolderSort.Size).map { it.id })
     }
+    @Test fun emptyAndUnknownSizeAreDistinctFileFilters() {
+        val extra = listOf(OrganizeItem("zero","zero","file",0),
+            OrganizeItem("invalid","invalid","file",-1), OrganizeItem("folder0","folder","folder",0))
+        assertEquals(listOf("zero"), organizeItems(rows+extra,type=FolderType.Empty).map { it.id })
+        assertEquals(listOf("invalid","e"), organizeItems(rows+extra,type=FolderType.UnknownSize).map { it.id })
+        assertTrue(organizeItems(rows+extra,query="missing",type=FolderType.Empty).isEmpty())
+    }
 }

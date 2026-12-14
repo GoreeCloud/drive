@@ -49,3 +49,10 @@ test("smallest known direct files first, unknown last, stable ties",()=>{
  assert.deepEqual(ids(organize([...rows,...extra],{sort:"smallest"})),["folder","b","zero","d","a","tie","c","f","negative","e"]);
  assert.deepEqual(ids(organize(extra,{sort:"size"})),["folder","tie","zero","negative"]);
 });
+
+test("empty and unknown size filters distinguish files from folders and unsupported items",()=>{
+ const extra=[{id:"zero",name:"zero",kind:"file",size:0},{id:"invalid",name:"invalid",kind:"file",size:-1},{id:"folder0",name:"folder",kind:"folder",size:0}];
+ assert.deepEqual(ids(organize([...rows,...extra],{type:"empty"})),["zero"]);
+ assert.deepEqual(ids(organize([...rows,...extra],{type:"unknown-size"})),["invalid","e"]);
+ assert.deepEqual(ids(organize([...rows,...extra],{type:"empty",query:"missing"})),[]);
+});
