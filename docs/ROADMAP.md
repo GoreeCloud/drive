@@ -13,4 +13,6 @@ to GUI clients. Share the synchronization core with the Linux desktop
 client; include durable recovery, selective sync, conflict protection,
 unattended service lifecycle and advanced/intelligent/AI capabilities.
 See [Headless sync](HEADLESS-SYNC.md) for the development checkpoint and
-acceptance matrix; Plane remains the task authority.
+acceptance matrix; OpenCloud Task Projects is the interim task authority.
+
+Founder-required [folder colors, advanced search, secure sharing and collaboration](ORGANIZE-SEARCH-SHARE-COLLABORATE.md) are explicit product workstreams.

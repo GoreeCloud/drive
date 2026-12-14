@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {organize,classify,favoriteKey,toggleFavorite,summarizeListing} from "../src/organize.mjs";
+import {organize,classify,favoriteKey,toggleFavorite,summarizeListing,FOLDER_COLORS,setFolderColor,folderColor} from "../src/organize.mjs";
 const rows=[{id:"a",name:"Café Report.PDF",kind:"file",size:8},{id:"b",name:"Photos",kind:"folder"},
  {id:"c",name:"PHOTO.jpg",kind:"file",size:12},{id:"d",name:"report archive.ZIP",kind:"file",size:2},
  {id:"e",name:"unknown",kind:"file",size:null},{id:"f",name:"archive.zip",kind:"other"}];
@@ -63,4 +63,25 @@ test("empty-file summary counts only visible known zero-byte files",()=>{
  assert.equal(empty.files,1);assert.equal(empty.emptyFiles,1);assert.equal(empty.knownBytes,0n);assert.equal(empty.unknownSizes,0);
  const unknown=summarizeListing(organize(items,{type:"unknown-size"}));
  assert.equal(unknown.files,2);assert.equal(unknown.emptyFiles,0);assert.equal(unknown.unknownSizes,2);
+});
+
+test("sixteen unique session folder colors, scope and reset",()=>{
+ const colors=new Map(), folder=rows[1];
+ assert.equal(FOLDER_COLORS.length,16);assert.equal(new Set(FOLDER_COLORS).size,16);
+ for(const color of FOLDER_COLORS){
+   assert.equal(setFolderColor(colors,"space",folder,color),true);
+   assert.equal(folderColor(colors,"space",folder),color);
+ }
+ assert.equal(folderColor(colors,"other",folder),"");
+ assert.equal(setFolderColor(colors,"space",rows[0],"red"),false);
+ assert.equal(setFolderColor(colors,"space",folder,"invalid"),false);
+ assert.equal(setFolderColor(colors,"space",folder,""),true);
+ assert.equal(folderColor(colors,"space",folder),"");
+});
+test("bounded folder annotations allow replacement and clearing",()=>{
+ const colors=new Map(Array.from({length:5000},(_,i)=>[String(i),"red"]));
+ assert.equal(setFolderColor(colors,"space",rows[1],"blue"),false);
+ colors.delete("0");assert.equal(setFolderColor(colors,"space",rows[1],"blue"),true);
+ assert.equal(setFolderColor(colors,"space",rows[1],"pink"),true);
+ assert.equal(setFolderColor(colors,"space",rows[1],""),true);
 });

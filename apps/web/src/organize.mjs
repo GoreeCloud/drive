@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 const MAX_FAVORITES=5000;
+export const FOLDER_COLORS=Object.freeze(["red","coral","orange","amber","yellow","lime","green","mint","teal","cyan","sky","blue","indigo","purple","pink","slate"]);
+export function setFolderColor(colors,space,record,color){
+  if(!space||record.kind!=="folder"||typeof record.id!=="string"||!record.id)return false;
+  const key=favoriteKey(space,record);
+  if(color===""){colors.delete(key);return true;}
+  if(!FOLDER_COLORS.includes(color)||(!colors.has(key)&&colors.size>=5000))return false;
+  colors.set(key,color);return true;
+}
+export function folderColor(colors,space,record){
+  return space&&record.kind==="folder"?colors.get(favoriteKey(space,record))||"":"";
+}
+
 const fold=value=>value.normalize("NFC").toLowerCase();
 const compare=(a,b)=>a<b?-1:a>b?1:0;
 const extensions={
