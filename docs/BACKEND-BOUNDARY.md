@@ -171,3 +171,36 @@ Tests cover deterministic YAML, the real configuration binder,
 retained-route field parity, router selection for Graph, WebDAV,
 status and discovery, and absence of omitted routes in the combined
 profile. Runtime proxy admission is independently tested.
+
+## Remaining engine dependency assessment
+
+At extraction head 415e202d3ee8ed400d46d11ef7153479b4ef79f2,
+offline Go 1.27.5 Linux amd64 inventories contain 2,412 standard and
+2,383 combined packages. The new comparison helper reports exact added
+and removed package paths and per-service namespace counts. It runs
+alongside the existing CI closure checks, without replacing them.
+The combined profile retains two web and two collaboration packages
+for configuration compatibility; their service commands are excluded.
+These are compile-time package counts, not a list of running services.
+
+The app-provider and app-registry namespaces each retain six packages.
+Keep both engines for now. The gateway configuration explicitly references
+the app registry and its retained Reva implementation delegates provider
+discovery and MIME-type selection to that service. The protocol frontend
+advertises /app/list and retains the app-provider HTTP adapter. Removing
+either service requires explicit capability and behavioral qualification
+rather than treating it as legacy browser UI.
+
+OCM retains six packages. Its service documentation describes federated
+sharing, invitation and trust handling; the frontend config explicitly
+distinguishes advertised federation capability from backend behavior.
+Graph also supports OCM sharee inclusion. Keep OCM until federation,
+sharing and compatibility requirements and their runtime behavior have
+been assessed. Do not interpret a disabled client-facing capability as
+proof that its backend is safely removable.
+
+The combined profile retains the frontend, gateway, Graph and WebDAV
+namespace counts (6, 6, 20 and 19 respectively). No service, route,
+authorization rule or dependency version is changed by the inventory
+helper. Runtime availability, feature coverage, license review and MIPS
+qualification remain distinct.

@@ -183,6 +183,7 @@ jobs:
           if grep -Ev '^(github.com/opencloud-eu/opencloud/services/web(/|$)|golang.org/x/net/html(/atom)?$)' "$RUNNER_TEMP/web-removed"; then exit 1; fi
           if grep -v '^github.com/opencloud-eu/opencloud/services/collaboration/' "$RUNNER_TEMP/office-removed"; then exit 1; fi
           wc -l "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps"
+          python3 -B scripts/drive/compare_dependency_closure.py --standard "$RUNNER_TEMP/full-deps" --reduced "$RUNNER_TEMP/combined-deps" | tee "$RUNNER_TEMP/dependency-closure.json"
       - name: Independent and combined registration tests
         run: |
           go test -mod=vendor -tags disable_crypt,drive_no_web -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
