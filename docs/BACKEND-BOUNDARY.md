@@ -144,3 +144,30 @@ normal proxy configuration validation continues to run first. The
 reduced profiles remain development candidates; external identity,
 complete authenticated request routing and storage behavior need
 independent qualification.
+
+## Offline routing policy candidate
+
+The `routing candidate --profile no-legacy-ui` CLI prints a review-only
+`proxy.yaml` policy fragment to stdout, with a review notice on stderr.
+It works without reading installed config, contacting services or
+writing a file. The other explicit profiles are `no-web` and
+`no-office`. No default profile is selected. This tool uses the bundled
+upstream policy defaults, not an existing installation's customized
+configuration. It is not a migration or deployment tool.
+
+The combined candidate excludes exactly five original routes to the
+omitted web and office registry services. It preserves the order and all
+fields of every retained route, including authentication and token
+forwarding flags. No root fallback is added to the web-free candidate.
+Unmatched paths are refused by the existing router (its middleware
+currently returns HTTP 500, not a first-party 404 page). Frontend
+assets must be served by a separately qualified host. Preserve custom
+policies and configuration outside this fragment; do not overwrite an
+existing proxy.yaml wholesale. The candidate does not resolve services
+or qualify external identity, full authentication, custom routes,
+network topology, data access or production deployment.
+
+Tests cover deterministic YAML, the real configuration binder,
+retained-route field parity, router selection for Graph, WebDAV,
+status and discovery, and absence of omitted routes in the combined
+profile. Runtime proxy admission is independently tested.

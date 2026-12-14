@@ -26,7 +26,7 @@ jobs:
       - name: Compile vendored backend
         run: go build -mod=vendor -tags disable_crypt -trimpath -o "$RUNNER_TEMP/goreecloud-drive" ./opencloud/cmd/opencloud
       - name: Full office registration regression
-        run: go test -mod=vendor -tags disable_crypt -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser
+        run: go test -mod=vendor -tags disable_crypt -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
       - name: External asset boundary tests
         run: go test -mod=vendor -tags disable_crypt -count=1 ./services/idp/pkg/assets ./services/web/pkg/assets ./services/web/pkg/theme
       - name: Focused configuration tests
@@ -135,7 +135,7 @@ jobs:
           wc -l "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/reduced-deps" "$RUNNER_TEMP/removed-deps"
       - name: Reduced runtime registration tests and development compile
         run: |
-          go test -mod=vendor -tags disable_crypt,drive_no_office -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser
+          go test -mod=vendor -tags disable_crypt,drive_no_office -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
           go build -mod=vendor -tags disable_crypt,drive_no_office -trimpath -o "$RUNNER_TEMP/goreecloud-drive-no-office" ./opencloud/cmd/opencloud
       - name: Reduced CLI smoke
         shell: bash
@@ -185,8 +185,8 @@ jobs:
           wc -l "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps"
       - name: Independent and combined registration tests
         run: |
-          go test -mod=vendor -tags disable_crypt,drive_no_web -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser
-          go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser
+          go test -mod=vendor -tags disable_crypt,drive_no_web -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
+          go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
       - name: Compile and smoke-test combined development profile
         shell: bash
         run: |
@@ -195,6 +195,12 @@ jobs:
           go build -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -trimpath -o "$bin" ./opencloud/cmd/opencloud
           "$bin" --version | grep -F "GoreeCloud Drive"
           "$bin" --help > "$RUNNER_TEMP/combined-help"
+          "$bin" routing candidate --profile no-legacy-ui > "$RUNNER_TEMP/proxy-candidate.yaml"
+          test -s "$RUNNER_TEMP/proxy-candidate.yaml"
+          grep -F 'service: eu.opencloud.web.graph' "$RUNNER_TEMP/proxy-candidate.yaml"
+          if grep -E 'service: eu.opencloud.web.(web|collaboration)$' "$RUNNER_TEMP/proxy-candidate.yaml"; then exit 1; fi
+          if "$bin" routing candidate --profile invalid > "$RUNNER_TEMP/invalid-candidate.yaml"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/invalid-candidate.yaml"
           if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/combined-help"; then exit 1; fi
           for command in server graph webdav gateway storage-users integrity sync; do
             grep -E "^[[:space:]]+$command[[:space:]]" "$RUNNER_TEMP/combined-help"
