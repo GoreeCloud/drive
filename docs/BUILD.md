@@ -57,3 +57,30 @@ compatibility. A compatible C runtime and libcrypt are still required and
 are not bundled. Production container base selection, runtime package
 inventory, vulnerability and license review, external identity and storage
 qualification, and release acceptance remain outstanding.
+
+### Retained native module license evidence
+
+The native reduced profile's actual Go dependency listing supplies module
+paths, versions and replacement identities to an offline inventory helper.
+It records root-level LICENSE, LICENCE, COPYING and NOTICE candidates
+(case-insensitive filenames), their byte lengths and SHA-256 digests.
+Missing root-level candidates are explicitly reported, not interpreted as
+unlicensed code. The full JSON remains in runner temporary storage; only
+aggregate evidence is logged. The helper expects a trusted vendored tree
+and a reviewed Go module inventory.
+
+Local Go 1.27.5 Linux amd64 at parent head 29dede0ca44f50e6c013fa37583c7556230b3145:
+327 compiled third-party modules, four versioned replacements, 327
+modules with root-level candidates, 351 candidate files. These numbers
+are toolchain/profile-dependent. The hosted phase-fourteen native
+packaging job 151663053181 succeeded with an actual 158,172,736-byte
+executable and a 158,197,760-byte private archive (SHA-256
+c098e6be94c83d74049b9196cb1133bb35d31a14e1474536bbcf6e8cc21847cd).
+The archive was not uploaded or distributed.
+
+This inventory is not legal clearance, an SBOM, vulnerability analysis
+or a complete notice bundle. Review actual terms, fork provenance,
+nested/package-specific licenses, copied code and assets, Go standard
+library and native runtime components, source availability and
+distribution obligations separately before release. No dependency or
+license text is modified.

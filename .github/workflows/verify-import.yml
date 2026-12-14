@@ -268,6 +268,13 @@ jobs:
           "$bin" --help > "$RUNNER_TEMP/native-crypt-help"
           if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/native-crypt-help"; then exit 1; fi
           printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+      - name: Inventory retained native module license evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          go list -mod=vendor -tags drive_no_office,drive_no_web -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{"\t"}}{{.Version}}{{"\t"}}{{if .Replace}}{{.Replace.Path}}{{"\t"}}{{.Replace.Version}}{{else}}-{{"\t"}}-{{end}}{{end}}{{end}}' ./opencloud/cmd/opencloud | sed '/^$/d' | sort -u > "$RUNNER_TEMP/native-modules.tsv"
+          python3 -B scripts/drive/module_license_inventory.py --vendor vendor --modules "$RUNNER_TEMP/native-modules.tsv" > "$RUNNER_TEMP/native-license-evidence.json"
+          jq 'del(.modules)' "$RUNNER_TEMP/native-license-evidence.json"
       - name: Rehearse private native backend packaging
         shell: bash
         run: |
