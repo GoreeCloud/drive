@@ -206,6 +206,22 @@ jobs:
             grep -E "^[[:space:]]+$command[[:space:]]" "$RUNNER_TEMP/combined-help"
           done
           printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+      - name: Measure comparable backend development executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          standard="$RUNNER_TEMP/goreecloud-drive-comparison-standard"
+          reduced="$RUNNER_TEMP/goreecloud-drive-no-legacy-ui"
+          go build -mod=vendor -tags disable_crypt -trimpath -o "$standard" ./opencloud/cmd/opencloud
+          "$standard" --version | grep -F "GoreeCloud Drive"
+          python3 -B scripts/drive/measure_backend.py --standard "$standard" --reduced "$reduced" --revision "$(git rev-parse HEAD)" --toolchain "$(go version)" | tee "$RUNNER_TEMP/backend-measurement.json"
+          {
+            printf '### Development executable comparison\n\n'
+            printf 'Same checkout, runner and Go toolchain; unsigned, compile-only evidence.\n\n'
+            printf '```json\n'
+            cat "$RUNNER_TEMP/backend-measurement.json"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
   client-web:
     name: client-web
     runs-on: ubuntu-latest
