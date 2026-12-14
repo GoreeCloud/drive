@@ -36,3 +36,9 @@ engine and first-party client integration before claiming collaborative editing.
 ### Current-folder metadata query checkpoint
 
 Both clients now recognize unquoted color:purple (any of the sixteen palette names), color:default, and ext:pdf (exact final extension, ASCII letters/digits, 1–16 characters). Negation is supported within the corresponding folder or file category. Quoted qualifiers remain literal name phrases. Invalid recognized qualifiers return no matches. Colors are session-local, scoped to the currently admitted space and folder; extensions are filename metadata, not MIME/content validation. Changing a matching color refreshes visible results. Existing filters combine with these terms. No additional backend query or indexing occurs.
+
+### Exact size range and persistence admission
+
+Current-folder queries now accept inclusive minbytes: and maxbytes: decimal byte bounds, alone or together with names and existing qualifiers. Both clients use the same exact integer query range 0 through 9007199254740991; unknown sizes, folders and sizes outside that common range never satisfy size predicates, including negated predicates. No recursive size calculation or new backend request.
+
+Durable personal metadata is gated on verified Identity account binding (issuer and immutable account identity), opt-in persistence, account-switch isolation, explicit removal, authorized-resource revalidation, and qualified Open Sync integration. The current development bearer-token sessions do not supply that qualification; neither token strings nor manually entered account names are acceptable persistence keys. Sharing and collaboration must use server-enforced permissions and verified Identity; no live invitation, link creation, role mutation or external editor setup has been performed.

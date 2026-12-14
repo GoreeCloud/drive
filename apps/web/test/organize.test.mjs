@@ -111,3 +111,15 @@ test("color and extension queries are scoped and composable",()=>{
  assert.deepEqual(ids(organize(rows,{query:"ext:"})),[]);
  assert.deepEqual(ids(organize([{id:"literal",kind:"file",name:"color:purple"}],{query:'"color:purple"'})),["literal"]);
 });
+
+test("inclusive byte ranges only match known cross-platform safe file sizes",()=>{
+ const extra=[{id:"zero",kind:"file",name:"zero.pdf",size:0},{id:"big",kind:"file",name:"big",size:Number.MAX_SAFE_INTEGER},{id:"invalid",kind:"file",name:"invalid",size:Number.MAX_SAFE_INTEGER+1},{id:"folder",kind:"folder",name:"folder",size:8}];
+ const all=[...rows,...extra], search=query=>ids(organize(all,{query}));
+ assert.deepEqual(search("minbytes:2 maxbytes:8"),["a","d"]);
+ assert.deepEqual(search("maxbytes:0"),["zero"]);
+ assert.deepEqual(search("minbytes:9007199254740991"),["big"]);
+ assert.deepEqual(search("report minbytes:2 ext:pdf"),["a"]);
+ assert.deepEqual(search("-minbytes:8"),["d","zero"]);
+ for(const q of ["minbytes:","maxbytes:-1","minbytes:1.5","minbytes:9007199254740992","-maxbytes:bad","minbytes:8 maxbytes:2"])
+   assert.deepEqual(search(q),[]);
+});

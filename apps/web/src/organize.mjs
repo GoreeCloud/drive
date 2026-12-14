@@ -67,6 +67,9 @@ function parseNameQuery(query){
       }else if(value.startsWith("ext:")){
         field="ext";value=value.slice(4);
         if(!/^[a-z0-9]{1,16}$/.test(value))return null;
+      }else if(value.startsWith("minbytes:")||value.startsWith("maxbytes:")){
+        field=value.slice(0,8);value=value.slice(9);
+        if(!/^[0-9]{1,16}$/.test(value)||!Number.isSafeInteger(Number(value)))return null;
       }
 
     }
@@ -83,6 +86,11 @@ function matchesTerm(record,term,colors,space){
     if(record.kind!=="file")return false;
     const name=fold(record.name),dot=name.lastIndexOf(".");
     return (dot>0&&name.slice(dot+1)===term.value)!==term.exclude;
+  }
+  if(term.field==="minbytes"||term.field==="maxbytes"){
+    const size=knownSize(record);
+    if(size===null)return false;
+    return (term.field==="minbytes"?size>=Number(term.value):size<=Number(term.value))!==term.exclude;
   }
   return fold(record.name).includes(term.value)!==term.exclude;
 }

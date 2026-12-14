@@ -208,6 +208,8 @@ try {
     search.value='"resume fixture" -projects';search.dispatchEvent(new Event("input"));
     const advancedSearchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture");
 
+    search.value="minbytes:1048579 maxbytes:1048579";search.dispatchEvent(new Event("input"));
+    const sizeRangeOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture");
     const summaryOK=$("folder-summary").textContent.includes((1048579n).toLocaleString()+" known file bytes")&&$("folder-summary").textContent.includes("1 file")&&$("folder-summary").textContent.includes("0 empty files");
     search.value="no fixture matches";search.dispatchEvent(new Event("input"));
     const emptyOK=!$("folder-empty").hidden&&$("folder-empty").textContent==="No items match these filters."&&!$("clear-filters").hidden&&$("entries").children.length===0;
@@ -311,9 +313,9 @@ try {
     const actualEmpty=$("folder-count").textContent==="0 of 0 items"&&!$("folder-empty").hidden&&$("folder-empty").textContent==="This folder is empty."&&$("clear-filters").hidden;
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden&&$("folder-path").hidden&&$("folder-crumbs").children.length===0;
-    return {rejected,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,sizeRangeOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,sizeRangeOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
   denyProjects=true;
   const failedPath=await evaluate(String.raw`(async()=>{
     const $=id=>document.getElementById(id);

@@ -137,4 +137,18 @@ class OrganizeTest {
         assertEquals(listOf("literal"),organizeItems(listOf(OrganizeItem("literal","color:purple","file")),
             query="\"color:purple\"").map { it.id })
     }
+    @Test fun inclusiveByteRangesOnlyMatchKnownCrossPlatformSafeSizes() {
+        val all = rows + listOf(OrganizeItem("zero","zero.pdf","file",0),
+            OrganizeItem("big","big","file",9007199254740991L),
+            OrganizeItem("invalid","invalid","file",9007199254740992L),
+            OrganizeItem("folder","folder","folder",8))
+        fun search(query: String) = organizeItems(all,query=query).map { it.id }
+        assertEquals(listOf("a","d"),search("minbytes:2 maxbytes:8"))
+        assertEquals(listOf("zero"),search("maxbytes:0"))
+        assertEquals(listOf("big"),search("minbytes:9007199254740991"))
+        assertEquals(listOf("a"),search("report minbytes:2 ext:pdf"))
+        assertEquals(listOf("d","zero"),search("-minbytes:8"))
+        for(q in listOf("minbytes:","maxbytes:-1","minbytes:1.5","minbytes:9007199254740992","-maxbytes:bad","minbytes:8 maxbytes:2"))
+            assertTrue(search(q).isEmpty())
+    }
 }

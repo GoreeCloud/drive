@@ -459,7 +459,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     OutlinedTextField(value = query, onValueChange = { if (it.length <= 256) query = it },
                         enabled = filtersEnabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Search current folder") },
-                        supportingText = { Text("Use quoted phrases, -excluded words, color:purple, color:default or ext:pdf.") })
+                        supportingText = { Text("Use quoted phrases, -excluded words, color:purple, color:default, ext:pdf, minbytes:100 or maxbytes:1000.") })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OrganizationMenu("Filter: " + type.label, FolderType.entries.map { it.label }, filtersEnabled) { type = FolderType.entries[it] }
                         OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, filtersEnabled) { sort = FolderSort.entries[it] }

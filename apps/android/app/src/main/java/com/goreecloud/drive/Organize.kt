@@ -89,6 +89,10 @@ private fun parseNameQuery(query: String): List<NameTerm>? {
             } else if (value.startsWith("ext:")) {
                 field = "ext"; value = value.substring(4)
                 if (!Regex("[a-z0-9]{1,16}").matches(value)) return null
+            } else if (value.startsWith("minbytes:") || value.startsWith("maxbytes:")) {
+                field = value.substring(0,8); value = value.substring(9)
+                if (!Regex("[0-9]{1,16}").matches(value) ||
+                    (value.toLongOrNull() ?: return null) > 9007199254740991L) return null
             }
 
         }
@@ -106,6 +110,11 @@ private fun matchesTerm(item: OrganizeItem, term: NameTerm,
             val name = fold(item.name)
             val dot = name.lastIndexOf('.')
             item.kind == "file" && ((dot > 0 && name.substring(dot + 1) == term.value) != term.exclude)
+        }
+        "minbytes", "maxbytes" -> {
+            val size = knownSize(item)?.takeIf { it <= 9007199254740991L } ?: return false
+            val limit = term.value.toLong()
+            (if (term.field == "minbytes") size >= limit else size <= limit) != term.exclude
         }
         else -> fold(item.name).contains(term.value) != term.exclude
     }
