@@ -25,6 +25,8 @@ jobs:
           cache: false
       - name: Compile vendored backend
         run: go build -mod=vendor -tags disable_crypt -trimpath -o "$RUNNER_TEMP/goreecloud-drive" ./opencloud/cmd/opencloud
+      - name: Full office registration regression
+        run: go test -mod=vendor -tags disable_crypt -count=1 ./opencloud/pkg/runtime/service
       - name: External asset boundary tests
         run: go test -mod=vendor -tags disable_crypt -count=1 ./services/idp/pkg/assets ./services/web/pkg/assets ./services/web/pkg/theme
       - name: Focused configuration tests
@@ -101,6 +103,52 @@ jobs:
           "$bin" sync upload-progress --state-dir "$state" | jq -e '.operation == 0 and .acknowledged == 0'
           if printf fixture | "$bin" sync queue-confirm-upload --state-dir "$state" --operation 1 --confirm-disposable > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/drive-negative.json"
+  backend-no-office:
+    name: backend-no-office
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify reduced dependency closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          go list -mod=vendor -tags disable_crypt -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/full-deps"
+          go list -mod=vendor -tags disable_crypt,drive_no_office -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/reduced-deps"
+          comm -23 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/reduced-deps" > "$RUNNER_TEMP/removed-deps"
+          test -s "$RUNNER_TEMP/removed-deps"
+          test -z "$(comm -13 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/reduced-deps")"
+          grep -Fx 'github.com/opencloud-eu/opencloud/services/collaboration/pkg/command' "$RUNNER_TEMP/removed-deps"
+          if grep -v '^github.com/opencloud-eu/opencloud/services/collaboration/' "$RUNNER_TEMP/removed-deps"; then exit 1; fi
+          wc -l "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/reduced-deps" "$RUNNER_TEMP/removed-deps"
+      - name: Reduced runtime registration tests and development compile
+        run: |
+          go test -mod=vendor -tags disable_crypt,drive_no_office -count=1 ./opencloud/pkg/runtime/service
+          go build -mod=vendor -tags disable_crypt,drive_no_office -trimpath -o "$RUNNER_TEMP/goreecloud-drive-no-office" ./opencloud/cmd/opencloud
+      - name: Reduced CLI smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-no-office"
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          "$bin" --help > "$RUNNER_TEMP/no-office-help"
+          if grep -E '^[[:space:]]+collaboration[[:space:]]' "$RUNNER_TEMP/no-office-help"; then exit 1; fi
+          for command in server graph webdav gateway storage-users integrity sync; do
+            grep -E "^[[:space:]]+$command[[:space:]]" "$RUNNER_TEMP/no-office-help"
+          done
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
   client-web:
     name: client-web
     runs-on: ubuntu-latest

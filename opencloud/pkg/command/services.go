@@ -19,7 +19,6 @@ import (
 	authmachine "github.com/opencloud-eu/opencloud/services/auth-machine/pkg/command"
 	authservice "github.com/opencloud-eu/opencloud/services/auth-service/pkg/command"
 	clientlog "github.com/opencloud-eu/opencloud/services/clientlog/pkg/command"
-	collaboration "github.com/opencloud-eu/opencloud/services/collaboration/pkg/command"
 	eventhistory "github.com/opencloud-eu/opencloud/services/eventhistory/pkg/command"
 	frontend "github.com/opencloud-eu/opencloud/services/frontend/pkg/command"
 	gateway "github.com/opencloud-eu/opencloud/services/gateway/pkg/command"
@@ -107,11 +106,6 @@ var serviceCommands = []register.Command{
 	func(cfg *config.Config) *cobra.Command {
 		return ServiceCommand(cfg, cfg.Clientlog.Service.Name, clientlog.GetCommands(cfg.Clientlog), func(c *config.Config) {
 			cfg.Clientlog.Commons = cfg.Commons
-		})
-	},
-	func(cfg *config.Config) *cobra.Command {
-		return ServiceCommand(cfg, cfg.Collaboration.Service.Name, collaboration.GetCommands(cfg.Collaboration), func(c *config.Config) {
-			cfg.Collaboration.Commons = cfg.Commons
 		})
 	},
 	func(cfg *config.Config) *cobra.Command {
@@ -285,7 +279,7 @@ func ServiceCommand(cfg *config.Config, serviceName string, subCommands []*cobra
 }
 
 func init() {
-	for _, c := range serviceCommands {
+	for _, c := range append(serviceCommands, officeServiceCommands()...) {
 		register.AddCommand(c)
 	}
 }

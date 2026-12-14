@@ -68,3 +68,29 @@ The deployment and runtime qualification gates remain unchanged; no
 minimum service set or reduced vendor closure is asserted. Production
 configuration must use independently reviewed identity and storage
 settings and must not inherit demo credentials or insecure defaults.
+
+## Opt-in office-free compiled development profile
+
+The upstream WOPI collaboration service was already optional at runtime.
+The `drive_no_office` Go build tag now omits its command and supervised
+service registration from the executable. The ordinary build retains the
+existing registrations and default runtime composition.
+
+Use the existing offline development build procedure with
+`-tags disable_crypt,drive_no_office` instead of `-tags disable_crypt`.
+This is not a qualified production binary. The runtime refuses an effective
+explicit request for collaboration before binding the listener or launching
+services; an explicitly excluded additional service is not a request.
+Configuration schemas and the office source remain for compatibility.
+Storage, Graph, WebDAV, authorization, policy and other engines are not
+changed. A source-level dependency inventory (Go 1.27.5, Linux amd64)
+found 2,411 packages in the ordinary closure and 2,395 in the reduced
+closure, with exactly 16 collaboration implementation packages absent
+and no added dependencies. This is not a binary size, memory or performance
+measurement, nor proof of a complete minimal service composition.
+
+Independent hosted checks compile the reduced profile, test full and reduced
+runtime registration, check the dependency boundary and exercise offline
+CLI behavior. External identity, complete runtime behavior, cryptographic
+production build and release acceptance remain required. Roll back by using
+the ordinary build or a reviewed revert; no storage migration is implied.
