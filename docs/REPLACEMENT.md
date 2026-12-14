@@ -193,3 +193,15 @@ Obtain expected totals separately, not by copying numbers from either
 manifest being compared. Even matching totals cannot prove inventory
 completeness, snapshot identity, application metadata, successful
 restoration or authorization to migrate. No live tree is scanned.
+
+### Independent fixture totals in the encrypted drill
+
+The disposable two-revision drill now derives expected file counts and
+logical byte totals from the fixed fixture design, not from the manifest
+or backup output. All three source and restored inventory schemas must
+match the independently known totals (three files; 1,048,590 and 1,048,591
+bytes respectively). The direct snapshot summary uses the same known
+values. The archive transport retains its separate archive-byte and digest
+checks. A totals mismatch is an additional qualification failure; existing
+content, metadata, history and repository-integrity gates remain mandatory.
+This is synthetic recovery evidence, not a production recovery guarantee.

@@ -8,7 +8,8 @@ from unittest.mock import patch
 import unittest
 
 from kopia_recovery_drill import (snapshot_root, metadata_differences, archive_digest,
-                                  extract_verified_archive, archive_command)
+                                  extract_verified_archive, archive_command,
+                                  fixture_totals, fixture_totals_match, manifest)
 
 
 def snapshot():
@@ -17,6 +18,43 @@ def snapshot():
 
 
 class RecoveryDrillTest(unittest.TestCase):
+    def test_independent_fixture_totals(self):
+        self.assertEqual(fixture_totals(1), {"files": 3, "bytes": 1048590})
+        self.assertEqual(fixture_totals(2), {"files": 3, "bytes": 1048591})
+        for revision in (0, 3, True):
+            with self.assertRaises(ValueError):
+                fixture_totals(revision)
+
+    def test_actual_fixture_all_three_schemas(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "nested").mkdir()
+            (root / "empty").mkdir()
+            item = root / "nested" / "file"
+            item.write_bytes(b"first revision")
+            (root / "large").write_bytes(bytes(range(256)) * 4096)
+            (root / "zero").touch()
+            first = manifest(root)
+            self.assertTrue(fixture_totals_match(first, 1))
+            self.assertFalse(fixture_totals_match(first, 2))
+            item.write_bytes(b"second revision")
+            second = manifest(root)
+            self.assertTrue(fixture_totals_match(second, 2))
+            # Even matching partial inventories cannot satisfy the independent gate.
+            (root / "zero").unlink()
+            self.assertFalse(fixture_totals_match(manifest(root), 2))
+
+    def test_each_schema_must_match(self):
+        records = {"a": (1048576, "fixture"), "b": (14, "fixture"), "c": (0, "fixture")}
+        meta = {key: {"kind": "file", "size": value[0]} for key, value in records.items()}
+        full = (records, meta, meta)
+        self.assertTrue(fixture_totals_match(full, 1))
+        for index in range(3):
+            changed = list(full)
+            changed[index] = {key: value for key, value in changed[index].items() if key != "c"}
+            self.assertFalse(fixture_totals_match(changed, 1))
+        self.assertFalse(fixture_totals_match(full[:2], 1))
+
     def test_exact_snapshot_inventory(self):
         self.assertEqual(snapshot_root(json.dumps(snapshot()), 3, 10, 3), "k"+"b"*32)
 
