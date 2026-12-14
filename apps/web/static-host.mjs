@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+// Standalone development host. No backend relay or runtime credentials.
+import { createServer } from "node:http";
+import { createHash } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
+import { join, resolve, extname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dist = fileURLToPath(new URL("./dist", import.meta.url));
+const source = fileURLToPath(new URL("../../third_party/gc-ui/SOURCE.json", import.meta.url));
+const localAssets = [
+  "index.html", "explorer.html", "drive.css", "app.mjs", "explorer.mjs",
+  "continuity.mjs", "graph.mjs", "integrity.mjs", "organize.mjs",
+  "preview.mjs", "upload.mjs", "workspace.mjs", "LICENSE",
+];
+const types = {".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8",
+  ".js":"text/javascript; charset=utf-8", ".mjs":"text/javascript; charset=utf-8",
+  ".json":"application/json; charset=utf-8"};
+const maxBytes = 2 * 1024 * 1024;
+
+// Snapshot an explicit asset inventory from a trusted local build directory.
+// Requests never resolve filesystem paths or open files.
+export async function loadStaticHandler(root = dist) {
+  for (const dir of [root, join(root,"gc-ui")]) {
+    if (!(await lstat(dir)).isDirectory()) throw Error("invalid static asset directory");
+  }
+  const pin = JSON.parse(await readFile(source,"utf8"));
+  const names = new Map(localAssets.map(name => [name,null]));
+  names.set("gc-ui/LICENSE",pin.files.LICENSE);
+  names.set("gc-ui/SOURCE.json",null);
+  for (const [name,digest] of Object.entries(pin.files)) {
+    if (/^src\/[A-Za-z0-9_-]+\.(js|css)$/.test(name)) names.set("gc-ui/"+name.slice(4),digest);
+  }
+  const assets = new Map();
+  let total = 0;
+  for (const [name,digest] of names) {
+    const path = join(root,name);
+    const st = await lstat(path);
+    if (!st.isFile() || st.size > maxBytes) throw Error("invalid static asset: "+name);
+    const bytes = await readFile(path);
+    total += bytes.length;
+    if (bytes.length !== st.size || total > 16*maxBytes) throw Error("invalid asset inventory size");
+    if (digest && createHash("sha256").update(bytes).digest("hex") !== digest) throw Error("UI asset mismatch: "+name);
+    if (name==="gc-ui/SOURCE.json" && !bytes.equals(Buffer.from(JSON.stringify(pin,null,2)+"\n"))) throw Error("UI manifest mismatch");
+    assets.set("/"+name,{bytes,type:types[extname(name)]||"text/plain; charset=utf-8"});
+  }
+  assets.set("/",assets.get("/index.html"));
+  return (req,res) => {
+    const headers = {
+      "Cache-Control":"no-store",
+      "X-Content-Type-Options":"nosniff",
+      "Referrer-Policy":"no-referrer",
+      "X-Frame-Options":"DENY",
+      "Content-Security-Policy":"frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
+    };
+    const deny = (status,extra={}) => {res.writeHead(status,{...headers,...extra,"Content-Length":"0"});res.end();};
+    if (req.headers.host !== "127.0.0.1:"+req.socket.localPort) return deny(421);
+    if (req.method !== "GET" && req.method !== "HEAD") return deny(405,{"Allow":"GET, HEAD"});
+    // Exact request targets only: no decoding, query, directory or API fallback.
+    const asset = assets.get(req.url);
+    if (!asset) return deny(404);
+    res.writeHead(200,{...headers,"Content-Type":asset.type,"Content-Length":String(asset.bytes.length)});
+    res.end(req.method==="HEAD" ? undefined : asset.bytes);
+  };
+}
+
+export async function startStaticHost() {
+  const server = createServer(await loadStaticHandler());
+  server.requestTimeout=10000;
+  server.headersTimeout=5000;
+  await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
+  return server;
+}
+
+if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  if (process.argv.length!==2) throw Error("no arguments accepted; fixed loopback-only development host");
+  const server = await startStaticHost();
+  console.log("Development assets only: http://127.0.0.1:"+server.address().port+"/");
+}

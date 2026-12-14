@@ -2,13 +2,13 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { join, resolve, sep, extname } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { loadStaticHandler } from "../static-host.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-const root = fileURLToPath(new URL("../dist/", import.meta.url));
+const serveStatic = await loadStaticHandler();
 const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
 const resumeData=Buffer.alloc(1048579,97), resumeHash=createHash("sha256").update(resumeData).digest("hex");
 const resumeRequests=[];
@@ -98,12 +98,7 @@ const server = createServer(async (req,res)=>{
       }
       send(404,{});return;
     }
-    const path = resolve(root, "." + new URL(req.url,"http://localhost").pathname);
-    if (!path.startsWith(resolve(root)+sep)) throw Error("scope");
-    const mime = {".html":"text/html",".css":"text/css",".js":"text/javascript",".mjs":"text/javascript"};
-    const bytes=await readFile(path);
-    res.writeHead(200,{"Content-Type":mime[extname(path)]||"application/octet-stream","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
-    res.end(bytes);
+    serveStatic(req,res);
   } catch { if (!res.headersSent) res.writeHead(404); res.end(); }
 });
 let browser, socket;
