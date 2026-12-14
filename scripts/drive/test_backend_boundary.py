@@ -16,6 +16,23 @@ class BackendBoundaryTests(unittest.TestCase):
             with self.subTest(path=rel):
                 self.assertFalse((ROOT / rel).exists())
 
+    def test_removed_demo_deployments(self):
+        for rel in (
+            "deployments/examples",
+            "devtools/deployments/opencloud_full",
+            "devtools/deployments/multi-tenancy",
+            "devtools/deployments/shared/config/ldap/docker-compose.yml",
+        ):
+            with self.subTest(path=rel):
+                self.assertFalse((ROOT / rel).exists())
+        for rel in (
+            "devtools/deployments/service_policies/policies/proxy.rego",
+            "devtools/deployments/shared/config/ldap/schemas/10_opencloud_schema.ldif",
+            "tests/acceptance",
+        ):
+            with self.subTest(path=rel):
+                self.assertTrue((ROOT / rel).exists())
+
     def test_no_upstream_ui_generation(self):
         for rel in ("services/idp/Makefile", "services/web/Makefile", "Dockerfile",
                     ".oss-scanner/Dockerfile"):

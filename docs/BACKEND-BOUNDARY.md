@@ -50,3 +50,21 @@ services only after dependency and behavior evidence supports it.
 
 Rollback: reviewed revert of this scoped commit on the development branch.
 No production cutover or change to the authoritative OpenCloud store.
+
+## Legacy deployment example removal
+
+Removed the imported bare-metal demo downloader/installer, the unmaintained
+full OpenCloud Compose and multi-tenancy examples, their frontend extension
+definitions and Keycloak visual theme, and the LDAP Compose addon specific
+to the removed examples. The standalone multi-tenancy example Go helper
+is not part of the server command. Historical ADRs, LDAP schemas, service
+policy fixtures, API acceptance suites and backend services remain.
+A repository reference review found no active consumers outside the
+removed examples and their removed LDAP Compose addon. No installation
+script or example deployment was executed. This is source cleanup, not a
+service shutdown or a replacement of a working installation.
+
+The deployment and runtime qualification gates remain unchanged; no
+minimum service set or reduced vendor closure is asserted. Production
+configuration must use independently reviewed identity and storage
+settings and must not inherit demo credentials or insecure defaults.

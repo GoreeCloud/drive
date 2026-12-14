@@ -9,7 +9,7 @@ Preserve the tested upstream directory and Go package relationships during initi
 | pkg/, internal/, protogen/ | Shared server libraries, internal implementation and generated protocol bindings |
 | vendor/ | Vendored Go dependencies and notices |
 | tests/ | Existing upstream test suites and fixtures |
-| deployments/, scripts/, devtools/ | Existing developer and deployment support; review before execution |
+| scripts/, devtools/ | Retained developer support and policy/schema fixtures; no upstream demo deployment recipes |
 | apps/web/ and apps/android/ | Independent native client development foundations |
 | third_party/gc-ui/ | Immutable shared UI sources and original license |
 | scripts/drive/ | Offline migration and shared UI source verification |
