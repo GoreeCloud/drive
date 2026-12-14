@@ -261,6 +261,17 @@ def sandbox_entry(archive_mode=False):
         return 2
 
 
+def require_sandbox_version():
+    """Reject unsupported sandbox runtimes before launching any workload."""
+    result = subprocess.run(
+        ["/usr/bin/bwrap", "--version"], capture_output=True, timeout=5, check=False)
+    match = re.fullmatch(rb"bubblewrap ([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})\s*", result.stdout)
+    if result.returncode or result.stderr or match is None:
+        raise ValueError("sandbox version not verified")
+    if tuple(int(part) for part in match.groups()) < (0, 12, 0):
+        raise ValueError("sandbox version below qualification minimum 0.12.0")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kopia-binary", type=Path)
@@ -268,6 +279,7 @@ def main():
     args = parser.parse_args()
     if args.kopia_binary is None:
         parser.error("--kopia-binary is required")
+    require_sandbox_version()
     binary = args.kopia_binary.resolve(strict=True)
     with binary.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != KOPIA_SHA256:

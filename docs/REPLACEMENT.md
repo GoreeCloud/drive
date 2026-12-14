@@ -205,3 +205,15 @@ values. The archive transport retains its separate archive-byte and digest
 checks. A totals mismatch is an additional qualification failure; existing
 content, metadata, history and repository-integrity gates remain mandatory.
 This is synthetic recovery evidence, not a production recovery guarantee.
+
+### Sandbox runtime admission
+
+The recovery drill refuses to launch a workload unless the fixed
+/usr/bin/bwrap version probe succeeds with an unambiguous release version
+of at least 0.12.0. This conservative minimum follows the current
+GoreeCloud sandbox qualification hold. The version check is necessary,
+not sufficient: independently verify the installed runtime provenance,
+security status and actual isolation before any positive recovery run.
+No unsandboxed fallback, alternative executable lookup or automatic host
+upgrade is provided. Historical synthetic results do not qualify a
+runtime currently below the minimum.

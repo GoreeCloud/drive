@@ -9,7 +9,7 @@ import unittest
 
 from kopia_recovery_drill import (snapshot_root, metadata_differences, archive_digest,
                                   extract_verified_archive, archive_command,
-                                  fixture_totals, fixture_totals_match, manifest)
+                                  fixture_totals, fixture_totals_match, manifest, require_sandbox_version)
 
 
 def snapshot():
@@ -18,6 +18,42 @@ def snapshot():
 
 
 class RecoveryDrillTest(unittest.TestCase):
+    def test_sandbox_minimum_version(self):
+        from subprocess import CompletedProcess
+        for version in (b"bubblewrap 0.12.0\n", b"bubblewrap 0.13.1\n", b"bubblewrap 1.0.0\n"):
+            with patch("kopia_recovery_drill.subprocess.run",
+                       return_value=CompletedProcess([], 0, version, b"")) as run:
+                require_sandbox_version()
+                run.assert_called_once_with(["/usr/bin/bwrap", "--version"],
+                                            capture_output=True, timeout=5, check=False)
+
+    def test_sandbox_version_refusals(self):
+        from subprocess import CompletedProcess
+        for status, output, stderr in (
+            (0, b"bubblewrap 0.10.0\n", b""),
+            (0, b"bubblewrap 0.11.99\n", b""),
+            (0, b"bubblewrap 0.12.0-rc1\n", b""),
+            (0, b"unknown\n", b""),
+            (1, b"bubblewrap 0.12.0\n", b""),
+            (0, b"bubblewrap 0.12.0\n", b"warning")):
+            with self.subTest(output=output, status=status, stderr=stderr):
+                with patch("kopia_recovery_drill.subprocess.run",
+                           return_value=CompletedProcess([], status, output, stderr)):
+                    with self.assertRaises(ValueError):
+                        require_sandbox_version()
+
+    def test_main_denies_before_workload(self):
+        import sys
+        from subprocess import CompletedProcess
+        from kopia_recovery_drill import main
+        with patch.object(sys, "argv", ["drill", "--kopia-binary", "/unused-fixture"]):
+            with patch("kopia_recovery_drill.subprocess.run",
+                       return_value=CompletedProcess([], 0, b"bubblewrap 0.10.0\n", b"")) as run:
+                with self.assertRaisesRegex(ValueError, "qualification minimum"):
+                    main()
+                run.assert_called_once_with(["/usr/bin/bwrap", "--version"],
+                                            capture_output=True, timeout=5, check=False)
+
     def test_independent_fixture_totals(self):
         self.assertEqual(fixture_totals(1), {"files": 3, "bytes": 1048590})
         self.assertEqual(fixture_totals(2), {"files": 3, "bytes": 1048591})
