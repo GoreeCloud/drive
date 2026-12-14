@@ -103,3 +103,25 @@ distribution, license obligations and vulnerabilities require separate
 qualification. The parser expects trusted English GNU readelf output from
 the build job, not arbitrary third-party executable input. A production
 container image or release is not created.
+
+### Private third-party notice review bundle
+
+The native reduced-profile job creates a separate unsigned ZIP of the
+existing root-level notice candidates and INVENTORY.json, preserving
+exact original bytes and module/replacement attribution. Fixed entry
+order, timestamps and modes make identical inputs deterministic.
+Creation refuses an existing output; verification independently
+recollects source evidence and compares every member without extracting.
+Missing candidates remain visible in the manifest. The bundle stays
+in runner temporary storage and is not distributed or installed.
+
+Local Go 1.27.5 Linux amd64 at parent cdcf5473ca32d1a5ddc469cf9e21db2155e743cb:
+351 notice files plus inventory, 1,917,032 bytes, repeated archives
+byte-identical (SHA-256
+dc0d6fbe22c73e1e9f3ff461b6c3be394753e677685b102045e0bcebbef906d7).
+This is a private review aid, not a qualified release notice package.
+Actual license obligations, nested notices, copied assets, Go standard
+library, native runtime packages, replacement provenance and applicable
+source-distribution obligations remain open. No license text or
+dependency version is changed. The helper expects a trusted, quiescent
+vendored checkout and its own generated archive.

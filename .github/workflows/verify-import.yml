@@ -284,6 +284,14 @@ jobs:
           go list -mod=vendor -tags drive_no_office,drive_no_web -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{"\t"}}{{.Version}}{{"\t"}}{{if .Replace}}{{.Replace.Path}}{{"\t"}}{{.Replace.Version}}{{else}}-{{"\t"}}-{{end}}{{end}}{{end}}' ./opencloud/cmd/opencloud | sed '/^$/d' | sort -u > "$RUNNER_TEMP/native-modules.tsv"
           python3 -B scripts/drive/module_license_inventory.py --vendor vendor --modules "$RUNNER_TEMP/native-modules.tsv" > "$RUNNER_TEMP/native-license-evidence.json"
           jq 'del(.modules)' "$RUNNER_TEMP/native-license-evidence.json"
+      - name: Rehearse private third-party notice evidence bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/native-notice-evidence.zip"
+          revision=$(git rev-parse HEAD)
+          python3 -B scripts/drive/package_notice_evidence.py create --vendor vendor --modules "$RUNNER_TEMP/native-modules.tsv" --bundle "$bundle" --revision "$revision"
+          python3 -B scripts/drive/package_notice_evidence.py verify --vendor vendor --modules "$RUNNER_TEMP/native-modules.tsv" --bundle "$bundle" --revision "$revision"
       - name: Rehearse private native backend packaging
         shell: bash
         run: |
