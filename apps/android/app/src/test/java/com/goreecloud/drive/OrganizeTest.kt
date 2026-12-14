@@ -36,16 +36,16 @@ class OrganizeTest {
     }
 
     @Test fun summaryOfVisibleDirectFiles() {
-        assertEquals(ListingSummary(0,1,4,1,java.math.BigInteger.valueOf(22),1), summarizeListing(rows))
-        assertEquals(ListingSummary(0,0,1,0,java.math.BigInteger.valueOf(12),0),
+        assertEquals(ListingSummary(0,1,4,1,java.math.BigInteger.valueOf(22),1,0), summarizeListing(rows))
+        assertEquals(ListingSummary(0,0,1,0,java.math.BigInteger.valueOf(12),0,0),
             summarizeListing(organizeItems(rows,type=FolderType.Images)))
     }
     @Test fun summaryDoesNotOverflowOrCountUnknownAndNonfiles() {
         val items = listOf(OrganizeItem("a","a","file",Long.MAX_VALUE),OrganizeItem("b","b","file",Long.MAX_VALUE),
             OrganizeItem("c","c","file",0),OrganizeItem("d","d","file",-1),OrganizeItem("e","e","file"),
             OrganizeItem("f","f","folder",123),OrganizeItem("g","g","space",456),OrganizeItem("h","h","other",789))
-        assertEquals(ListingSummary(1,1,5,1,java.math.BigInteger("18446744073709551614"),2), summarizeListing(items))
-        assertEquals(ListingSummary(0,0,0,0,java.math.BigInteger.ZERO,0),summarizeListing(emptyList()))
+        assertEquals(ListingSummary(1,1,5,1,java.math.BigInteger("18446744073709551614"),2,1), summarizeListing(items))
+        assertEquals(ListingSummary(0,0,0,0,java.math.BigInteger.ZERO,0,0),summarizeListing(emptyList()))
     }
     @Test fun ancestorOnlyTruncatesExistingPath() {
         val path = listOf(FolderStep("root","Space"),FolderStep("a","Projects"),FolderStep("b","Archive"))
@@ -83,5 +83,14 @@ class OrganizeTest {
         assertEquals(listOf("zero"), organizeItems(rows+extra,type=FolderType.Empty).map { it.id })
         assertEquals(listOf("invalid","e"), organizeItems(rows+extra,type=FolderType.UnknownSize).map { it.id })
         assertTrue(organizeItems(rows+extra,query="missing",type=FolderType.Empty).isEmpty())
+    }
+    @Test fun summarySeparatesVisibleEmptyAndUnknownFiles() {
+        val items = rows + listOf(OrganizeItem("zero","zero","file",0),
+            OrganizeItem("empty-folder","empty folder","folder",0),OrganizeItem("invalid","invalid","file",-1))
+        val empty = summarizeListing(organizeItems(items,type=FolderType.Empty))
+        assertEquals(1,empty.files); assertEquals(1,empty.emptyFiles)
+        assertEquals(java.math.BigInteger.ZERO,empty.knownBytes); assertEquals(0,empty.unknownSizes)
+        val unknown = summarizeListing(organizeItems(items,type=FolderType.UnknownSize))
+        assertEquals(2,unknown.files); assertEquals(0,unknown.emptyFiles); assertEquals(2,unknown.unknownSizes)
     }
 }

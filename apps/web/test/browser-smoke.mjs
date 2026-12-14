@@ -191,7 +191,7 @@ try {
     const search=$("folder-search"), type=$("folder-type"), sort=$("folder-sort"), filter=$("folder-favorites");
     search.value="resume";search.dispatchEvent(new Event("input"));
     const searchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&!$("entries").textContent.includes("Projects");
-    const summaryOK=$("folder-summary").textContent.includes((1048579n).toLocaleString()+" known file bytes")&&$("folder-summary").textContent.includes("1 file");
+    const summaryOK=$("folder-summary").textContent.includes((1048579n).toLocaleString()+" known file bytes")&&$("folder-summary").textContent.includes("1 file")&&$("folder-summary").textContent.includes("0 empty files");
     search.value="no fixture matches";search.dispatchEvent(new Event("input"));
     const emptyOK=!$("folder-empty").hidden&&$("folder-empty").textContent==="No items match these filters."&&!$("clear-filters").hidden&&$("entries").children.length===0;
     $("clear-filters").click();

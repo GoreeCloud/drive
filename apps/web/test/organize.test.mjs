@@ -31,17 +31,17 @@ test("favorite cap and removal",()=>{
 });
 
 test("listing summary includes only visible direct files",()=>{
- assert.deepEqual(summarizeListing(rows),{spaces:0,folders:1,files:4,other:1,unknownSizes:1,knownBytes:22n});
- assert.deepEqual(summarizeListing(organize(rows,{type:"images"})),{spaces:0,folders:0,files:1,other:0,unknownSizes:0,knownBytes:12n});
+ assert.deepEqual(summarizeListing(rows),{spaces:0,folders:1,files:4,other:1,emptyFiles:0,unknownSizes:1,knownBytes:22n});
+ assert.deepEqual(summarizeListing(organize(rows,{type:"images"})),{spaces:0,folders:0,files:1,other:0,emptyFiles:0,unknownSizes:0,knownBytes:12n});
 });
 test("listing summary preserves exact totals beyond safe integer and distinguishes zero from unknown",()=>{
  const sizes=[Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,0,null,-1,NaN,1.5,Number.MAX_SAFE_INTEGER+1];
  const records=sizes.map(size=>({kind:"file",size}));
- assert.deepEqual(summarizeListing(records),{spaces:0,folders:0,files:8,other:0,unknownSizes:5,knownBytes:18014398509481982n});
+ assert.deepEqual(summarizeListing(records),{spaces:0,folders:0,files:8,other:0,emptyFiles:1,unknownSizes:5,knownBytes:18014398509481982n});
 });
 test("listing summary excludes folder and space aggregate sizes; empty is exact",()=>{
- assert.deepEqual(summarizeListing([{kind:"folder",size:100},{kind:"space",size:200},{kind:"other",size:300}]),{spaces:1,folders:1,files:0,other:1,unknownSizes:0,knownBytes:0n});
- assert.deepEqual(summarizeListing([]),{spaces:0,folders:0,files:0,other:0,unknownSizes:0,knownBytes:0n});
+ assert.deepEqual(summarizeListing([{kind:"folder",size:100},{kind:"space",size:200},{kind:"other",size:300}]),{spaces:1,folders:1,files:0,other:1,emptyFiles:0,unknownSizes:0,knownBytes:0n});
+ assert.deepEqual(summarizeListing([]),{spaces:0,folders:0,files:0,other:0,emptyFiles:0,unknownSizes:0,knownBytes:0n});
 });
 
 test("smallest known direct files first, unknown last, stable ties",()=>{
@@ -55,4 +55,12 @@ test("empty and unknown size filters distinguish files from folders and unsuppor
  assert.deepEqual(ids(organize([...rows,...extra],{type:"empty"})),["zero"]);
  assert.deepEqual(ids(organize([...rows,...extra],{type:"unknown-size"})),["invalid","e"]);
  assert.deepEqual(ids(organize([...rows,...extra],{type:"empty",query:"missing"})),[]);
+});
+
+test("empty-file summary counts only visible known zero-byte files",()=>{
+ const items=[...rows,{id:"zero",name:"zero",kind:"file",size:0},{id:"empty-folder",name:"empty folder",kind:"folder",size:0},{id:"invalid",name:"invalid",kind:"file",size:-1}];
+ const empty=summarizeListing(organize(items,{type:"empty"}));
+ assert.equal(empty.files,1);assert.equal(empty.emptyFiles,1);assert.equal(empty.knownBytes,0n);assert.equal(empty.unknownSizes,0);
+ const unknown=summarizeListing(organize(items,{type:"unknown-size"}));
+ assert.equal(unknown.files,2);assert.equal(unknown.emptyFiles,0);assert.equal(unknown.unknownSizes,2);
 });

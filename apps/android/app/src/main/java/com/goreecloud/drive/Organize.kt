@@ -69,25 +69,28 @@ internal fun organizeItems(items: List<OrganizeItem>, query: String = "", type: 
 
 internal data class ListingSummary(
     val spaces: Int, val folders: Int, val files: Int, val other: Int,
-    val knownBytes: BigInteger, val unknownSizes: Int
+    val knownBytes: BigInteger, val unknownSizes: Int, val emptyFiles: Int
 )
 
 // Direct visible file bytes only, without overflow even for multiple Long.MAX_VALUE sizes.
 internal fun summarizeListing(items: List<OrganizeItem>): ListingSummary {
-    var spaces = 0; var folders = 0; var files = 0; var other = 0; var unknownSizes = 0
+    var spaces = 0; var folders = 0; var files = 0; var other = 0; var unknownSizes = 0; var emptyFiles = 0
     var knownBytes = BigInteger.ZERO
     for (item in items) when (item.kind) {
         "space" -> spaces++
         "folder" -> folders++
         "file" -> {
             files++
-            val size = item.size
-            if (size != null && size >= 0) knownBytes = knownBytes.add(BigInteger.valueOf(size))
-            else unknownSizes++
+            val size = knownSize(item)
+            if (size == null) unknownSizes++
+            else {
+                knownBytes = knownBytes.add(BigInteger.valueOf(size))
+                if (size == 0L) emptyFiles++
+            }
         }
         else -> other++
     }
-    return ListingSummary(spaces, folders, files, other, knownBytes, unknownSizes)
+    return ListingSummary(spaces, folders, files, other, knownBytes, unknownSizes, emptyFiles)
 }
 
 internal data class FolderStep(val id: String, val name: String)

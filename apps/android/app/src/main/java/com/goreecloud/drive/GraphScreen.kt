@@ -468,7 +468,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             if (currentSpace == null) Text("${summary.spaces} spaces")
                             else {
                                 Text("${summary.folders} folders · ${summary.files} files · ${summary.other} unsupported items")
-                                Text("${summary.knownBytes} known file bytes · ${summary.unknownSizes} unknown file sizes")
+                                Text("${summary.knownBytes} known file bytes · ${summary.emptyFiles} empty files · ${summary.unknownSizes} unknown file sizes")
                             }
                             if (visibleRows.isEmpty()) Text(
                                 if (rows.isNotEmpty()) "No items match these filters."

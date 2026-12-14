@@ -57,7 +57,7 @@ function repaint(){
   const count=(n,one,many=one+"s")=>n+" "+(n===1?one:many);
   const counts=space
     ?[count(summary.folders,"folder"),count(summary.files,"file"),count(summary.other,"unsupported item"),
-      summary.knownBytes.toLocaleString()+" known file bytes",count(summary.unknownSizes,"unknown file size")]
+      summary.knownBytes.toLocaleString()+" known file bytes",count(summary.emptyFiles,"empty file"),count(summary.unknownSizes,"unknown file size")]
     :[count(summary.spaces,"space")];
   $("folder-summary").textContent=counts.join(" · ");
   $("folder-summary").hidden=false;
