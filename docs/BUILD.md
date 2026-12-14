@@ -125,3 +125,23 @@ library, native runtime packages, replacement provenance and applicable
 source-distribution obligations remain open. No license text or
 dependency version is changed. The helper expects a trusted, quiescent
 vendored checkout and its own generated archive.
+
+### Native direct version-name coverage
+
+Hosted phase sixteen native job 151780304217 recorded only libc.so.6
+and libcrypt.so.1 as direct dependencies, loader
+/lib64/ld-linux-x86-64.so.2, nine GLIBC version names (highest 2.34),
+XCRYPT_2.0, and no embedded library search paths. The hosted runner
+reported libc6 2.43-2ubuntu2.7 and libcrypt1 1:4.5.1-1.
+The coverage helper compares each required version name to the actual
+GNU readelf definition section of each reviewed provider; a higher
+version number alone is not sufficient. It refuses unexpected direct
+dependency sets. Existing runtime execution checks remain required.
+
+Local comparison of that hosted requirement report with the development
+laptop's libc6 2.39-0ubuntu8.13 and libcrypt1 1:4.4.36-4build1 confirmed
+all ten required version names. This is static name coverage, not
+execution of the hosted binary on the laptop, per-symbol resolution,
+transitive dependency verification or minimum distribution qualification.
+The CI step compares the actual new executable's reported requirements
+with the runner's installed providers. No production base is selected.

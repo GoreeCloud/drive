@@ -277,6 +277,13 @@ jobs:
           python3 -B scripts/drive/native_runtime_inventory.py --report "$RUNNER_TEMP/native-elf-report.txt" | tee "$RUNNER_TEMP/native-runtime-evidence.json"
           jq -e '.interpreter == "/lib64/ld-linux-x86-64.so.2" and (.needed | index("libcrypt.so.1") != null) and (.needed | index("libc.so.6") != null) and (.has_embedded_search_path == false)' "$RUNNER_TEMP/native-runtime-evidence.json"
           dpkg-query -W libc6 libcrypt1
+      - name: Compare native runtime version definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          LC_ALL=C readelf --wide --version-info /usr/lib/x86_64-linux-gnu/libc.so.6 > "$RUNNER_TEMP/libc-versions.txt"
+          LC_ALL=C readelf --wide --version-info /usr/lib/x86_64-linux-gnu/libcrypt.so.1 > "$RUNNER_TEMP/libcrypt-versions.txt"
+          python3 -B scripts/drive/check_native_versions.py --requirements "$RUNNER_TEMP/native-runtime-evidence.json" --libc-report "$RUNNER_TEMP/libc-versions.txt" --libcrypt-report "$RUNNER_TEMP/libcrypt-versions.txt"
       - name: Inventory retained native module license evidence
         shell: bash
         run: |
