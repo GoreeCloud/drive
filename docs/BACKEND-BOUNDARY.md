@@ -94,3 +94,30 @@ runtime registration, check the dependency boundary and exercise offline
 CLI behavior. External identity, complete runtime behavior, cryptographic
 production build and release acceptance remain required. Roll back by using
 the ordinary build or a reviewed revert; no storage migration is implied.
+
+## Opt-in legacy web-free compiled development profile
+
+The `drive_no_web` build tag omits the upstream Go web-serving engine,
+including its static asset, theme, application and announcement handlers.
+It does not omit the distinct CS3 protocol service named `frontend`.
+The ordinary build keeps the web command and its existing runtime
+registration. The reduced binary deliberately refuses the default runtime
+service selection and explicit requests for web. An explicit service list
+without web or an explicit exclusion in the default selection is required.
+That selection is not sufficient to qualify a deployment: the upstream
+proxy still has routes to the legacy web service and clients may depend on
+its configuration/branding interfaces. Separately qualify first-party
+frontend hosting, API routing and Identity before runtime use. No proxy,
+permission or authentication checks have been removed or relaxed.
+
+The tag can be combined with `drive_no_office`. Offline Linux amd64
+Go 1.27.5 dependency inventory: standard 2,411 (unchanged), no web 2,398,
+no office 2,395, combined 2,382. Web removal excludes 11 upstream web
+packages and two HTML parser packages, while office removal excludes the
+same 16 collaboration packages. No new dependencies. The source and
+configuration schemas remain for compatibility. The notification service
+and invitation manager remain available; do not omit guest access
+delivery or security notifications without a qualified replacement.
+The development build retains `disable_crypt`; no production build or
+performance qualification is implied. Roll back by using the normal build
+or a reviewed revert.

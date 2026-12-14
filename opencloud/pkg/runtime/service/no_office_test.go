@@ -29,7 +29,7 @@ func TestNoOfficeRegistration(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := occfg.DefaultConfig()
 			cfg.Log = &shared.Log{}
-			cfg.Runtime.Services, cfg.Runtime.Additional, cfg.Runtime.Disabled = tt.services, tt.additional, tt.disabled
+			cfg.Runtime.Services, cfg.Runtime.Additional, cfg.Runtime.Disabled = tt.services, tt.additional, append(append([]string(nil), tt.disabled...), cfg.Web.Service.Name)
 			s, err := NewService(context.Background(), WithConfig(cfg))
 			if tt.reject {
 				if err == nil || !strings.Contains(err.Error(), "drive_no_office") || s != nil {

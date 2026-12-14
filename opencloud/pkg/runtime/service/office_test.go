@@ -15,6 +15,7 @@ func TestOfficeRegistration(t *testing.T) {
 	cfg := occfg.DefaultConfig()
 	cfg.Log = &shared.Log{}
 	cfg.Runtime.Additional = []string{cfg.Collaboration.Service.Name}
+	cfg.Runtime.Disabled = []string{cfg.Web.Service.Name}
 	s, err := NewService(context.Background(), WithConfig(cfg))
 	if err != nil {
 		t.Fatal(err)

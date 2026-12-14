@@ -45,7 +45,6 @@ import (
 	thumbnails "github.com/opencloud-eu/opencloud/services/thumbnails/pkg/command"
 	userlog "github.com/opencloud-eu/opencloud/services/userlog/pkg/command"
 	users "github.com/opencloud-eu/opencloud/services/users/pkg/command"
-	web "github.com/opencloud-eu/opencloud/services/web/pkg/command"
 	webdav "github.com/opencloud-eu/opencloud/services/webdav/pkg/command"
 	webfinger "github.com/opencloud-eu/opencloud/services/webfinger/pkg/command"
 
@@ -244,11 +243,6 @@ var serviceCommands = []register.Command{
 		})
 	},
 	func(cfg *config.Config) *cobra.Command {
-		return ServiceCommand(cfg, cfg.Web.Service.Name, web.GetCommands(cfg.Web), func(c *config.Config) {
-			cfg.Web.Commons = cfg.Commons
-		})
-	},
-	func(cfg *config.Config) *cobra.Command {
 		return ServiceCommand(cfg, cfg.WebDAV.Service.Name, webdav.GetCommands(cfg.WebDAV), func(c *config.Config) {
 			cfg.WebDAV.Commons = cfg.Commons
 		})
@@ -279,7 +273,7 @@ func ServiceCommand(cfg *config.Config, serviceName string, subCommands []*cobra
 }
 
 func init() {
-	for _, c := range append(serviceCommands, officeServiceCommands()...) {
+	for _, c := range append(append(serviceCommands, officeServiceCommands()...), legacyWebServiceCommands()...) {
 		register.AddCommand(c)
 	}
 }

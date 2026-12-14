@@ -149,6 +149,57 @@ jobs:
             grep -E "^[[:space:]]+$command[[:space:]]" "$RUNNER_TEMP/no-office-help"
           done
           printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+  backend-no-legacy-ui:
+    name: backend-no-legacy-ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify independent and combined dependency boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          go list -mod=vendor -tags disable_crypt -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/full-deps"
+          go list -mod=vendor -tags disable_crypt,drive_no_web -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/no-web-deps"
+          go list -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/combined-deps"
+          test -z "$(comm -13 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps")"
+          test -z "$(comm -13 "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps")"
+          comm -23 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps" > "$RUNNER_TEMP/web-removed"
+          comm -23 "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps" > "$RUNNER_TEMP/office-removed"
+          grep -Fx 'github.com/opencloud-eu/opencloud/services/web/pkg/command' "$RUNNER_TEMP/web-removed"
+          grep -Fx 'github.com/opencloud-eu/opencloud/services/collaboration/pkg/command' "$RUNNER_TEMP/office-removed"
+          if grep -Ev '^(github.com/opencloud-eu/opencloud/services/web(/|$)|golang.org/x/net/html(/atom)?$)' "$RUNNER_TEMP/web-removed"; then exit 1; fi
+          if grep -v '^github.com/opencloud-eu/opencloud/services/collaboration/' "$RUNNER_TEMP/office-removed"; then exit 1; fi
+          wc -l "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps"
+      - name: Independent and combined registration tests
+        run: |
+          go test -mod=vendor -tags disable_crypt,drive_no_web -count=1 ./opencloud/pkg/runtime/service
+          go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/runtime/service
+      - name: Compile and smoke-test combined development profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-no-legacy-ui"
+          go build -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -trimpath -o "$bin" ./opencloud/cmd/opencloud
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          "$bin" --help > "$RUNNER_TEMP/combined-help"
+          if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/combined-help"; then exit 1; fi
+          for command in server graph webdav gateway storage-users integrity sync; do
+            grep -E "^[[:space:]]+$command[[:space:]]" "$RUNNER_TEMP/combined-help"
+          done
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
   client-web:
     name: client-web
     runs-on: ubuntu-latest
