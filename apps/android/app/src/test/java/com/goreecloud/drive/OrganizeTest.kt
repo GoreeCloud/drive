@@ -93,4 +93,32 @@ class OrganizeTest {
         val unknown = summarizeListing(organizeItems(items,type=FolderType.UnknownSize))
         assertEquals(2,unknown.files); assertEquals(0,unknown.emptyFiles); assertEquals(2,unknown.unknownSizes)
     }
+    @Test fun sixteenFolderColorsAreScopedAndResettable() {
+        assertEquals(16,FolderColor.entries.size)
+        assertEquals(16,FolderColor.entries.map { it.argb }.distinct().size)
+        var colors = emptyMap<FavoriteKey,FolderColor>()
+        for (color in FolderColor.entries) {
+            colors = setFolderColor(colors,"space",rows[1],color)!!
+            assertEquals(color,folderColor(colors,"space",rows[1]))
+        }
+        assertNull(folderColor(colors,"other",rows[1]))
+        assertNull(setFolderColor(colors,"space",rows[0],FolderColor.Red))
+        assertNull(setFolderColor(colors,"",rows[1],FolderColor.Red))
+        assertTrue(setFolderColor(colors,"space",rows[1],null)!!.isEmpty())
+    }
+    @Test fun folderColorLimitAllowsReplacementAndRemoval() {
+        val colors = (0 until 5000).associate { FavoriteKey("space",it.toString()) to FolderColor.Red }
+        assertNull(setFolderColor(colors,"space",rows[1],FolderColor.Blue))
+        val item = OrganizeItem("0","Existing","folder")
+        assertEquals(FolderColor.Blue,folderColor(setFolderColor(colors,"space",item,FolderColor.Blue)!!,"space",item))
+        assertEquals(4999,setFolderColor(colors,"space",item,null)!!.size)
+    }
+    @Test fun advancedNameTermsCombinePhrasesAndExclusions() {
+        assertEquals(listOf("a"),organizeItems(rows,query="report -archive").map { it.id })
+        assertEquals(listOf("a"),organizeItems(rows,query="\"cafe\u0301 report\"").map { it.id })
+        assertEquals(listOf("d"),organizeItems(rows,query="report -\"café report\"").map { it.id })
+        assertEquals(listOf("d"),organizeItems(rows,query="\"report archive\"",type=FolderType.Archives).map { it.id })
+        for (query in listOf("\"report","\"\"","\"report\"x","report\""))
+            assertTrue(organizeItems(rows,query=query).isEmpty())
+    }
 }

@@ -14,6 +14,26 @@ internal enum class FolderSort(val label: String) {
 }
 internal data class OrganizeItem(val id: String, val name: String, val kind: String, val size: Long? = null)
 internal data class FavoriteKey(val space: String, val item: String)
+internal enum class FolderColor(val label: String, val argb: Long) {
+    Red("Red",0xFFDC2626), Coral("Coral",0xFFF87171), Orange("Orange",0xFFEA580C),
+    Amber("Amber",0xFFD97706), Yellow("Yellow",0xFFEAB308), Lime("Lime",0xFF84CC16),
+    Green("Green",0xFF16A34A), Mint("Mint",0xFF34D399), Teal("Teal",0xFF0D9488),
+    Cyan("Cyan",0xFF06B6D4), Sky("Sky",0xFF38BDF8), Blue("Blue",0xFF2563EB),
+    Indigo("Indigo",0xFF4F46E5), Purple("Purple",0xFF9333EA), Pink("Pink",0xFFDB2777),
+    Slate("Slate",0xFF64748B)
+}
+internal fun setFolderColor(colors: Map<FavoriteKey, FolderColor>, space: String,
+    item: OrganizeItem, color: FolderColor?): Map<FavoriteKey, FolderColor>? {
+    if (space.isEmpty() || item.kind != "folder" || item.id.isEmpty()) return null
+    val key = FavoriteKey(space, item.id)
+    if (color == null) return colors - key
+    if (key !in colors && colors.size >= 5000) return null
+    return colors + (key to color)
+}
+internal fun folderColor(colors: Map<FavoriteKey, FolderColor>, space: String,
+    item: OrganizeItem): FolderColor? =
+    if (space.isNotEmpty() && item.kind == "folder") colors[FavoriteKey(space, item.id)] else null
+
 private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFC).lowercase(Locale.ROOT)
 private val extensions = mapOf(
     FolderType.Documents to setOf("pdf","txt","md","doc","docx","odt","rtf","ppt","pptx","odp","xls","xlsx","ods","csv"),
@@ -40,14 +60,42 @@ private fun matchesType(item: OrganizeItem, type: FolderType): Boolean = when (t
     else -> classifyItem(item) == type
 }
 
+private data class NameTerm(val value: String, val exclude: Boolean)
+private fun parseNameQuery(query: String): List<NameTerm>? {
+    val input = fold(query.take(256))
+    val terms = mutableListOf<NameTerm>()
+    var i = 0
+    while (i < input.length) {
+        while (i < input.length && input[i].isWhitespace()) i++
+        if (i == input.length) break
+        val exclude = input[i] == '-' && i + 1 < input.length && !input[i+1].isWhitespace()
+        if (exclude) i++
+        val value: String
+        if (input[i] == '"') {
+            val end = input.indexOf('"', i + 1)
+            if (end < 0 || end == i + 1) return null
+            value = input.substring(i + 1, end)
+            i = end + 1
+            if (i < input.length && !input[i].isWhitespace()) return null
+        } else {
+            val start = i
+            while (i < input.length && !input[i].isWhitespace()) i++
+            value = input.substring(start, i)
+            if ('"' in value) return null
+        }
+        terms.add(NameTerm(value,exclude))
+    }
+    return terms
+}
+
 internal fun organizeItems(items: List<OrganizeItem>, query: String = "", type: FolderType = FolderType.All,
     sort: FolderSort = FolderSort.Name, onlyFavorites: Boolean = false,
     favorites: Set<FavoriteKey> = emptySet(), space: String = ""): List<OrganizeItem> {
-    val words = fold(query.take(256)).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val terms = parseNameQuery(query) ?: return emptyList()
     return items.filter { item ->
         matchesType(item, type) &&
             (!onlyFavorites || FavoriteKey(space, item.id) in favorites) &&
-            words.all { fold(item.name).contains(it) }
+            terms.all { fold(item.name).contains(it.value) != it.exclude }
     }.sortedWith { a, b ->
         val group = (if (classifyItem(b) == FolderType.Folders) 1 else 0) -
             (if (classifyItem(a) == FolderType.Folders) 1 else 0)

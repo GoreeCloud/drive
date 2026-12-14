@@ -85,3 +85,13 @@ test("bounded folder annotations allow replacement and clearing",()=>{
  assert.equal(setFolderColor(colors,"space",rows[1],"pink"),true);
  assert.equal(setFolderColor(colors,"space",rows[1],""),true);
 });
+
+test("advanced name terms combine phrases and exclusions",()=>{
+ assert.deepEqual(ids(organize(rows,{query:'report -archive'})),["a"]);
+ assert.deepEqual(ids(organize(rows,{query:'"cafe\u0301 report"'})),["a"]);
+ assert.deepEqual(ids(organize(rows,{query:'report -"café report"'})),["d"]);
+ assert.deepEqual(ids(organize(rows,{query:'"report archive"',type:"archives"})),["d"]);
+ for(const query of ['"report','""','"report"x','report"']){
+   assert.deepEqual(ids(organize(rows,{query})),[]);
+ }
+});

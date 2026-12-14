@@ -40,10 +40,37 @@ function matchesType(r,type){
   if(type==="unknown-size")return r.kind==="file"&&knownSize(r)===null;
   return classify(r)===type;
 }
+// Current-listing query only: all terms must match, leading minus excludes,
+ // quoted terms match a contiguous phrase. An incomplete quote yields no results.
+function parseNameQuery(query){
+  const terms=[], input=fold(query.slice(0,256));
+  let i=0;
+  while(i<input.length){
+    while(i<input.length&&/\s/u.test(input[i]))i++;
+    if(i===input.length)break;
+    const exclude=input[i]==="-"&&i+1<input.length&&!/\s/u.test(input[i+1]);
+    if(exclude)i++;
+    let value="";
+    if(input[i]==='"'){
+      const end=input.indexOf('"',i+1);
+      if(end<0||end===i+1)return null;
+      value=input.slice(i+1,end);i=end+1;
+      if(i<input.length&&!/\s/u.test(input[i]))return null;
+    }else{
+      const start=i;
+      while(i<input.length&&!/\s/u.test(input[i]))i++;
+      value=input.slice(start,i);
+      if(value.includes('"'))return null;
+    }
+    terms.push({value,exclude});
+  }
+  return terms;
+}
 export function organize(records,{query="",type="all",sort="name",onlyFavorites=false,favorites=new Set(),space=""}={}){
-  const words=fold(query.slice(0,256)).trim().split(/\s+/u).filter(Boolean);
+  const terms=parseNameQuery(query);
+  if(terms===null)return [];
   const filtered=records.filter(r=>matchesType(r,type)&&
-    (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&words.every(w=>fold(r.name).includes(w)));
+    (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&terms.every(t=>fold(r.name).includes(t.value)!==t.exclude));
   return filtered.sort((a,b)=>{
     const group=Number(classify(b)==="folders")-Number(classify(a)==="folders");
     if(group)return group;

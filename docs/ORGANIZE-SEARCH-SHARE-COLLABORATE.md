@@ -16,3 +16,19 @@ Require shared workspaces and folder membership, file versions and recovery, com
 
 ## Integration and acceptance
 Use native GoreeCloud UI with accessibility, Mesh for applicable private connectivity, Identity for permission scope, Open Sync for eligible opt-in personal preferences, Wardveil for security qualification and GoreeShield for privacy. All six dispositions require verification before release eligibility. No production sharing, indexing, collaboration or identity changes at this checkpoint. Reuse imported Graph, DAV, sharing, search and collaboration capabilities after exact-scope behavior review; do not create a second storage or permissions authority.
+
+## Development checkpoint: Android color parity and current-folder query syntax
+
+Both first-party clients now provide the same named 16-color session palette plus default reset. Android uses a swatch and accessible text menu, web a row accent and labeled selector. No permanent or shared metadata is written. Both current-folder searches accept quoted contiguous phrases and leading-minus exclusions, including excluded phrases, with existing category, size and favorite filters. Malformed quoted terms return no matches. This is filename matching on the already retrieved authorized listing, not full-text, global, saved or indexed search. Nested search retains its existing bounded filename semantics. Android device interaction and production integration remain to be qualified.
+
+### Retained backend contract inspection
+
+Source inspection found the Graph invitation, list/get/update/delete permission,
+link creation/password handlers in services/graph/pkg/service/v0/api_driveitem_permissions*.go,
+and the existing beta search-query handler in searchquery.go. The retained
+services/collaboration/README.md describes WOPI-based integration with an
+external editor and required gateway/app-registry services. These are implementation
+entry points only; no production permissions, index or external editor was
+configured or tested. The reduced no-office build does not contain the
+collaboration engine. Preserve the standard profile and qualify the appropriate
+engine and first-party client integration before claiming collaborative editing.
