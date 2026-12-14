@@ -95,3 +95,19 @@ test("advanced name terms combine phrases and exclusions",()=>{
    assert.deepEqual(ids(organize(rows,{query})),[]);
  }
 });
+
+test("color and extension queries are scoped and composable",()=>{
+ const colors=new Map();
+ setFolderColor(colors,"space",rows[1],"purple");
+ const opts={space:"space",colors};
+ assert.deepEqual(ids(organize(rows,{...opts,query:"color:purple photos"})),["b"]);
+ assert.deepEqual(ids(organize(rows,{...opts,query:"color:default"})),[]);
+ assert.deepEqual(ids(organize(rows,{...opts,space:"other",query:"color:default"})),["b"]);
+ assert.deepEqual(ids(organize(rows,{...opts,space:"",query:"color:default"})),[]);
+ assert.deepEqual(ids(organize(rows,{...opts,query:"-color:purple"})),[]);
+ assert.deepEqual(ids(organize(rows,{query:"report ext:PDF"})),["a"]);
+ assert.deepEqual(ids(organize(rows,{query:"report -ext:pdf"})),["d"]);
+ assert.deepEqual(ids(organize(rows,{...opts,query:"-color:unknown"})),[]);
+ assert.deepEqual(ids(organize(rows,{query:"ext:"})),[]);
+ assert.deepEqual(ids(organize([{id:"literal",kind:"file",name:"color:purple"}],{query:'"color:purple"'})),["literal"]);
+});

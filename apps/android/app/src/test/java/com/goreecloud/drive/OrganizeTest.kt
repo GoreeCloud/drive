@@ -121,4 +121,20 @@ class OrganizeTest {
         for (query in listOf("\"report","\"\"","\"report\"x","report\""))
             assertTrue(organizeItems(rows,query=query).isEmpty())
     }
+    @Test fun colorAndExtensionQueriesAreScopedAndComposable() {
+        val colors = setFolderColor(emptyMap(),"space",rows[1],FolderColor.Purple)!!
+        fun search(query: String, space: String = "space") =
+            organizeItems(rows,query=query,space=space,colors=colors).map { it.id }
+        assertEquals(listOf("b"),search("color:purple photos"))
+        assertTrue(search("color:default").isEmpty())
+        assertEquals(listOf("b"),search("color:default","other"))
+        assertTrue(search("color:default","").isEmpty())
+        assertTrue(search("-color:purple").isEmpty())
+        assertEquals(listOf("a"),search("report ext:PDF"))
+        assertEquals(listOf("d"),search("report -ext:pdf"))
+        assertTrue(search("-color:unknown").isEmpty())
+        assertTrue(search("ext:").isEmpty())
+        assertEquals(listOf("literal"),organizeItems(listOf(OrganizeItem("literal","color:purple","file")),
+            query="\"color:purple\"").map { it.id })
+    }
 }

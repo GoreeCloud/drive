@@ -32,3 +32,7 @@ entry points only; no production permissions, index or external editor was
 configured or tested. The reduced no-office build does not contain the
 collaboration engine. Preserve the standard profile and qualify the appropriate
 engine and first-party client integration before claiming collaborative editing.
+
+### Current-folder metadata query checkpoint
+
+Both clients now recognize unquoted color:purple (any of the sixteen palette names), color:default, and ext:pdf (exact final extension, ASCII letters/digits, 1–16 characters). Negation is supported within the corresponding folder or file category. Quoted qualifiers remain literal name phrases. Invalid recognized qualifiers return no matches. Colors are session-local, scoped to the currently admitted space and folder; extensions are filename metadata, not MIME/content validation. Changing a matching color refreshes visible results. Existing filters combine with these terms. No additional backend query or indexing occurs.

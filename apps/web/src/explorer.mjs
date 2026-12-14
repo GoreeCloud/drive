@@ -50,7 +50,7 @@ function clearListingSummary(){
 function repaint(){
   if(!renderEntry)return;
   $("entries").replaceChildren();
-  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||""});
+  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||"",colors:folderColors});
   for(const record of visible)renderEntry?.(record);
   $("folder-count").textContent=visible.length+" of "+inventory.length+" items";
   const summary=summarizeListing(visible);
@@ -167,6 +167,7 @@ function row(record,detail,action) {
     const selectedSpace=space.id, active=client, current=generation;
     const color=document.createElement("select");
     color.className="drive-folder-color";
+    color.dataset.folderKey=key;
     color.setAttribute("aria-label","Session folder color: "+name);
     for(const value of ["",...FOLDER_COLORS]){
       const option=document.createElement("option");
@@ -182,6 +183,12 @@ function row(record,detail,action) {
         status("Session folder color limit reached.","negative");return;
       }
       line.dataset.folderColor=color.value;
+      if($("folder-search").value){
+        repaint();
+        const replacement=[...$("entries").querySelectorAll(".drive-folder-color")]
+          .find(node=>node.dataset.folderKey===key);
+        (replacement||$("folder-search")).focus();
+      }
     });
     line.append(color);
   }

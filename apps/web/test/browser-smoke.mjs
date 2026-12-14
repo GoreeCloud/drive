@@ -195,6 +195,14 @@ try {
     await wait(()=>$("entries").textContent.includes("Projects"));
     const colorRetained=$("entries").querySelector(".drive-folder-color").value==="purple";
     const search=$("folder-search"), type=$("folder-type"), sort=$("folder-sort"), filter=$("folder-favorites");
+    search.value="color:purple";search.dispatchEvent(new Event("input"));
+    const colorSearchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Projects");
+    const selectedColor=$("entries").querySelector(".drive-folder-color");
+    selectedColor.value="blue";selectedColor.dispatchEvent(new Event("change"));
+    const colorRefreshOK=$("folder-count").textContent==="0 of 3 items"&&document.activeElement===search;
+    search.value="color:blue";search.dispatchEvent(new Event("input"));
+    const colorUpdatedOK=$("folder-count").textContent==="1 of 3 items";
+
     search.value="resume";search.dispatchEvent(new Event("input"));
     const searchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&!$("entries").textContent.includes("Projects");
     search.value='"resume fixture" -projects';search.dispatchEvent(new Event("input"));
@@ -303,9 +311,9 @@ try {
     const actualEmpty=$("folder-count").textContent==="0 of 0 items"&&!$("folder-empty").hidden&&$("folder-empty").textContent==="This folder is empty."&&$("clear-filters").hidden;
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden&&$("folder-path").hidden&&$("folder-crumbs").children.length===0;
-    return {rejected,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,searchOK,advancedSearchOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,searchOK:true,advancedSearchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
   denyProjects=true;
   const failedPath=await evaluate(String.raw`(async()=>{
     const $=id=>document.getElementById(id);

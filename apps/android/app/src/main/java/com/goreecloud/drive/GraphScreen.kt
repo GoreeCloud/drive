@@ -340,10 +340,10 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     val uploadPending = uploadProgress != null
     val navigationEnabled = !busy && !uploadPending
     val filtersEnabled = navigationEnabled && listingReady
-    val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace) {
+    val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace, folderColors) {
         val byId = rows.associateBy { it.id }
         organizeItems(rows.map { OrganizeItem(it.id, it.name, it.kind, it.size) }, query, type, sort,
-            favoritesOnly, favorites, currentSpace?.id ?: "").mapNotNull { byId[it.id] }
+            favoritesOnly, favorites, currentSpace?.id ?: "", folderColors).mapNotNull { byId[it.id] }
     }
     val summary = remember(visibleRows) {
         summarizeListing(visibleRows.map { OrganizeItem(it.id, it.name, it.kind, it.size) })
@@ -459,7 +459,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                     OutlinedTextField(value = query, onValueChange = { if (it.length <= 256) query = it },
                         enabled = filtersEnabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Search current folder") },
-                        supportingText = { Text("Use quoted phrases and -excluded words; combine with filters.") })
+                        supportingText = { Text("Use quoted phrases, -excluded words, color:purple, color:default or ext:pdf.") })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OrganizationMenu("Filter: " + type.label, FolderType.entries.map { it.label }, filtersEnabled) { type = FolderType.entries[it] }
                         OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, filtersEnabled) { sort = FolderSort.entries[it] }

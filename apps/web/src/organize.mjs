@@ -50,7 +50,7 @@ function parseNameQuery(query){
     if(i===input.length)break;
     const exclude=input[i]==="-"&&i+1<input.length&&!/\s/u.test(input[i+1]);
     if(exclude)i++;
-    let value="";
+    let value="",field="name";
     if(input[i]==='"'){
       const end=input.indexOf('"',i+1);
       if(end<0||end===i+1)return null;
@@ -61,16 +61,36 @@ function parseNameQuery(query){
       while(i<input.length&&!/\s/u.test(input[i]))i++;
       value=input.slice(start,i);
       if(value.includes('"'))return null;
+      if(value.startsWith("color:")){
+        field="color";value=value.slice(6);
+        if(value!=="default"&&!FOLDER_COLORS.includes(value))return null;
+      }else if(value.startsWith("ext:")){
+        field="ext";value=value.slice(4);
+        if(!/^[a-z0-9]{1,16}$/.test(value))return null;
+      }
+
     }
-    terms.push({value,exclude});
+    terms.push({value,exclude,field});
   }
   return terms;
 }
-export function organize(records,{query="",type="all",sort="name",onlyFavorites=false,favorites=new Set(),space=""}={}){
+function matchesTerm(record,term,colors,space){
+  if(term.field==="color"){
+    if(!space||record.kind!=="folder")return false;
+    return ((folderColor(colors,space,record)||"default")===term.value)!==term.exclude;
+  }
+  if(term.field==="ext"){
+    if(record.kind!=="file")return false;
+    const name=fold(record.name),dot=name.lastIndexOf(".");
+    return (dot>0&&name.slice(dot+1)===term.value)!==term.exclude;
+  }
+  return fold(record.name).includes(term.value)!==term.exclude;
+}
+export function organize(records,{query="",type="all",sort="name",onlyFavorites=false,favorites=new Set(),space="",colors=new Map()}={}){
   const terms=parseNameQuery(query);
   if(terms===null)return [];
   const filtered=records.filter(r=>matchesType(r,type)&&
-    (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&terms.every(t=>fold(r.name).includes(t.value)!==t.exclude));
+    (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&terms.every(t=>matchesTerm(r,t,colors,space)));
   return filtered.sort((a,b)=>{
     const group=Number(classify(b)==="folders")-Number(classify(a)==="folders");
     if(group)return group;

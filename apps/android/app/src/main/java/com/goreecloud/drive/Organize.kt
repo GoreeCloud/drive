@@ -60,7 +60,7 @@ private fun matchesType(item: OrganizeItem, type: FolderType): Boolean = when (t
     else -> classifyItem(item) == type
 }
 
-private data class NameTerm(val value: String, val exclude: Boolean)
+private data class NameTerm(val value: String, val exclude: Boolean, val field: String)
 private fun parseNameQuery(query: String): List<NameTerm>? {
     val input = fold(query.take(256))
     val terms = mutableListOf<NameTerm>()
@@ -70,7 +70,8 @@ private fun parseNameQuery(query: String): List<NameTerm>? {
         if (i == input.length) break
         val exclude = input[i] == '-' && i + 1 < input.length && !input[i+1].isWhitespace()
         if (exclude) i++
-        val value: String
+        var value: String
+        var field = "name"
         if (input[i] == '"') {
             val end = input.indexOf('"', i + 1)
             if (end < 0 || end == i + 1) return null
@@ -82,20 +83,43 @@ private fun parseNameQuery(query: String): List<NameTerm>? {
             while (i < input.length && !input[i].isWhitespace()) i++
             value = input.substring(start, i)
             if ('"' in value) return null
+            if (value.startsWith("color:")) {
+                field = "color"; value = value.substring(6)
+                if (value != "default" && FolderColor.entries.none { fold(it.label) == value }) return null
+            } else if (value.startsWith("ext:")) {
+                field = "ext"; value = value.substring(4)
+                if (!Regex("[a-z0-9]{1,16}").matches(value)) return null
+            }
+
         }
-        terms.add(NameTerm(value,exclude))
+        terms.add(NameTerm(value,exclude,field))
     }
     return terms
 }
 
+private fun matchesTerm(item: OrganizeItem, term: NameTerm,
+    colors: Map<FavoriteKey, FolderColor>, space: String): Boolean {
+    return when (term.field) {
+        "color" -> space.isNotEmpty() && item.kind == "folder" &&
+            (((folderColor(colors,space,item)?.let { fold(it.label) } ?: "default") == term.value) != term.exclude)
+        "ext" -> {
+            val name = fold(item.name)
+            val dot = name.lastIndexOf('.')
+            item.kind == "file" && ((dot > 0 && name.substring(dot + 1) == term.value) != term.exclude)
+        }
+        else -> fold(item.name).contains(term.value) != term.exclude
+    }
+}
+
 internal fun organizeItems(items: List<OrganizeItem>, query: String = "", type: FolderType = FolderType.All,
     sort: FolderSort = FolderSort.Name, onlyFavorites: Boolean = false,
-    favorites: Set<FavoriteKey> = emptySet(), space: String = ""): List<OrganizeItem> {
+    favorites: Set<FavoriteKey> = emptySet(), space: String = "",
+    colors: Map<FavoriteKey, FolderColor> = emptyMap()): List<OrganizeItem> {
     val terms = parseNameQuery(query) ?: return emptyList()
     return items.filter { item ->
         matchesType(item, type) &&
             (!onlyFavorites || FavoriteKey(space, item.id) in favorites) &&
-            terms.all { fold(item.name).contains(it.value) != it.exclude }
+            terms.all { matchesTerm(item,it,colors,space) }
     }.sortedWith { a, b ->
         val group = (if (classifyItem(b) == FolderType.Folders) 1 else 0) -
             (if (classifyItem(a) == FolderType.Folders) 1 else 0)
