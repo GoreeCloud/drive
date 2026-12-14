@@ -313,6 +313,8 @@ jobs:
           grep -F -- '-tags=drive_no_office,drive_no_web' "$RUNNER_TEMP/native-crypt-build-info"
           python3 -B scripts/drive/package_backend.py create --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
           python3 -B scripts/drive/package_backend.py verify --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
+          digest=$(sha256sum "$bundle" | cut -d' ' -f1)
+          python3 -B scripts/drive/inspect_backend_bundle.py --bundle "$bundle" --expected-sha256 "$digest"
           tar -tvf "$bundle"
   client-web:
     name: client-web

@@ -145,3 +145,17 @@ execution of the hosted binary on the laptop, per-symbol resolution,
 transitive dependency verification or minimum distribution qualification.
 The CI step compares the actual new executable's reported requirements
 with the runner's installed providers. No production base is selected.
+
+### Standalone private bundle integrity inspection
+
+The offline inspect_backend_bundle.py helper verifies a previously
+created private development archive against a separately trusted SHA-256
+digest without requiring the original build directory. It checks the
+fixed member inventory, metadata, development build identity and binary
+and license content hashes. It does not extract or run files. The native
+CI job rehearses this using its locally created archive after the existing
+source-based verification; the CI-computed digest is same-run integrity
+evidence, not independent provenance. A recipient must obtain an expected
+digest through a trusted separate channel. This is not a signature,
+publisher authentication, a recovery/install tool or production approval.
+Only trusted, quiescent inputs are supported.
