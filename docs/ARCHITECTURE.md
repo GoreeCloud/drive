@@ -9,14 +9,14 @@ Preserve the tested upstream directory and Go package relationships during initi
 | pkg/, internal/, protogen/ | Shared server libraries, internal implementation and generated protocol bindings |
 | vendor/ | Vendored Go dependencies and notices |
 | tests/ | Existing upstream test suites and fixtures |
-| deployments/, scripts/, devtools/ | Existing developer and deployment support; review before execution |
+| scripts/, devtools/ | Retained developer support and policy/schema fixtures; no upstream demo deployment recipes |
 | apps/web/ and apps/android/ | Independent native client development foundations |
 | third_party/gc-ui/ | Immutable shared UI sources and original license |
 | scripts/drive/ | Offline migration and shared UI source verification |
 | docs/ | GoreeCloud architecture and product documentation plus retained upstream ADRs |
 | docs/upstream/ | Original README, contribution guidance and inactive GitHub configuration |
 
-The initial native clients have local file integrity functionality. Future connected capabilities consume authenticated service APIs (WebDAV, graph and supported sharing/transfer contracts), never access storage internals directly. Preserve authorization at the service boundary and test client interoperability. Upstream web assets and built-in identity UI remain compatibility components; the independent client foundations are implemented but not connected to the cloud.
+The initial native clients have local file integrity functionality. Future connected capabilities consume authenticated service APIs (WebDAV, graph and supported sharing/transfer contracts), never access storage internals directly. Preserve authorization at the service boundary and test client interoperability. The upstream web theme, automatic upstream UI acquisition and React login application have been removed. Go asset interfaces and identity/protocol services remain for explicit, independently qualified integration; see [backend boundary](BACKEND-BOUNDARY.md). The independent clients are development candidates, not production-qualified cloud clients.
 
 ## Mandatory Integrated Platform Systems
 

@@ -15,7 +15,7 @@ import sys
 import time
 
 from migration_compare import (load_manifest, load_metadata_manifest, compare, compare_metadata,
-                               unique_object)
+                               unique_object, inventory_totals)
 from migration_inventory import collect
 
 KOPIA_SHA256 = "e306c3d48b47756912928738241baffe68d1a8a16ab804ab3fbabd725a61df7f"
@@ -46,6 +46,19 @@ def manifest(root):
     return (load_manifest(io.BytesIO(collect(root, BUDGET))),
             load_metadata_manifest(io.BytesIO(collect(root, BUDGET, metadata=True))),
             load_metadata_manifest(io.BytesIO(collect(root, BUDGET, xattrs=True)), xattrs=True))
+
+
+def fixture_totals(revision):
+    """Known fixture design, independent of inventory or backup output."""
+    if type(revision) is not int or revision not in (1, 2):
+        raise ValueError("unexpected fixture revision")
+    return {"files": 3, "bytes": 1048576 + (14 if revision == 1 else 15)}
+
+
+def fixture_totals_match(manifests, revision):
+    expected = fixture_totals(revision)
+    return all(inventory_totals(records, metadata=(index != 0)) == expected
+               for index, records in enumerate(manifests)) and len(manifests) == 3
 
 
 def parity(expected, actual):
@@ -153,6 +166,8 @@ def sandbox(archive_mode=False):
             item.write_bytes(b"second revision")
             os.setxattr(item, "user.fixture", b"second metadata")
         manifests = manifest(source)
+        if not fixture_totals_match(manifests, revision):
+            raise ValueError("source fixture totals mismatch")
         expected.append(manifests)
         t = time.monotonic()
         if archive_mode:
@@ -164,7 +179,8 @@ def sandbox(archive_mode=False):
             roots.append(snapshot_root(data, 1, archive.stat().st_size, 1))
         else:
             data = kopia("snapshot", "create", "/work/source", "--json", "--fail-fast", "--parallel=2")
-            roots.append(snapshot_root(data, len(manifests[0]), sum(x[0] for x in manifests[0].values()), 3))
+            totals = fixture_totals(revision)
+            roots.append(snapshot_root(data, totals["files"], totals["bytes"], 3))
         if not parity(manifests, manifest(source))["visible"]["visible_metadata_parity"]:
             raise ValueError("source changed during snapshot")
         print(json.dumps({"revision": revision, "snapshot_seconds": round(time.monotonic()-t, 3),
@@ -196,6 +212,7 @@ def sandbox(archive_mode=False):
             extract_verified_archive(restored / "tree.tar", digests[i], target)
         actual = manifest(target)
         result = parity(expected[i], actual)
+        result["independent_totals_match"] = fixture_totals_match(actual, i+1)
         outcomes.append(result)
         print(json.dumps({"revision": i+1, "restore_seconds": round(time.monotonic()-t, 3), "metadata_fields_changed": metadata_differences(expected[i][1], actual[1]), **result}, sort_keys=True))
     historical = not compare(manifest(Path("/work/restored-1"))[0],
@@ -203,6 +220,7 @@ def sandbox(archive_mode=False):
     # Deliberately corrupt one restored file; verifier must deny parity.
     (Path("/work/restored-2") / "nested" / "file").write_bytes(b"corrupted")
     corruption_detected = not compare(expected[1][0], manifest(Path("/work/restored-2"))[0])["content_parity"]
+    totals_ok = all(x["independent_totals_match"] for x in outcomes)
     content_ok = all(x["content"]["content_parity"] for x in outcomes)
     posix_ok = all(x["posix"]["posix_parity"] for x in outcomes)
     visible_ok = all(x["visible"]["visible_metadata_parity"] for x in outcomes)
@@ -223,14 +241,14 @@ def sandbox(archive_mode=False):
             stream.seek(0)
             stream.write(bytes([initial[0] ^ 1]))
         archive_tamper_denied = denied(second, digests[1], Path("/work/tampered"))
-    passed = (content_ok and posix_ok and visible_ok and historical and corruption_detected
+    passed = (totals_ok and content_ok and posix_ok and visible_ok and historical and corruption_detected
               and repository_unchanged and archive_tamper_denied and archive_swap_denied)
     print(json.dumps({"archive_mode": archive_mode,
                       "archive_tamper_denied": archive_tamper_denied if archive_mode else None,
                       "archive_swap_denied": archive_swap_denied if archive_mode else None,
                       "encrypted_repository": True, "wrong_password_denied": True,
                       "distinct_historical_revisions": historical, "corruption_detected": corruption_detected,
-                      "repository_content_unchanged": repository_unchanged, "content_parity": content_ok, "posix_parity": posix_ok,
+                      "repository_content_unchanged": repository_unchanged, "independent_totals_match": totals_ok, "content_parity": content_ok, "posix_parity": posix_ok,
                       "visible_metadata_parity": visible_ok, "qualification_passed": passed}, sort_keys=True))
     return 0 if passed else 1
 
@@ -243,6 +261,17 @@ def sandbox_entry(archive_mode=False):
         return 2
 
 
+def require_sandbox_version():
+    """Reject unsupported sandbox runtimes before launching any workload."""
+    result = subprocess.run(
+        ["/usr/bin/bwrap", "--version"], capture_output=True, timeout=5, check=False)
+    match = re.fullmatch(rb"bubblewrap ([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})\s*", result.stdout)
+    if result.returncode or result.stderr or match is None:
+        raise ValueError("sandbox version not verified")
+    if tuple(int(part) for part in match.groups()) < (0, 12, 0):
+        raise ValueError("sandbox version below qualification minimum 0.12.0")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kopia-binary", type=Path)
@@ -250,6 +279,7 @@ def main():
     args = parser.parse_args()
     if args.kopia_binary is None:
         parser.error("--kopia-binary is required")
+    require_sandbox_version()
     binary = args.kopia_binary.resolve(strict=True)
     with binary.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != KOPIA_SHA256:

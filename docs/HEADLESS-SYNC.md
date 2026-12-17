@@ -3,7 +3,7 @@
 **Requirement:** Founder-directed, December 13, 2026 CST. Deliver a first-party
 headless server synchronization client as a required Drive component, not an
 optional GUI extension. This document is repository engineering evidence and
-design direction, not the canonical project dossier or a replacement for Plane.
+design direction, not the canonical project dossier or task authority.
 
 ## Architecture
 
@@ -16,11 +16,13 @@ The production service lifecycle is proposed as a least-privilege systemd
 service with explicit profile enrollment and an operator-controlled local
 management surface. No GUI or desktop session should be required.
 
-Existing Plane work items #4 (resumable transfer), #9 (Continuity sync engine),
-#10 (Resolve conflicts and Guardian), #12 (Linux desktop and tray agent),
-#17 (MIPS) and #26 (release gates) are relevant. Reuse these records; track
-headless-specific acceptance there after authorized write admission. No task
-closure, fleet enrollment or new deployment is implied.
+The founder's December 14, 2026 task-management transition supersedes the
+former Plane work-item references. Current tasks belong to the OpenCloud
+GoreeCloud/Task Projects tree; GCD-001 tracks reduced backend qualification.
+Resumable transfer, reconciliation, conflict/Guardian, headless/desktop
+clients, MIPS and release qualification remain engineering workstreams.
+Do not reconstruct the former backlog. No task closure, fleet enrollment
+or new deployment is implied.
 
 ## First checkpoint: offline reconciliation
 

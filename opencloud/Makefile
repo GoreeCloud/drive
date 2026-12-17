@@ -26,7 +26,7 @@ dev-docker-with-workspace:
 .PHONY: dev-docker-multiarch
 dev-docker-multiarch:
 	@echo "+-------------------------------------------------------------------------+"
-	@echo "| Are you sure you have run make node-generate-prod in the repository root? |"
+	@echo "| Development backend image: supply reviewed UI/identity separately.        |"
 	@echo "+-------------------------------------------------------------------------+"
 	sleep 10
 	docker buildx rm opencloudbuilder || true

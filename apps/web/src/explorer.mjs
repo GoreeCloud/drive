@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {applyTheme} from "./gc-ui/foundation.js";
 import {createGraphClient} from "./graph.mjs";
-import {organize,favoriteKey,toggleFavorite,summarizeListing} from "./organize.mjs";
+import {organize,favoriteKey,toggleFavorite,summarizeListing,FOLDER_COLORS,setFolderColor,folderColor} from "./organize.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin} from "./workspace.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
@@ -41,7 +41,7 @@ function uploadControls(){
   return !!pending;
 }
 function workspaceControls(){const folder=stack.at(-1);$("refresh-folder").hidden=!folder;$("refresh-folder").disabled=busy;$("workspace-panel").hidden=!folder||!client?.canCreateFolder(space?.id,folder.id);$("new-folder-name").disabled=busy;$("create-folder").disabled=busy;}
-const favorites=new Set();
+const favorites=new Set(),folderColors=new Map();
 function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value="name";$("folder-favorites").checked=false; }
 function clearListingSummary(){
   for(const id of ["folder-summary","folder-empty"]){$(id).textContent="";$(id).hidden=true;}
@@ -50,14 +50,14 @@ function clearListingSummary(){
 function repaint(){
   if(!renderEntry)return;
   $("entries").replaceChildren();
-  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||""});
+  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||"",colors:folderColors});
   for(const record of visible)renderEntry?.(record);
   $("folder-count").textContent=visible.length+" of "+inventory.length+" items";
   const summary=summarizeListing(visible);
   const count=(n,one,many=one+"s")=>n+" "+(n===1?one:many);
   const counts=space
     ?[count(summary.folders,"folder"),count(summary.files,"file"),count(summary.other,"unsupported item"),
-      summary.knownBytes.toLocaleString()+" known file bytes",count(summary.unknownSizes,"unknown file size")]
+      summary.knownBytes.toLocaleString()+" known file bytes",count(summary.emptyFiles,"empty file"),count(summary.unknownSizes,"unknown file size")]
     :[count(summary.spaces,"space")];
   $("folder-summary").textContent=counts.join(" · ");
   $("folder-summary").hidden=false;
@@ -82,7 +82,7 @@ function reset(message="Disconnected.") {
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-status").textContent="";
   if(hadUpload)message+=" Upload state discarded locally; reconcile any staged data before retrying.";
 
-  clearDownload();clearSubtree();favorites.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
+  clearDownload();clearSubtree();favorites.clear();folderColors.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";renderPath();
   $("file-panel").hidden=true; $("connect-panel").hidden=false;
@@ -119,7 +119,7 @@ function controls() {
   if(pending){$("refresh-folder").disabled=true;for(const id of ["subtree-query","subtree-run","subtree-clear"])$(id).disabled=true;}
 
   $("file-panel").setAttribute("aria-busy",String(busy));
-  $("entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
+  $("entries").querySelectorAll("button,select").forEach(b=>b.disabled=locked);
   for(const id of ["download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
   $("download-pause").disabled=!transferController;
   for(const id of ["folder-search","folder-type","folder-sort","folder-favorites","clear-filters"])$(id).disabled=busy||!renderEntry;
@@ -163,6 +163,35 @@ function row(record,detail,action) {
     (replacement||$("folder-favorites")).focus();
   });
   star.dataset.favoriteKey=key;
+  if(space&&record.kind==="folder"){
+    const selectedSpace=space.id, active=client, current=generation;
+    const color=document.createElement("select");
+    color.className="drive-folder-color";
+    color.dataset.folderKey=key;
+    color.setAttribute("aria-label","Session folder color: "+name);
+    for(const value of ["",...FOLDER_COLORS]){
+      const option=document.createElement("option");
+      option.value=value;option.textContent=value?value[0].toUpperCase()+value.slice(1):"Default color";
+      color.append(option);
+    }
+    color.value=folderColor(folderColors,selectedSpace,record);
+    line.dataset.folderColor=color.value;
+    color.addEventListener("change",()=>{
+      if(busy||client!==active||generation!==current||space?.id!==selectedSpace||!color.isConnected||client?.uploadState())return;
+      if(!setFolderColor(folderColors,selectedSpace,record,color.value)){
+        color.value=folderColor(folderColors,selectedSpace,record);
+        status("Session folder color limit reached.","negative");return;
+      }
+      line.dataset.folderColor=color.value;
+      if($("folder-search").value){
+        repaint();
+        const replacement=[...$("entries").querySelectorAll(".drive-folder-color")]
+          .find(node=>node.dataset.folderKey===key);
+        (replacement||$("folder-search")).focus();
+      }
+    });
+    line.append(color);
+  }
   line.append(star);$("entries").append(line);
 }
 function showSpaces() {

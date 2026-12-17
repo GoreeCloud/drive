@@ -8,6 +8,8 @@ import android.content.pm.ApplicationInfo
 import android.provider.OpenableColumns
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -71,6 +73,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     var sort by remember { mutableStateOf(FolderSort.Name) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var favorites by remember { mutableStateOf(emptySet<FavoriteKey>()) }
+    var folderColors by remember { mutableStateOf(emptyMap<FavoriteKey, FolderColor>()) }
     fun resetLocalFilters() {
         query = ""; type = FolderType.All; sort = FolderSort.Name; favoritesOnly = false
     }
@@ -87,7 +90,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
         generation++
         val hadUpload = session?.uploadState() != null
         uploadPicking = false; uploadProgress = null; uploadPause = null; testWrites = false
-        clearDownload(); saving = false; favorites = emptySet(); resetFilters()
+        clearDownload(); saving = false; favorites = emptySet(); folderColors = emptyMap(); resetFilters()
         session?.close(); session = null
         request?.cancel(); request = null
         token = ""; origin = ""; rows = emptyList(); listingReady = false; stack = emptyList(); currentSpace = null
@@ -337,10 +340,10 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
     val uploadPending = uploadProgress != null
     val navigationEnabled = !busy && !uploadPending
     val filtersEnabled = navigationEnabled && listingReady
-    val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace) {
+    val visibleRows = remember(rows, query, type, sort, favoritesOnly, favorites, currentSpace, folderColors) {
         val byId = rows.associateBy { it.id }
         organizeItems(rows.map { OrganizeItem(it.id, it.name, it.kind, it.size) }, query, type, sort,
-            favoritesOnly, favorites, currentSpace?.id ?: "").mapNotNull { byId[it.id] }
+            favoritesOnly, favorites, currentSpace?.id ?: "", folderColors).mapNotNull { byId[it.id] }
     }
     val summary = remember(visibleRows) {
         summarizeListing(visibleRows.map { OrganizeItem(it.id, it.name, it.kind, it.size) })
@@ -455,9 +458,10 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                 item {
                     OutlinedTextField(value = query, onValueChange = { if (it.length <= 256) query = it },
                         enabled = filtersEnabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Search current folder") })
+                        label = { Text("Search current folder") },
+                        supportingText = { Text("Use quoted phrases, -excluded words, color:purple, color:default, ext:pdf, minbytes:100 or maxbytes:1000.") })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OrganizationMenu("Type: " + type.label, FolderType.entries.map { it.label }, filtersEnabled) { type = FolderType.entries[it] }
+                        OrganizationMenu("Filter: " + type.label, FolderType.entries.map { it.label }, filtersEnabled) { type = FolderType.entries[it] }
                         OrganizationMenu("Sort: " + sort.label, FolderSort.entries.map { it.label }, filtersEnabled) { sort = FolderSort.entries[it] }
                     }
                     FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly },
@@ -468,7 +472,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             if (currentSpace == null) Text("${summary.spaces} spaces")
                             else {
                                 Text("${summary.folders} folders · ${summary.files} files · ${summary.other} unsupported items")
-                                Text("${summary.knownBytes} known file bytes · ${summary.unknownSizes} unknown file sizes")
+                                Text("${summary.knownBytes} known file bytes · ${summary.emptyFiles} empty files · ${summary.unknownSizes} unknown file sizes")
                             }
                             if (visibleRows.isEmpty()) Text(
                                 if (rows.isNotEmpty()) "No items match these filters."
@@ -478,7 +482,7 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                         if (query.isNotEmpty() || type != FolderType.All || sort != FolderSort.Name || favoritesOnly)
                             TextButton(enabled = filtersEnabled, onClick = { if (filtersEnabled) resetLocalFilters() }) { Text("Clear filters") }
                     }
-                    Text("Filters use file extensions. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
+                    Text("File categories use extensions. Size filters use known direct file sizes. Search and favorites stay in this session.", style = MaterialTheme.typography.bodySmall)
                 }
                 if (currentSpace != null) {
                     item {
@@ -535,6 +539,26 @@ internal fun GraphScreen(onIntegrity: () -> Unit) {
                             Text(row.name, style = MaterialTheme.typography.bodyLarge)
                             Text(row.description, style = MaterialTheme.typography.bodySmall)
                             HorizontalDivider(Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    val colorSpace = currentSpace?.id
+                    if (colorSpace != null && row.kind == "folder") {
+                        val item = OrganizeItem(row.id,row.name,row.kind,row.size)
+                        val color = folderColor(folderColors,colorSpace,item)
+                        val colorGeneration = generation
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            color?.let { Box(Modifier.size(20.dp).background(Color(it.argb))) }
+                            OrganizationMenu("Folder color: " + (color?.label ?: "Default"),
+                                listOf("Default color") + FolderColor.entries.map { it.label }, filtersEnabled) { index ->
+                                if (!busy && session != null && generation == colorGeneration &&
+                                    currentSpace?.id == colorSpace && session?.uploadState() == null) {
+                                    val changed = setFolderColor(folderColors,colorSpace,item,
+                                        FolderColor.entries.getOrNull(index - 1))
+                                    if (changed == null) { status = "Session folder color limit reached."; error = true }
+                                    else folderColors = changed
+                                }
+                            }
                         }
                     }
                     val key = FavoriteKey(currentSpace?.id ?: "", row.id)

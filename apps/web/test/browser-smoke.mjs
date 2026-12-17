@@ -2,13 +2,13 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { join, resolve, sep, extname } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { loadStaticHandler } from "../static-host.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-const root = fileURLToPath(new URL("../dist/", import.meta.url));
+const serveStatic = await loadStaticHandler();
 const profile = await mkdtemp(join(tmpdir(),"drive-browser-"));
 const resumeData=Buffer.alloc(1048579,97), resumeHash=createHash("sha256").update(resumeData).digest("hex");
 const resumeRequests=[];
@@ -98,12 +98,7 @@ const server = createServer(async (req,res)=>{
       }
       send(404,{});return;
     }
-    const path = resolve(root, "." + new URL(req.url,"http://localhost").pathname);
-    if (!path.startsWith(resolve(root)+sep)) throw Error("scope");
-    const mime = {".html":"text/html",".css":"text/css",".js":"text/javascript",".mjs":"text/javascript"};
-    const bytes=await readFile(path);
-    res.writeHead(200,{"Content-Type":mime[extname(path)]||"application/octet-stream","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
-    res.end(bytes);
+    serveStatic(req,res);
   } catch { if (!res.headersSent) res.writeHead(404); res.end(); }
 });
 let browser, socket;
@@ -189,14 +184,33 @@ try {
     $("entries").querySelector("button").click();
     await wait(()=>$("entries").textContent.includes("Projects"));
     const safeName=$("entries").textContent.includes("<img src=x>")&&!$("entries").querySelector("img");
+    const picker=$("entries").querySelector(".drive-folder-color");
+    const paletteOK=picker.options.length===17&&$("entries").querySelectorAll(".drive-folder-color").length===1;
+    picker.value="purple";picker.dispatchEvent(new Event("change"));
+    const colorApplied=picker.closest(".drive-entry").dataset.folderColor==="purple";
+
     $("entries").querySelector("button").click();
     await wait(()=>$("files-title").textContent==="Projects"&&$("entries").textContent.includes("Archive")&&!$("back").disabled);
     $("back").click();
     await wait(()=>$("entries").textContent.includes("Projects"));
+    const colorRetained=$("entries").querySelector(".drive-folder-color").value==="purple";
     const search=$("folder-search"), type=$("folder-type"), sort=$("folder-sort"), filter=$("folder-favorites");
+    search.value="color:purple";search.dispatchEvent(new Event("input"));
+    const colorSearchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Projects");
+    const selectedColor=$("entries").querySelector(".drive-folder-color");
+    selectedColor.value="blue";selectedColor.dispatchEvent(new Event("change"));
+    const colorRefreshOK=$("folder-count").textContent==="0 of 3 items"&&document.activeElement===search;
+    search.value="color:blue";search.dispatchEvent(new Event("input"));
+    const colorUpdatedOK=$("folder-count").textContent==="1 of 3 items";
+
     search.value="resume";search.dispatchEvent(new Event("input"));
     const searchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&!$("entries").textContent.includes("Projects");
-    const summaryOK=$("folder-summary").textContent.includes((1048579n).toLocaleString()+" known file bytes")&&$("folder-summary").textContent.includes("1 file");
+    search.value='"resume fixture" -projects';search.dispatchEvent(new Event("input"));
+    const advancedSearchOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture");
+
+    search.value="minbytes:1048579 maxbytes:1048579";search.dispatchEvent(new Event("input"));
+    const sizeRangeOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture");
+    const summaryOK=$("folder-summary").textContent.includes((1048579n).toLocaleString()+" known file bytes")&&$("folder-summary").textContent.includes("1 file")&&$("folder-summary").textContent.includes("0 empty files");
     search.value="no fixture matches";search.dispatchEvent(new Event("input"));
     const emptyOK=!$("folder-empty").hidden&&$("folder-empty").textContent==="No items match these filters."&&!$("clear-filters").hidden&&$("entries").children.length===0;
     $("clear-filters").click();
@@ -204,6 +218,10 @@ try {
     search.value="";search.dispatchEvent(new Event("input"));
     type.value="folders";type.dispatchEvent(new Event("change"));
     const typeOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Projects");
+    type.value="empty";type.dispatchEvent(new Event("change"));
+    const emptySizeOK=$("entries").children.length===0&&$("folder-empty").textContent==="No items match these filters.";
+    type.value="unknown-size";type.dispatchEvent(new Event("change"));
+    const unknownSizeOK=$("entries").children.length===0&&$("folder-empty").textContent==="No items match these filters.";
     type.value="all";type.dispatchEvent(new Event("change"));
     const star=[...$("entries").querySelectorAll(".drive-star")].find(button=>button.getAttribute("aria-label")==="Add favorite: Resume fixture");
     star.click();
@@ -213,6 +231,8 @@ try {
     sort.value="size";sort.dispatchEvent(new Event("change"));
     const sorted=[...$("entries").children].map(row=>row.firstElementChild.textContent);
     const sortOK=sorted.join("|")==="Projects|Resume fixture|<img src=x>";
+    sort.value="smallest";sort.dispatchEvent(new Event("change"));
+    const smallestOK=[...$("entries").children].map(row=>row.firstElementChild.textContent).join("|")==="Projects|<img src=x>|Resume fixture";
     sort.value="name";sort.dispatchEvent(new Event("change"));
     $("subtree-query").value="nested report";
     $("subtree-form").requestSubmit();
@@ -293,9 +313,9 @@ try {
     const actualEmpty=$("folder-count").textContent==="0 of 0 items"&&!$("folder-empty").hidden&&$("folder-empty").textContent==="This folder is empty."&&$("clear-filters").hidden;
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden&&$("folder-path").hidden&&$("folder-crumbs").children.length===0;
-    return {rejected,memoryOnly,safeName,searchOK,summaryOK,emptyOK,resetOK,typeOK,favoritesOK,sortOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,sizeRangeOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,searchOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,favoritesOK:true,sortOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,sizeRangeOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
   denyProjects=true;
   const failedPath=await evaluate(String.raw`(async()=>{
     const $=id=>document.getElementById(id);

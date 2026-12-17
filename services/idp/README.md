@@ -10,7 +10,7 @@ Note that translations provided by the IDP service are not maintained via OpenCl
 
 ## Custom Assets
 
-With `IDP_ASSET_PATH`, the IDP service serves the files of its login pages from a directory on the filesystem, and uses the built-in ones for the files that are missing there. Symlinks in that directory are handled as in the asset directories of the web service: relative symlinks that stay inside the directory work, symlinks that lead out of it and absolute symlinks are treated as missing files. See [Symlinks in the Asset Directories](../web/README.md#symlinks-in-the-asset-directories) for details.
+GoreeCloud Drive does not include the upstream login application. The built-in IDP service requires separately reviewed compatible login assets under `IDP_ASSET_PATH` (including `identifier/index.html`); missing assets prevent startup. A qualified external OIDC provider is preferred for Drive. No authentication or token validation is bypassed. Symlinks in that directory are handled as in the asset directories of the web service: relative symlinks that stay inside the directory work, symlinks that lead out of it and absolute symlinks are treated as missing files. See [Symlinks in the Asset Directories](../web/README.md#symlinks-in-the-asset-directories) for details.
 
 ## Configuration
 

@@ -180,6 +180,23 @@ def compare_metadata(source, target, *, xattrs=False):
     return result
 
 
+def inventory_totals(records, *, metadata=False):
+    sizes = (record["size"] for record in records.values() if record["kind"] == "file") if metadata else (record[0] for record in records.values())
+    count = total = 0
+    for size in sizes:
+        count += 1
+        total += size
+    return {"files": count, "bytes": total}
+
+
+def expected_totals_check(source, target, expected_files, expected_bytes, *, metadata=False):
+    expected = {"files": expected_files, "bytes": expected_bytes}
+    source_totals = inventory_totals(source, metadata=metadata)
+    target_totals = inventory_totals(target, metadata=metadata)
+    return {"expected": expected, "source": source_totals, "target": target_totals,
+            "matches_expected": source_totals == target_totals == expected}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=pathlib.Path)
@@ -187,7 +204,15 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--metadata", action="store_true", help="require schema 2 POSIX manifests")
     mode.add_argument("--xattrs", action="store_true", help="require schema 3 visible Linux attributes")
+    parser.add_argument("--expected-files", type=int, help="independently recorded expected file count")
+    parser.add_argument("--expected-bytes", type=int, help="independently recorded expected logical file bytes")
     args = parser.parse_args()
+    if (args.expected_files is None) != (args.expected_bytes is None):
+        parser.error("both independent expected totals are required")
+    if args.expected_files is not None and not (
+        0 <= args.expected_files <= MAX_FILES and 0 <= args.expected_bytes <= MAX_FILES * ((1 << 63) - 1)
+    ):
+        parser.error("expected totals outside inventory limits")
     metadata = args.metadata or args.xattrs
     loader = (lambda stream: load_metadata_manifest(stream, xattrs=args.xattrs)) if metadata else load_manifest
     try:
@@ -199,9 +224,12 @@ def main():
     except (OSError, ValueError, RecursionError, UnicodeError):
         print("Invalid or unreadable migration manifest.", file=sys.stderr)
         return 2
+    if args.expected_files is not None:
+        result["expected_totals"] = expected_totals_check(
+            source, target, args.expected_files, args.expected_bytes, metadata=metadata)
     print(json.dumps(result, sort_keys=True))
     key = "visible_metadata_parity" if args.xattrs else "posix_parity" if metadata else "content_parity"
-    return 0 if result[key] else 1
+    return 0 if result[key] and result.get("expected_totals", {}).get("matches_expected", True) else 1
 
 if __name__ == "__main__":
     sys.exit(main())
