@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -254,4 +255,121 @@ func TestExclusiveUploadKeepsForeignFile(t *testing.T) {
 		t.Fatalf("foreign file changed: %q %v", kept, err)
 	}
 	assertNoStagedNodes(t, dir)
+}
+
+// put creates a file with the given content through the driver.
+func put(t *testing.T, ctx context.Context, c upload.Coordinator, space, name, content string) *provider.ResourceId {
+	t.Helper()
+	ref := &provider.Reference{ResourceId: &provider.ResourceId{StorageId: "fixture", SpaceId: space, OpaqueId: space}, Path: name}
+	res, err := c.InitiateUpload(ctx, ref, int64(len(content)), map[string]string{"if-none-match": "*", "providerID": "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := c.Upload(context.Background(), upload.Request{Ref: &provider.Reference{Path: "/" + res["simple"]}, Body: io.NopCloser(strings.NewReader(content)), Length: int64(len(content))}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.GetId()
+}
+
+// compete runs one action per item at the same moment and requires exactly one
+// success; every other one must report that the name is taken.
+func compete(t *testing.T, items int, action func(int) error) int {
+	t.Helper()
+	errs, start := make([]error, items), make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range items {
+		wg.Go(func() { <-start; errs[i] = action(i) })
+	}
+	close(start)
+	wg.Wait()
+	winner := -1
+	for i, err := range errs {
+		if err == nil {
+			if winner >= 0 {
+				t.Fatal("two items took the same name")
+			}
+			winner = i
+		} else if _, ok := err.(errtypes.IsAlreadyExists); !ok {
+			t.Fatalf("unexpected refusal: %T %v", err, err)
+		}
+	}
+	if winner < 0 {
+		t.Fatal("nothing took the name")
+	}
+	return winner
+}
+
+// Several files are renamed, or restored, to one name at once: one succeeds, and
+// no content is lost.
+func TestMoveAndRestoreNeverReplace(t *testing.T) {
+	ctx, f, space, dir := exclusivePosixFixture(t)
+	log := zerolog.Nop()
+	store := upload.NewFileStore(t.TempDir(), upload.TokenOptions{}, &log)
+	if err := store.Setup(); err != nil {
+		t.Fatal(err)
+	}
+	c := upload.NewCoordinator(f, store, "", nil)
+	root := &provider.ResourceId{SpaceId: space, OpaqueId: space}
+	const items, rounds = 6, 25
+	for round := range rounds {
+		ids, names := make([]*provider.ResourceId, items), make([]string, items)
+		for i := range items {
+			names[i] = fmt.Sprintf("%d-%d", round, i)
+			ids[i] = put(t, ctx, c, space, names[i], "content "+names[i])
+		}
+		at := func(name string) *provider.Reference { return &provider.Reference{ResourceId: root, Path: "./" + name} }
+		read := func(name string) string {
+			t.Helper()
+			got, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(got)
+		}
+		moved := fmt.Sprintf("moved-%d", round)
+		winner := compete(t, items, func(i int) error {
+			_, err := f.Move(ctx, &provider.Reference{ResourceId: ids[i], Path: "."}, at(moved))
+			return err
+		})
+		if got := read(moved); got != "content "+names[winner] {
+			t.Fatalf("moved file holds %q", got)
+		}
+		losers := []int{}
+		for i := range items {
+			if i != winner {
+				losers = append(losers, i)
+				if got := read(names[i]); got != "content "+names[i] {
+					t.Fatalf("refused move changed %s: %q", names[i], got)
+				}
+				if _, err := f.Delete(ctx, &provider.Reference{ResourceId: ids[i], Path: "."}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		restored := fmt.Sprintf("restored-%d", round)
+		restore := func(i int, name string) error {
+			_, err := f.RestoreRecycleItem(ctx, &provider.Reference{ResourceId: root}, ids[i].GetOpaqueId(), "", at(name))
+			return err
+		}
+		first := losers[compete(t, len(losers), func(n int) error { return restore(losers[n], restored) })]
+		if got := read(restored); got != "content "+names[first] {
+			t.Fatalf("restored file holds %q", got)
+		}
+		// The refused ones are still in the trash and can be restored elsewhere.
+		for _, i := range losers {
+			if i == first {
+				continue
+			}
+			if err := restore(i, names[i]); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(names[i]); got != "content "+names[i] {
+				t.Fatalf("restored %s holds %q", names[i], got)
+			}
+		}
+	}
+	if n := len(visibleNames(t, dir)); n != items*rounds {
+		t.Fatalf("%d files, want %d", n, items*rounds)
+	}
 }
