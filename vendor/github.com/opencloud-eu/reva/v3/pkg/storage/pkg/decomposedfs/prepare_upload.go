@@ -30,10 +30,21 @@ func (fs *Decomposedfs) PrepareCreatesNode() bool {
 	return true
 }
 
-// Exclusive creation is initially admitted only for the separate-blob
-// implementation that publishes a new node with an exclusive symlink.
+// exclusivePublisher is implemented by trees whose InitNewNode takes a name in
+// one step that fails if the name exists, and then leaves the existing item alone.
+type exclusivePublisher interface {
+	PublishesNamesExclusively() bool
+}
+
+// SupportsExclusiveUpload admits exclusive creation for the separate-blob
+// implementation, which publishes a new node with an exclusive symlink, and for
+// trees that declare the same guarantee.
 func (fs *Decomposedfs) SupportsExclusiveUpload() bool {
-	return fs.separateBlobs
+	if fs.separateBlobs {
+		return true
+	}
+	p, ok := fs.tp.(exclusivePublisher)
+	return ok && p.PublishesNamesExclusively()
 }
 
 // exclusivePrepareAdmission is checked before registering rollback or purge.

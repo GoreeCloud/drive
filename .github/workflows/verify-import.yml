@@ -34,7 +34,7 @@ jobs:
       - name: Conditional WebDAV download tests
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/utils/download github.com/opencloud-eu/reva/v3/internal/http/services/owncloud/ocdav
       - name: Exclusive upload and recovery RPC admission tests
-        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery
       - name: Transfer capability and gateway admission tests
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp github.com/opencloud-eu/reva/v3/internal/grpc/services/gateway github.com/opencloud-eu/reva/v3/internal/http/services/datagateway github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/simple ./services/proxy/pkg/middleware
       - name: Graph folder pagination and exclusive upload initiation tests

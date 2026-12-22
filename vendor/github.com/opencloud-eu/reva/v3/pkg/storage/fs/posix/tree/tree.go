@@ -989,6 +989,12 @@ func (t *Tree) createFileNode(n *node.Node, nodePath string) (os.FileInfo, error
 	return fi, nil
 }
 
+// PublishesNamesExclusively reports that InitNewNode never takes over a name that
+// exists: createFileNode links it, which the file system refuses if it is taken.
+func (t *Tree) PublishesNamesExclusively() bool {
+	return true
+}
+
 // releaseNewNodeLock releases the lock of a node InitNewNode failed to create.
 func releaseNewNodeLock(ctx context.Context, n *node.Node, unlock metadata.UnlockFunc) {
 	if err := unlock(); err != nil {
