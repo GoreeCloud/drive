@@ -21,7 +21,7 @@ class BackendContainerTest(unittest.TestCase):
                 external += 1
                 self.assertRegex(image, r"^[a-z]+:[0-9a-z.-]+@sha256:[0-9a-f]{64}$")
             stages.add(stage)
-        self.assertEqual(external, 2)
+        self.assertEqual(external, 4)
 
     def test_go_compilation_has_no_network(self):
         runs = re.findall(r"^RUN (?:.*\\\n)*.*go build(?:.*\\\n)*.*$", self.dockerfile, re.M)
@@ -45,6 +45,17 @@ class BackendContainerTest(unittest.TestCase):
 
     def test_rehearsal_has_no_outside_connection(self):
         self.assertRegex(self.rehearsal, r"networks:\n  edge:\n    internal: true")
+
+    def test_web_client_policy_and_routes(self):
+        caddyfile = (DEPLOY / "Caddyfile").read_text()
+        self.assertIn("connect-src 'self' {$DRIVE_OIDC_ORIGIN};", caddyfile)
+        self.assertNotIn("unsafe-", caddyfile)
+        self.assertIn("admin off", caddyfile)
+        # Paths of services outside the selection stay closed.
+        forwarded = re.search(r"@protocol path (.*)", caddyfile).group(1).split()
+        self.assertEqual(len(forwarded), len(set(forwarded)))
+        for path in ("/konnect/*", "/signin/*", "/ocm/*", "/wopi*", "/auth-app/*", "/*"):
+            self.assertNotIn(path, forwarded)
 
     def test_entrypoint_checks_before_it_serves(self):
         entrypoint = (DEPLOY / "entrypoint.sh").read_text()

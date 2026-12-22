@@ -156,6 +156,7 @@ func TestProxyConfig(t *testing.T) {
 		"/archiver":                false,
 		"/graph/v1beta1/extensions/org.libregraph/guestLinks": false, // falls back to the graph route
 		"/status.php":                       true,
+		"/.well-known/webfinger":            true,
 		"/.well-known/openid-configuration": true,
 	} {
 		info, ok := rt.Route(httptest.NewRequest("GET", path, nil))
@@ -165,7 +166,7 @@ func TestProxyConfig(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/", "/konnect/v1/token", "/signin/v1/x", "/ocm/shares", "/sciencemesh/discover",
-		"/.well-known/ocm", "/.well-known/webfinger", "/wopi", "/collaboration", "/auth-app/tokens",
+		"/.well-known/ocm", "/wopi", "/collaboration", "/auth-app/tokens",
 	} {
 		if _, ok := rt.Route(httptest.NewRequest("GET", path, nil)); ok {
 			t.Errorf("%s must not be routed", path)

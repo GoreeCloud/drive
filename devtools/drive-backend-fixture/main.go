@@ -21,8 +21,9 @@ func main() {
 	switch os.Args[1] {
 	case "provider":
 		host := fs.String("host", "id.fixture.test", "provider host name")
+		web := fs.String("web", "", "origin served as https://"+driveHost+", in place of the operator's HTTPS proxy")
 		_ = fs.Parse(os.Args[2:])
-		fail(runProvider(*dir, *host))
+		fail(runProvider(*dir, *host, *web))
 	case "probe":
 		base := fs.String("base", "http://backend:9200", "backend origin inside the isolated network")
 		phase := fs.String("phase", "seed", "seed writes and checks synthetic data, verify checks data seeded earlier")

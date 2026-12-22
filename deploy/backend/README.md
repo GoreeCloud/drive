@@ -1,8 +1,9 @@
-# Backend-only container
+# Drive containers: backend and web
 
 Portable container definition for the GoreeCloud Drive backend with an external
-OpenID Connect provider. It contains no browser UI, no office engine and no
-built-in identity provider. **Development candidate:** passing the rehearsal is
+OpenID Connect provider, and for the first-party web client in front of it.
+They contain no upstream browser UI, no office engine and no built-in identity
+provider. **Development candidate:** passing the rehearsal is
 not a release, a production qualification or permission to store real data.
 
 You host it yourself, with your own origin, provider and storage. Nothing here
@@ -10,19 +11,26 @@ points to GoreeCloud infrastructure, and missing values stop the start.
 
 ## Start
 
-1. Register a client for Drive at your provider. Its access tokens must be
-   signed JWTs whose audience is the client ID, and the token or userinfo
-   response must carry `sub`, `name` and a role claim.
+1. Register a **public** client for Drive at your provider, with the
+   authorization code flow, PKCE (S256) and the exact redirect and
+   post-sign-out address `https://YOUR-DRIVE/explorer.html`.
+   - Its access tokens must be signed JWTs whose audience is the client ID.
+   - The token or userinfo response must carry `sub`, `name` and a role claim.
+   - The token endpoint must be on the issuer's origin and allow cross-origin
+     requests from your Drive.
+   - Allow `offline_access` if sessions should outlast one access token. The
+     web client keeps the refresh token in memory only.
 2. Copy `.env.example` to `.env` and replace every value.
 3. Build and create the internal secrets once, then start:
 
-       docker compose build --build-arg REVISION="$(git rev-parse HEAD)" backend
+       docker compose build --build-arg REVISION="$(git rev-parse HEAD)" backend web
        docker compose run --rm init
-       docker compose up -d backend
+       docker compose up -d web
 
 4. Attach your HTTPS reverse proxy to the `edge` network and forward your
-   origin to `backend:9200`. No host port is published. The connection from the
-   proxy to the backend is not encrypted, so keep that network private.
+   whole origin to `web:8080`. No host port is published. The proxy must set
+   `X-Forwarded-Proto` and `X-Forwarded-For`. Connections behind it are not
+   encrypted, so keep these networks private.
 
 | Value in the role claim | Drive role |
 | --- | --- |
@@ -72,8 +80,11 @@ Uses a synthetic provider on a network without any outside connection, creates
 its own volumes and removes them afterwards. It covers the refusals above,
 rejected tokens (audience, issuer, expiry, signature, unsigned), isolation
 between two users, invitation, read-only access and revocation, conditional
-uploads, a restart, and recovery of destroyed volumes from an archive.
+uploads, a restart, and recovery of destroyed volumes from an archive. A real
+browser signs in through the web container over HTTPS, cancels, is refused
+without a role, browses, outlasts its access token, replays a used response and
+signs out. It needs Node 24 and Chrome or Chromium (`GC_CHROME_BIN`).
 
-Not covered: a real provider, HTTPS ingress, browser sign-in, quota and
+Not covered: a real provider, your HTTPS proxy, other browsers, quota and
 capacity, concurrent load, upgrades, antivirus, vulnerability and license
 review of the image, and the integration requirements for a Stable release.

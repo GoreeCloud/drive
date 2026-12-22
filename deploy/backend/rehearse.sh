@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Rehearses the backend-only container on an isolated network with synthetic
-# identities and data: refusals before start, access control, restart, and
-# recovery of destroyed volumes from an archive. Removes everything it created.
+# identities and data: refusals before start, access control, restart,
+# recovery of destroyed volumes from an archive, and the first-party web client
+# in a real browser. Needs Node 24 and Chrome or Chromium (GC_CHROME_BIN).
+# Removes everything it created.
 # Usage: deploy/backend/rehearse.sh [--no-build]
 set -euo pipefail
 cd "$(dirname "$0")"
 
 export COMPOSE_PROJECT_NAME=goreecloud-drive-rehearsal
 export DRIVE_IMAGE="${DRIVE_IMAGE:-goreecloud-drive-backend:rehearsal}"
+export DRIVE_WEB_IMAGE="${DRIVE_WEB_IMAGE:-goreecloud-drive-web:rehearsal}"
 export DRIVE_URL=https://drive.fixture.test
 export DRIVE_OIDC_ISSUER=https://id.fixture.test:8443
 export DRIVE_OIDC_AUDIENCE=drive-fixture
@@ -23,7 +26,7 @@ existing="$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PR
 
 cleanup() {
 	local status=$?
-	if (( status != 0 )); then compose logs --no-color --tail 60 backend 2>&1 | cut -c1-600 || true; fi
+	if (( status != 0 )); then compose logs --no-color --tail 60 backend web 2>&1 | cut -c1-600 || true; fi
 	compose --profile setup --profile probe down --volumes --timeout 60 >/dev/null 2>&1 || true
 	docker volume rm "$archive_volume" >/dev/null 2>&1 || true
 	exit "$status"
@@ -36,6 +39,12 @@ if [[ "${1:-}" != --no-build ]]; then
 fi
 
 backend_check() { compose run --rm --no-deps -T "$@" backend check; }
+browser() {
+	local provider pin
+	provider="$(compose ps -q provider)"
+	pin="$(docker cp "$provider:/fixture/spki.txt" - | tar -xO)"
+	node browser-rehearsal.mjs "$(docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_edge\").IPAddress}}" "$provider")" "$pin"
+}
 refused() {
 	local name="$1"; shift
 	if backend_check "$@" >/dev/null 2>&1; then die "accepted: $name"; fi
@@ -69,6 +78,10 @@ step "start and seed"
 compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase seed
 
+step "browser sign-in"
+compose up -d --no-build --wait web
+browser
+
 step "restart"
 compose stop backend
 compose up -d --no-build --wait backend
@@ -90,9 +103,10 @@ compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase verify
 
 step "logs"
-logs="$(compose logs --no-color backend)"
+logs="$(compose logs --no-color backend web)"
 if grep -Eq 'eyJ[A-Za-z0-9_-]{20,}\.' <<<"$logs"; then die "a token was logged"; fi
-echo "ok   no token in the backend log"
-docker stats --no-stream --format 'info memory {{.MemUsage}}, processes {{.PIDs}}' "$(compose ps -q backend)"
+if grep -Eq '[?&]code=' <<<"$logs"; then die "an authorization code was logged"; fi
+echo "ok   no token or authorization code in the logs"
+docker stats --no-stream --format 'info {{.Name}}: memory {{.MemUsage}}, processes {{.PIDs}}' "$(compose ps -q backend)" "$(compose ps -q web)"
 
 step "rehearsal passed"

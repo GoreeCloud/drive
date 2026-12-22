@@ -43,6 +43,7 @@ var services = []string{
 	"userlog",
 	"users",
 	"webdav",
+	"webfinger",
 }
 
 // unprotected lists the only routes that may be reached without authentication.
@@ -51,6 +52,7 @@ var unprotected = []string{
 	"/status",
 	"/status.php",
 	"/app/list",
+	"/.well-known/webfinger",
 }
 
 // isDiscovery identifies the route of the provider discovery document. The

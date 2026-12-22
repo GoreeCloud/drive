@@ -216,7 +216,7 @@ every start. The root Dockerfile remains an unqualified development recipe.
 The isolated rehearsal established the following, with synthetic identities
 and data only:
 
-- 22 services are sufficient for sign-in, spaces, WebDAV, conditional
+- 23 services are sufficient for client discovery, sign-in, spaces, WebDAV, conditional
   uploads, invitations and revocation. The proxy answers the provider discovery
   document itself, but its router refuses the path unless a route matches, so
   that one route to the omitted identity service must stay.
@@ -228,10 +228,9 @@ and data only:
   never be opened. The deployment requires OC_DISABLE_NEW_PUBLIC_LINKS.
 - A finished upload is processed asynchronously and answers 425 until then.
   Both clients now wait up to ten seconds during their readback and otherwise
-  stay resumable. The headless sync client reports such an upload as
-  unconfirmed and still needs `queue-confirm-upload`; it does not wait yet.
+  stay resumable. The headless sync client waits likewise when it reads
+  content.
 - Destroyed volumes were restored from an archive with extended attributes,
   with the same accounts, spaces, content and access boundaries.
 
-Unmatched paths still answer HTTP 500. A real provider, HTTPS ingress, browser
-sign-in, load, upgrades and image vulnerability review remain outstanding.
+Unmatched paths still answer HTTP 500. A real provider, HTTPS ingress, load, upgrades and image vulnerability review remain outstanding.

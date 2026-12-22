@@ -17,13 +17,19 @@ services:
       provider:
         condition: service_started
 
+  web:
+    build:
+      args:
+        REVISION: ${DRIVE_REVISION:-unknown}
+    restart: "no"
+
   provider: &fixture
     image: goreecloud-drive-fixture:rehearsal
     build:
       context: ../..
       dockerfile: deploy/backend/Dockerfile
       target: fixture
-    command: [provider]
+    command: [provider, --web, "http://web:8080"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -33,6 +39,8 @@ services:
       - fixture:/fixture
     networks:
       edge:
+        aliases: [id.fixture.test, drive.fixture.test]
+      private:
         aliases: [id.fixture.test]
 
   probe:
@@ -40,10 +48,12 @@ services:
     profiles: [probe]
     command: [probe]
     mem_limit: 256m
-    networks: [edge]
+    networks: [private]
 
 networks:
   edge:
+    internal: true
+  private:
     internal: true
 
 volumes:

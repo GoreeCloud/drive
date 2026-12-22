@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -16,6 +17,8 @@ import (
 	"maps"
 	"math/big"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,9 +41,9 @@ var identities = map[string]jwt.MapClaims{
 	"norole": {"sub": "3c-norole", "name": "Fixture Without Role", "email": "norole@fixture.test", "roles": []string{"unrelated"}},
 }
 
-func runProvider(dir, host string) error {
+func runProvider(dir, host, web string) error {
 	issuer := "https://" + host + ":8443"
-	cert, ca, err := certificate(host)
+	cert, ca, err := certificate(host, driveHost)
 	if err != nil {
 		return err
 	}
@@ -62,7 +65,12 @@ func runProvider(dir, host string) error {
 		t.Header["kid"] = keyID
 		return t.SignedString(k)
 	}
-	files := map[string]string{"ca.pem": ca}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		return err
+	}
+	pin := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+	files := map[string]string{"ca.pem": ca, "spki.txt": base64.StdEncoding.EncodeToString(pin[:])}
 	for name := range identities {
 		if files[name+".jwt"], err = token(name, key, jwt.SigningMethodRS256, nil); err != nil {
 			return err
@@ -97,7 +105,9 @@ func runProvider(dir, host string) error {
 			"token_endpoint":                        issuer + "/token",
 			"userinfo_endpoint":                     issuer + "/userinfo",
 			"jwks_uri":                              issuer + "/jwks",
+			"end_session_endpoint":                  issuer + "/logout",
 			"response_types_supported":              []string{"code"},
+			"code_challenge_methods_supported":      []string{"S256"},
 			"subject_types_supported":               []string{"public"},
 			"id_token_signing_alg_values_supported": []string{"RS256"},
 		},
@@ -121,6 +131,28 @@ func runProvider(dir, host string) error {
 		}
 		writeJSON(w, claims)
 	})
+	flow := &browserFlow{mint: func(user string, change jwt.MapClaims) (string, error) {
+		return token(user, key, jwt.SigningMethodRS256, change)
+	}}
+	flow.register(mux)
+
+	if web != "" {
+		target, err := url.Parse(web)
+		if err != nil {
+			return err
+		}
+		edge := &http.Server{
+			Addr:              ":443",
+			ReadHeaderTimeout: 5 * time.Second,
+			TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+			Handler: &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+				r.SetURL(target)
+				r.Out.Host = r.In.Host
+				r.SetXForwarded()
+			}},
+		}
+		go func() { fail(edge.ListenAndServeTLS("", "")) }()
+	}
 
 	server := &http.Server{
 		Addr:              ":8443",
@@ -136,9 +168,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// certificate returns a server certificate for host and the PEM encoded
+// certificate returns a server certificate for hosts and the PEM encoded
 // throwaway authority that issued it.
-func certificate(host string) (tls.Certificate, string, error) {
+func certificate(hosts ...string) (tls.Certificate, string, error) {
 	none := tls.Certificate{}
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -158,7 +190,7 @@ func certificate(host string) (tls.Certificate, string, error) {
 		return none, "", err
 	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: host}, DNSNames: []string{host},
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: hosts[0]}, DNSNames: hosts,
 		NotBefore: caTemplate.NotBefore, NotAfter: caTemplate.NotAfter,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}

@@ -3,7 +3,7 @@
 # Portable backend-only GoreeCloud Drive. Every operator supplies their own
 # origin and identity provider through .env (see .env.example); missing values
 # stop Compose. No port is published: attach an HTTPS reverse proxy to the
-# "edge" network. Development candidate, not a qualified production deployment.
+# "edge" network and forward the whole origin to web:8080. Development candidate, not a qualified production deployment.
 name: goreecloud-drive
 
 x-backend: &backend
@@ -42,17 +42,20 @@ services:
       # Only identities with a mapped role get in, or get an account.
       PROXY_ROLE_ASSIGNMENT_DRIVER: oidc
       PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: ${DRIVE_OIDC_ROLE_CLAIM:-roles}
+      # Clients learn the provider, client ID and scopes from this Drive.
+      OC_OIDC_CLIENT_ID: ${DRIVE_OIDC_AUDIENCE}
+      WEBFINGER_WEB_OIDC_CLIENT_SCOPES: ${DRIVE_OIDC_WEB_SCOPES:-openid,profile,email,offline_access}
       PROXY_ENABLE_BASIC_AUTH: "false"
       PROXY_ENABLE_APP_AUTH: "false"
       OC_DISABLE_NEW_PUBLIC_LINKS: "true"
-      # TLS ends at the reverse proxy on the private edge network.
+      # TLS ends at the HTTPS proxy in front of the web service.
       PROXY_TLS: "false"
       PROXY_HTTP_ADDR: 0.0.0.0:9200
       OC_LOG_LEVEL: ${DRIVE_LOG_LEVEL:-warn}
     volumes:
       - config:/etc/opencloud:ro
       - data:/var/lib/opencloud
-    networks: [edge]
+    networks: [private]
     healthcheck:
       test: ["CMD", "/usr/bin/drive-backend", "healthy"]
       interval: 30s
@@ -60,6 +63,34 @@ services:
       retries: 5
       start_period: 60s
       start_interval: 2s
+
+  web:
+    <<: *backend
+    image: ${DRIVE_WEB_IMAGE:-goreecloud-drive-web:dev}
+    build:
+      context: ../..
+      dockerfile: deploy/backend/Dockerfile
+      target: web
+    init: true
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 128
+    environment:
+      DRIVE_OIDC_ISSUER: ${DRIVE_OIDC_ISSUER}
+      XDG_DATA_HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
+    networks: [edge, private]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/explorer.html"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
 
   # Run once before the first start: docker compose run --rm init
   init:
@@ -72,6 +103,7 @@ services:
 
 networks:
   edge: {}
+  private: {}
 
 volumes:
   config: {}
