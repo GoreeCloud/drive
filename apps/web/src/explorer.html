@@ -95,14 +95,15 @@
 <button id="create-folder" class="gc-button" type="submit">Create folder</button></form>
 </section>
 <section id="upload-panel" hidden aria-labelledby="upload-title">
-<h3 id="upload-title">Upload a file</h3>
+<h3 id="upload-title">Upload files</h3>
 <form id="upload-form" autocomplete="off">
-<div class="gc-field"><label for="upload-file">File, up to 32 MiB</label><input class="gc-input" id="upload-file" type="file" required></div>
+<div class="gc-field"><label for="upload-file">Files, up to 32 MiB each</label><input class="gc-input" id="upload-file" type="file" multiple required aria-describedby="upload-help"><span class="gc-field__hint" id="upload-help">You can also drop files on this page.</span></div>
 <div class="drive-actions"><button class="gc-button" id="upload-start" type="submit">Upload</button><button class="gc-button gc-button--outline" id="upload-resume" type="button" hidden>Resume upload</button><button class="gc-button gc-button--quiet" id="upload-pause" type="button" hidden>Pause upload</button><button class="gc-button gc-button--quiet" id="upload-cancel" type="button" hidden>Cancel upload</button><button class="gc-button" id="upload-check" type="button" hidden>Check folder</button></div>
 </form>
-<p class="gc-field__hint">Keep this page open until the upload is finished. The stored file is read back and compared with yours.</p>
+<p class="gc-field__hint">Keep this page open until the upload is finished. The stored file is read back and compared with yours. With several files, one that cannot be uploaded does not stop the others.</p>
 <progress class="gc-progress" id="upload-progress" max="1" value="0" aria-label="Upload progress" hidden></progress>
 <p id="upload-status" role="status" aria-live="polite"></p>
+<ul id="upload-list" class="drive-uploads" aria-label="Files in this upload" hidden></ul>
 </section>
 <section id="subtree-panel" hidden aria-labelledby="subtree-title">
 <h3 id="subtree-title">Search nested folders</h3>

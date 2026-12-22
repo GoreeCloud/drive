@@ -94,7 +94,8 @@ uploads, eight simultaneous uploads of one name of which exactly one succeeds, a
 restart, and recovery of destroyed volumes from an archive. A real browser signs
 in through the web container over HTTPS, cancels, is refused without a role,
 browses, outlasts its access token, creates a folder, pauses, resumes and cancels
-uploads, is refused existing names, renames, moves, deletes and restores items,
+uploads, uploads several files at once and by dropping them, is refused existing
+names, renames, moves, deletes and restores items,
 downloads what it uploaded, also after the recovery, restores a deleted folder
 from the recovered trash, replays a used response and signs out. It needs Node 24 and Chrome or Chromium (`GC_CHROME_BIN`).
 

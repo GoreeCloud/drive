@@ -181,6 +181,48 @@ try{
   await upload(fileName,10);
   await until("existing file name is refused",`${text}?.includes("already exists")&&(${entries}).join()==="${fileName}"&&${ready}`);
   await downloadAndCompare("alice");
+  // Several files at once, in a folder of their own.
+  const parts=list=>list.map(([name,length])=>`d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));`).join("");
+  const uploadAll=list=>evaluate(`(()=>{const d=new DataTransfer();${parts(list)}
+    document.getElementById("upload-file").files=d.files;document.getElementById("upload-form").requestSubmit();})()`);
+  const queue='[...document.querySelectorAll("#upload-list li")].map(e=>e.dataset.state).join()';
+  const atRoot=`document.getElementById("back").disabled&&${ready}`;
+  await click("back");
+  await until("the space is open",atRoot);
+  await create("Many");
+  await until("a folder for several files",says("Folder created: Many"));
+  await enter("Many");
+  await until("it is open",`document.getElementById("files-title").textContent==="Many"&&${ready}`);
+  await uploadAll([["one.txt",10],["two.txt",20],["one.txt",30],["empty.txt",0],["three.bin",2*1024*1024+5]]);
+  await until("a refused file does not stop the others",says("3 of 5 files uploaded and verified. The upload list shows what happened to the others.",`${queue}==="done,done,failed,failed,done"&&(${entries}).length===3`),40);
+  await speed(1.5*1024*1024);
+  await uploadAll([["four.bin",4*1024*1024],["five.txt",50],["six.txt",60]]);
+  await until("the second batch is running",'document.getElementById("upload-progress").value>0');
+  await click("upload-pause");
+  await until("a batch pauses",`!document.getElementById("upload-resume").hidden&&!document.getElementById("upload-resume").disabled&&${queue}==="held,waiting,waiting"`);
+  check("the folder stays locked while files wait",await evaluate('document.getElementById("spaces").disabled&&document.getElementById("upload-start").disabled'));
+  await speed(-1);
+  await click("upload-resume");
+  await until("a resumed batch finishes",says("3 files uploaded and verified.",`(${entries}).length===6`),40);
+  await evaluate(`(()=>{const d=new DataTransfer();${parts([["dropped 1.txt",11],["dropped 2.txt",12]])}
+    const e=new DragEvent("drop",{dataTransfer:d,bubbles:true,cancelable:true});document.getElementById("entries").dispatchEvent(e);window.__prevented=e.defaultPrevented;})()`);
+  await until("dropped files are uploaded",says("2 files uploaded and verified.",`(${entries}).length===8&&window.__prevented`),40);
+  await click("back");
+  await until("back from several files",atRoot);
+  await manage("Many","delete-run");
+  await until("the folder with several files is deleted",says("Moved to trash: Many"));
+  await click("open-trash");
+  await until("it is in the trash",says("1 item in the trash."));
+  await restore("Many");
+  await until("it is restored",says("Restored: Many"));
+  await click("trash-close");
+  await until("it is listed again",`(${entries}).includes("Many")&&${ready}`);
+  await enter("Many");
+  await until("all files came back",`document.getElementById("files-title").textContent==="Many"&&(${entries}).length===8&&${ready}`);
+  await click("back");
+  await until("back in the space",atRoot);
+  await enter(folderName);
+  await until("the first folder is open again",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}`);
   // Rename, move, delete and restore, in the folder that holds the uploaded file.
   await create("Box");
   await until("a second folder is created",says("Folder created: Box"));

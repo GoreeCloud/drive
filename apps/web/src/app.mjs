@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { applyTheme } from "./gc-ui/foundation.js";
 import { checkIntegrity } from "./integrity.mjs";
-applyTheme(document.documentElement, { mode:"auto", accent:"neutral" });
+applyTheme(document.documentElement, { mode:"auto", accent:"lagoon" });
 const $ = id => document.getElementById(id);
 const form=$("verify-form"), file=$("file"), expected=$("expected"), status=$("status"), result=$("result");
 function announce(message, kind="info") {
