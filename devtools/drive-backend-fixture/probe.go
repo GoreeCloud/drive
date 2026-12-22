@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -212,6 +213,7 @@ func (p *probe) storage() {
 	p.status("create-only upload keeps the existing file", p.do("alice", "PUT", report, []byte("x"), "If-None-Match", "*"), 412)
 	p.status("stale conditional upload refused", p.do("alice", "PUT", report, []byte("x"), "If-Match", `"stale"`), 412)
 	p.isolated(aliceDrive, report)
+	p.contention(aliceDrive)
 
 	// Invitation, read-only scope and revocation.
 	r = p.do("alice", "PROPFIND", dav(aliceDrive, "/folder"), []byte(`<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:fileid/></d:prop></d:propfind>`), "Depth", "0")
@@ -244,6 +246,72 @@ func (p *probe) storage() {
 		err = os.WriteFile(filepath.Join(p.dir, "state.json"), data, 0o600)
 	}
 	p.check("record state", err == nil, response{body: fmt.Append(nil, err)})
+}
+
+// contention starts several uploads of one new name the way the clients do, then
+// delivers all of them at once: exactly one may create the file.
+func (p *probe) contention(drive string) {
+	const writers, name = 8, "contended.txt"
+	var drives struct {
+		Value []struct {
+			ID   string
+			Root struct{ ID string }
+		}
+	}
+	r := p.do("alice", "GET", "/graph/v1.0/me/drives", nil)
+	_ = json.Unmarshal(r.body, &drives)
+	session := ""
+	for _, d := range drives.Value {
+		if d.ID == drive {
+			session = "/graph/v1.0/drives/" + url.PathEscape(drive) + "/items/" + url.PathEscape(d.Root.ID) + "/createUploadSession"
+		}
+	}
+	p.check("space has a root", session != "", r)
+	begin := func(as string, size int) response {
+		return p.do(as, "POST", session, fmt.Appendf(nil, `{"item":{"name":%q,"fileSize":%d,"@microsoft.graph.conflictBehavior":"fail"}}`, name, size),
+			"Content-Type", "application/json", "If-None-Match", "*")
+	}
+	p.status("bob cannot start an upload into alice's space", begin("bob", 10), 403, 404)
+
+	data, targets := make([][]byte, writers), make([]string, writers)
+	started := 0
+	for i := range writers {
+		data[i] = bytes.Repeat([]byte{byte('a' + i)}, 64<<10+i)
+		r = begin("alice", len(data[i]))
+		var receipt struct{ UploadURL string }
+		_ = json.Unmarshal(r.body, &receipt)
+		if targets[i] = receipt.UploadURL; r.status == 200 && strings.HasPrefix(targets[i], "/data/") {
+			started++
+		}
+	}
+	p.check("every writer may start", started == writers, r)
+	if started != writers {
+		return
+	}
+	results, start := make([]response, writers), make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Go(func() {
+			<-start
+			results[i] = p.do("", "PATCH", targets[i], data[i], "Tus-Resumable", "1.0.0", "Upload-Offset", "0", "Content-Type", "application/offset+octet-stream")
+		})
+	}
+	close(start)
+	wg.Wait()
+	winner, wins, refusals := 0, 0, 0
+	for i, r := range results {
+		switch {
+		case r.status == 204:
+			winner = i
+			wins++
+		case r.status >= 400 && r.status < 500:
+			refusals++
+		}
+	}
+	p.check("exactly one of the simultaneous uploads succeeds", wins == 1 && refusals == writers-1, results[0])
+	r = p.download("alice", dav(drive, "/"+name))
+	p.check("the file is the one of the successful upload", r.status == 200 && bytes.Equal(r.body, data[winner]), r)
+	p.status("a later upload of the same name is refused", begin("alice", 10), 412)
 }
 
 // isolated checks that another user can neither see nor change alice's data.

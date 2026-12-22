@@ -134,10 +134,15 @@ func TestProxyConfig(t *testing.T) {
 		t.Fatal("rendered role mapping differs")
 	}
 
-	// Every retained route is an unchanged bundled route in its original order.
+	// Every retained route is an unchanged bundled route in its original order,
+	// followed by the transfer route.
 	bundled := defaults.DefaultPolicies()[0].Routes
 	next := 0
-	for _, r := range parsed.Policies[0].Routes {
+	routes := parsed.Policies[0].Routes
+	if last := len(routes) - 1; !isTransfer(routes[last]) {
+		t.Fatal("transfer route is not the last one")
+	}
+	for _, r := range routes[:len(routes)-1] {
 		i := slices.IndexFunc(bundled[next:], func(b config.Route) bool { return reflect.DeepEqual(b, r) })
 		if i < 0 {
 			t.Fatalf("route %q changed or reordered", r.Endpoint)
@@ -156,6 +161,7 @@ func TestProxyConfig(t *testing.T) {
 		"/archiver":                false,
 		"/graph/v1beta1/extensions/org.libregraph/guestLinks": false, // falls back to the graph route
 		"/status.php":                       true,
+		"/data/tus/x":                       true,
 		"/.well-known/webfinger":            true,
 		"/.well-known/openid-configuration": true,
 	} {
@@ -170,6 +176,27 @@ func TestProxyConfig(t *testing.T) {
 	} {
 		if _, ok := rt.Route(httptest.NewRequest("GET", path, nil)); ok {
 			t.Errorf("%s must not be routed", path)
+		}
+	}
+}
+
+func TestCheckRefusesMissingOrChangedTransferRoute(t *testing.T) {
+	run, proxy := valid()
+	routes := proxy.Policies[0].Routes
+	proxy.Policies[0].Routes = slices.Clone(routes[:len(routes)-1])
+	if problems := Check(run, proxy); len(problems) != 1 || !strings.Contains(problems[0], `"/data/" is missing`) {
+		t.Fatalf("missing route: %q", problems)
+	}
+	for _, change := range []func(*config.Route){
+		func(r *config.Route) { r.Service = "eu.opencloud.web.graph" },
+		func(r *config.Route) { r.Backend = "http://127.0.0.1:1" },
+		func(r *config.Route) { r.RemoteUserHeader = "X-User" },
+	} {
+		changed := slices.Clone(routes)
+		change(&changed[len(changed)-1])
+		proxy.Policies[0].Routes = append(changed, transfer)
+		if len(Check(run, proxy)) == 0 {
+			t.Fatal("changed transfer route accepted")
 		}
 	}
 }

@@ -8,6 +8,7 @@ package drivedeploy
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -55,6 +56,13 @@ var unprotected = []string{
 	"/.well-known/webfinger",
 }
 
+// transfer admits requests with a signed transfer link. The data gateway of the
+// proxy verifies the link and sets the destination before routing, and answers
+// every other request below this path itself, so the named service is never used.
+// Without a matching route the proxy fails such requests; upstream they match the
+// catch-all route of the browser UI.
+var transfer = config.Route{Endpoint: "/data/", Service: "eu.opencloud.web.frontend", Unprotected: true}
+
 // isDiscovery identifies the route of the provider discovery document. The
 // proxy answers it itself from the external provider, but refuses the path
 // before that if no route matches. It is the only route that may name a
@@ -62,6 +70,8 @@ var unprotected = []string{
 func isDiscovery(r config.Route) bool {
 	return r.Endpoint == "/.well-known/openid-configuration" && r.Service == "eu.opencloud.web.idp" && r.Backend == "" && r.Type == ""
 }
+
+func isTransfer(r config.Route) bool { return reflect.DeepEqual(r, transfer) }
 
 // Services returns the reviewed service selection in a stable order.
 func Services() []string { return slices.Clone(services) }
@@ -74,13 +84,14 @@ func serviceOf(registry string) string {
 
 // Policies returns the bundled default policies reduced to routes whose
 // service is part of the selection, and the discovery route. Order and all
-// fields are retained.
+// fields are retained. The transfer route is added.
 func Policies() []config.Policy {
 	policies := defaults.DefaultPolicies()
 	for i := range policies {
 		policies[i].Routes = slices.DeleteFunc(policies[i].Routes, func(r config.Route) bool {
 			return !slices.Contains(services, serviceOf(r.Service)) && !isDiscovery(r)
 		})
+		policies[i].Routes = append(policies[i].Routes, transfer)
 	}
 	return policies
 }
@@ -153,8 +164,9 @@ func Check(run *occfg.Config, proxy *config.Config) []string {
 
 	refuse(len(proxy.Policies) == 0, "proxy policies: reviewed routes are required")
 	for _, policy := range proxy.Policies {
+		refuse(!slices.ContainsFunc(policy.Routes, isTransfer), "route %q is missing, uploads would fail: create proxy.yaml again", transfer.Endpoint)
 		for _, r := range policy.Routes {
-			if isDiscovery(r) {
+			if isDiscovery(r) || isTransfer(r) {
 				continue
 			}
 			refuse(r.Backend != "", "route %q: static backends are not reviewed", r.Endpoint)

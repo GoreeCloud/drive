@@ -11,6 +11,11 @@ init)
 	opencloud init --insecure no --quiet --config-path "$OC_CONFIG_DIR"
 	opencloud deployment proxy-config > "$OC_CONFIG_DIR/proxy.yaml"
 	;;
+routes)
+	# After an upgrade: replaces the reviewed routes and role mapping, no secrets.
+	opencloud deployment proxy-config > "$OC_CONFIG_DIR/proxy.yaml.new"
+	mv "$OC_CONFIG_DIR/proxy.yaml.new" "$OC_CONFIG_DIR/proxy.yaml"
+	;;
 check | server)
 	if [ ! -s "$OC_CONFIG_DIR/opencloud.yaml" ] || [ ! -s "$OC_CONFIG_DIR/proxy.yaml" ]; then
 		echo "refused: configuration is missing, run the init command once" >&2
@@ -28,7 +33,7 @@ healthy)
 	done
 	;;
 *)
-	echo "usage: drive-backend init|check|server|healthy" >&2
+	echo "usage: drive-backend init|routes|check|server|healthy" >&2
 	exit 64
 	;;
 esac
