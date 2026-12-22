@@ -567,3 +567,13 @@ at resumed mutation/finalization, Graph integration, headless durable
 continuation, completion recovery, cancellation, quotas and fault
 injection. The new observation method does not yet make unfinished
 uploads restart-resumable.
+
+## Real deployment path — 2026-12-22
+
+The first run of the web upload against the container with its default configuration failed, for three reasons the earlier fixtures had hidden:
+
+1. The default `posix` storage driver was not admitted. It takes a new name with `link()`, which fails if the name exists, so it gives the required guarantee and now declares it. Tests on the real driver race eight writers for one name in 25 rounds and place a foreign file on disk between initiation and delivery. Both fail when the link is replaced by a rename.
+2. The Graph session expected a link signed by the CS3 gateway. In OpenCloud 9 the storage exposes its data server and the proxy signs links, but only for WebDAV TUS requests; the earlier fixture signed them itself. Graph now signs the link of the created session with the existing transfer secret, scope and claims, for a TUS session target only. The internal address is not returned.
+3. The reduced route table had no route for `/data/`, because upstream such requests match the browser UI. The route is added, and a configuration without it is refused at start.
+
+The web container also logged the signed link when a client interrupted an upload; it is now redacted. The rehearsal covers the complete path, including eight simultaneous uploads of one name through the proxy. Not covered: a killed backend during delivery, quota, several backend processes on one storage, network file systems, antivirus and large numbers of files. The Go race detector was not used for the storage tests.

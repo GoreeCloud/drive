@@ -260,6 +260,12 @@ try {
     await wait(()=>$("files-title").textContent==="Fixture space"&&$("back").disabled&&!$("spaces").disabled&&$("entries").textContent.includes("Resume fixture"));
     const fileButton=[...$("entries").querySelectorAll("button")].find(button=>button.textContent==="<img src=x>");
     fileButton.click();
+    const checkClosed=!$("download-check").open&&document.activeElement===$("download-plain");
+    let savedName=null;
+    $("download-save").addEventListener("click",event=>{savedName=event.target.download;event.preventDefault();},{once:true});
+    $("download-plain").click();
+    await wait(()=>$("graph-status").textContent==="Downloaded 3 bytes.");
+    const plainOK=checkClosed&&savedName==="_img src=x_"&&!$("download-result").hidden&&$("download-digest").textContent==="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     const digest="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     $("download-hash").value="0".repeat(64);
     $("download-form").requestSubmit();
@@ -268,7 +274,7 @@ try {
     $("download-hash").value=digest;
     $("download-form").requestSubmit();
     await wait(()=>$("graph-status").textContent.includes("Ready to save"));
-    const verified=!$("download-save").hidden&&$("download-save").href.startsWith("blob:")&&$("download-save").download.startsWith("drive-");
+    const verified=!$("download-save").hidden&&$("download-save").href.startsWith("blob:")&&$("download-save").download==="_img src=x_";
     $("preview-open").click();
     await wait(()=>!$("preview-panel").hidden);
     const previewOK=$("preview-text").textContent==="abc"&&$("preview-text").children.length===0;
@@ -291,7 +297,7 @@ try {
     await wait(()=>!$("workspace-panel").hidden&&!$("create-folder").disabled);
     $("new-folder-name").value="Test folder";
     $("folder-create-form").requestSubmit();
-    await wait(()=>$("graph-status").textContent.includes("Folder created and verified")&&!$("create-folder").disabled);
+    await wait(()=>$("graph-status").textContent.includes("Folder created: Test folder")&&!$("create-folder").disabled);
     const created=$("entries").textContent.includes("Test folder");
     $("new-folder-name").value="Test folder";
     $("folder-create-form").requestSubmit();
@@ -306,16 +312,16 @@ try {
     $("folder-crumbs").querySelector("button").click();
     const uploadNavigationLocked=$("files-title").textContent==="Fixture space"&&!$("upload-resume").hidden;
     $("upload-resume").click();
-    await wait(()=>$("graph-status").textContent.includes("Uploaded and SHA-256 verified")&&!$("upload-start").disabled);
+    await wait(()=>$("graph-status").textContent.includes("Uploaded and verified: Uploaded test.txt")&&!$("upload-start").disabled);
     const uploadVerified=$("entries").textContent.includes("Uploaded test.txt")&&$("upload-file").files.length===0&&$("upload-resume").hidden&&localStorage.length===0&&sessionStorage.length===0;
     [...$("entries").querySelectorAll("button")].find(button=>button.textContent==="Test folder").click();
     await wait(()=>$("files-title").textContent==="Test folder"&&!$("back").disabled);
     const actualEmpty=$("folder-count").textContent==="0 of 0 items"&&!$("folder-empty").hidden&&$("folder-empty").textContent==="This folder is empty."&&$("clear-filters").hidden;
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("workspace-panel").hidden&&$("folder-path").hidden&&$("folder-crumbs").children.length===0;
-    return {rejected,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,sizeRangeOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,plainOK,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,sizeRangeOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,sizeRangeOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,plainOK:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,sizeRangeOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
   denyProjects=true;
   const failedPath=await evaluate(String.raw`(async()=>{
     const $=id=>document.getElementById(id);

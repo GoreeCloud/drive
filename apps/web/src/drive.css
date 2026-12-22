@@ -12,6 +12,13 @@
 #result { margin-top:var(--gc-space-5); }
 .drive-digest { display:block; overflow-wrap:anywhere; font-family:monospace; user-select:all; }
 .drive-note { margin-top:var(--gc-space-5); font-size:var(--gc-type-support); }
+#signin-panel { margin-block-end:var(--gc-space-5); }
+#signin-panel[hidden] { margin:0; }
+#workspace-panel,#upload-panel { margin-block:var(--gc-space-5); padding:var(--gc-space-4); border:1px solid var(--gc-outline-soft); }
+#folder-create-form,#upload-form { display:grid; gap:var(--gc-space-3); justify-items:start; margin-block:var(--gc-space-3); }
+#folder-create-form > .gc-field,#upload-form > .gc-field { inline-size:100%; }
+#download-check { margin-block:var(--gc-space-4); }
+#download-check > summary { min-block-size:44px; display:list-item; align-content:center; cursor:pointer; }
 #connect-form { display:grid; gap:var(--gc-space-4); margin-block:var(--gc-space-5); }
 #file-panel { margin-block:var(--gc-space-5); }
 #files-title { margin-block:var(--gc-space-5); overflow-wrap:anywhere; }

@@ -36,6 +36,8 @@ function uploadControls(){
   $("upload-resume").disabled=busy;
   $("upload-cancel").hidden=pending?.phase!=="paused";
   $("upload-cancel").disabled=busy;
+  $("upload-check").hidden=pending?.phase!=="uncertain";
+  $("upload-check").disabled=busy;
   $("upload-pause").hidden=!uploadController;
   $("upload-pause").disabled=!uploadController;
   $("upload-progress").hidden=!pending;
@@ -69,20 +71,21 @@ function repaint(){
   controls();
 }
 const status=(text,kind="info")=>{ $("graph-status").textContent=text; $("graph-status").dataset.kind=kind; };
+function clearDigest(){$("download-result").hidden=true;$("download-digest").textContent="";}
 function clearDownload() {
   clearPreview();
   transferController?.abort(); transferController=null; client?.clearContinuity();
   $("download-pause").hidden=true; $("download-resume").textContent="Resume-capable transfer";
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null; selectedFile=null;
-  $("download-name").textContent=""; $("download-hash").value="";
+  $("download-name").textContent=""; $("download-hash").value="";clearDigest();$("download-check").open=false;
   $("download-save").hidden=true; $("download-save").removeAttribute("href"); $("download-save").removeAttribute("download");
   $("download-panel").hidden=true;
 }
 function reset(message="Disconnected.") {
   const hadUpload=!!client?.uploadState();
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-status").textContent="";
-  if(hadUpload)message+=" Upload state discarded locally; reconcile any staged data before retrying.";
+  if(hadUpload)message+=" An unfinished upload was stopped; check the folder before trying again.";
 
   clearDownload();clearSubtree();favorites.clear();folderColors.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;
@@ -97,8 +100,8 @@ function showEntrance(){
   $("connect-panel").hidden=!!signIn;
   $("disconnect").textContent=signIn?"Sign out":"Disconnect";
 }
-function openSession(token,developmentWrites=false){
-  client=createGraphClient({origin:location.origin,token,developmentWrites});
+function openSession(token,writes={}){
+  client=createGraphClient({origin:location.origin,token,...writes});
   $("signin-panel").hidden=true;$("connect-panel").hidden=true;$("file-panel").hidden=false;showSpaces();
 }
 function scheduleRenewal(delay=account.renewAt-Date.now()){
@@ -128,7 +131,7 @@ async function start(){
   if(!response){status(signIn?"Not signed in.":"Not connected.");return;}
   if(!signIn){status("Sign-in is not available here.","negative");return;}
   $("signin").disabled=true;status("Signing in…");
-  try{account=await completeSignIn(signIn,response);openSession(account.accessToken);scheduleRenewal();}
+  try{account=await completeSignIn(signIn,response);openSession(account.accessToken,{accountWrites:true});scheduleRenewal();}
   catch(error){$("signin").disabled=false;status(error.message,"negative");}
 }
 $("signin").addEventListener("click",async()=>{
@@ -168,7 +171,7 @@ function controls() {
 
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button,select").forEach(b=>b.disabled=locked);
-  for(const id of ["download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
+  for(const id of ["download-plain","download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
   $("download-pause").disabled=!transferController;
   for(const id of ["folder-search","folder-type","folder-sort","folder-favorites","clear-filters"])$(id).disabled=busy||!renderEntry;
 }
@@ -266,7 +269,7 @@ function showFolder() {
 $("connect-form").addEventListener("submit",event=>{
   event.preventDefault();
   const input=$("access-token");
-  try { openSession(input.value,$("test-writes").checked); }
+  try { openSession(input.value,{developmentWrites:$("test-writes").checked}); }
   catch(error){status(error.message,"negative");return;}
   finally{input.value="";}
 });
@@ -286,13 +289,13 @@ function selectDownload(record) {
   $("download-name").textContent=record.name;
   $("download-panel").hidden=false;
   $("download-resume").hidden=record.size===0;
-  $("download-hash").focus();
-  status("Enter an independently trusted fingerprint.");
+  $("download-plain").focus();
+  status("Ready to download.");
 }
 function safeDownloadName(name) {
   // Local filename only; never trust server Content-Disposition.
-  const clean=name.replace(/[<>:"/\\|?*]/g,"_").replace(/[. ]+$/g,"").slice(0,180);
-  return "drive-"+(clean||"file");
+  const clean=name.replace(/[<>:"/\\|?*]/g,"_").slice(0,180).replace(/^[. ]+|[. ]+$/g,"");
+  return clean||"file";
 }
 $("download-clear").addEventListener("click",()=>{if(!busy)clearDownload();});
 $("download-hash").addEventListener("input",()=>{
@@ -301,17 +304,18 @@ $("download-hash").addEventListener("input",()=>{
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
 });
-async function performDownload(resumable=false){
+async function performDownload(mode){
+  const resumable=mode==="resume",plain=mode==="plain";
   if(busy||!client||!selectedFile)return;
   const active=client, selection=selectedFile, current=++generation, expected=$("download-hash").value;
-  clearPreview();
+  clearPreview();clearDigest();
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
   transferController=resumable?new AbortController():null;
   $("download-pause").hidden=!resumable;
-  busy=true;controls();status("Downloading and verifying…");
+  busy=true;controls();status(plain?"Downloading…":"Downloading and verifying…");
   try {
-    const result=resumable
+    const result=plain?await active.download(selection.spaceId,selection.record.id):resumable
       ?await active.resumeVerified(selection.spaceId,selection.record.id,expected,transferController.signal,progress=>{
         if(current===generation&&client===active)status("Drive Continuity: "+progress.received.toLocaleString()+" / "+progress.total.toLocaleString()+" bytes");
       })
@@ -322,7 +326,10 @@ async function performDownload(resumable=false){
     const save=$("download-save");
     save.href=downloadUrl;save.download=safeDownloadName(selection.record.name);save.hidden=false;
     $("download-resume").textContent="Resume-capable transfer";
-    status("Verified "+result.bytes.toLocaleString()+" bytes. Ready to save.","positive");
+    if(plain){
+      $("download-digest").textContent=result.digest;$("download-result").hidden=false;save.click();
+      status("Downloaded "+result.bytes.toLocaleString()+" bytes.","positive");
+    }else status("Verified "+result.bytes.toLocaleString()+" bytes. Ready to save.","positive");
   } catch(error) {
     if(current!==generation||client!==active)return;
     if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
@@ -333,8 +340,9 @@ async function performDownload(resumable=false){
     if(current===generation&&client===active){transferController=null;$("download-pause").hidden=true;busy=false;controls();}
   }
 }
-$("download-form").addEventListener("submit",event=>{event.preventDefault();performDownload();});
-$("download-resume").addEventListener("click",()=>{if($("download-form").reportValidity())performDownload(true);});
+$("download-form").addEventListener("submit",event=>{event.preventDefault();performDownload("verify");});
+$("download-plain").addEventListener("click",()=>performDownload("plain"));
+$("download-resume").addEventListener("click",()=>{if($("download-form").reportValidity())performDownload("resume");});
 $("download-pause").addEventListener("click",()=>transferController?.abort());
 
 for(const id of ["folder-search","folder-type","folder-sort","folder-favorites"])$(id).addEventListener(id==="folder-search"?"input":"change",()=>{if(!busy)repaint();});
@@ -348,7 +356,7 @@ $("preview-open").addEventListener("click",async()=>{
     if(verifiedBlob!==blob||generation!==current)return;
     $("preview-text").textContent=text;$("preview-panel").hidden=false;$("preview-text").focus();
   }catch{
-    if(verifiedBlob===blob&&generation===current)status("Verified file cannot be previewed as plain UTF-8 text.","negative");
+    if(verifiedBlob===blob&&generation===current)status("This file cannot be previewed as plain UTF-8 text.","negative");
   }
 });
 
@@ -358,12 +366,12 @@ $("folder-create-form").addEventListener("submit",async event=>{
   const folder=stack.at(-1);
   if(busy||!folder||!client?.canCreateFolder(space?.id,folder.id))return;
   const active=client,current=++generation,name=$("new-folder-name").value;
-  clearDownload();clearSubtree();busy=true;controls();status("Creating test folder…");
+  clearDownload();clearSubtree();busy=true;controls();status("Creating folder…");
   let outcome=null;
   try{
     const created=await active.createFolder(space.id,folder.id,name);
     if(current!==generation||client!==active)return;
-    outcome="Folder created and verified in refreshed listing: "+created.name;
+    outcome="Folder created: "+created.name;
   }catch(error){
     if(current!==generation||client!==active)return;
     if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
@@ -427,14 +435,16 @@ async function performUpload(mode){
   const active=client,folder=stack.at(-1),selected=space;
   if(busy||!active||!folder||!selected)return;
   if(mode==="start"&&!active.canUpload(selected.id,folder.id))return;
-  const file=$("upload-file").files[0];
+  let file=$("upload-file").files[0];
+  // Some systems hand over decomposed letters; Drive stores one form.
+  if(file&&file.name!==file.name.normalize("NFC"))file=new File([file],file.name.normalize("NFC"));
   if(mode==="start"&&!file)return;
   $("upload-file").value="";
   const current=++generation;
   clearDownload();clearSubtree();busy=true;
   const controller=new AbortController();
   if(mode!=="cancel")uploadController=controller;
-  controls();$("upload-status").textContent=mode==="cancel"?"Checking staged upload…":"Preparing upload…";
+  controls();$("upload-status").textContent=mode==="cancel"?"Cancelling upload…":"Preparing upload…";
   let outcome=null,refresh=false;
   const progress=p=>{
     if(current!==generation||client!==active)return;
@@ -444,10 +454,10 @@ async function performUpload(mode){
   try{
     if(mode==="cancel"){
       await active.cancelUpload(controller.signal);
-      outcome="Staged upload cancelled.";refresh=true;
+      outcome="Upload cancelled.";refresh=true;
     }else{
       const result=mode==="start"?await active.startUpload(selected.id,folder.id,file,controller.signal,progress):await active.resumeUpload(controller.signal,progress);
-      outcome="Uploaded and SHA-256 verified: "+result.name;refresh=true;
+      outcome="Uploaded and verified: "+result.name;refresh=true;
     }
   }catch(e){
     if(current!==generation||client!==active)return;
@@ -470,4 +480,15 @@ $("upload-form").addEventListener("submit",e=>{e.preventDefault();performUpload(
 $("upload-resume").addEventListener("click",()=>performUpload("resume"));
 $("upload-pause").addEventListener("click",()=>uploadController?.abort());
 $("upload-cancel").addEventListener("click",()=>performUpload("cancel"));
+$("upload-check").addEventListener("click",async()=>{
+  if(busy||!client?.dismissUpload())return;
+  const active=client;
+  controls();
+  if(await showFolder()&&client===active)status("Folder refreshed. If the file is listed, it arrived; otherwise upload it again.");
+});
+// Ask before leaving while an upload can still be finished.
+addEventListener("beforeunload",event=>{
+  const pending=client?.uploadState();
+  if(pending&&pending.phase!=="uncertain")event.preventDefault();
+});
 start();

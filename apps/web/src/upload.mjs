@@ -8,8 +8,8 @@ export class UploadError extends Error {
   constructor(code,message){super(message);this.code=code;}
 }
 const fail=(code,message)=>{throw new UploadError(code,message);};
-const uncertain=()=>fail("uncertain","Upload outcome not confirmed. Reconcile the destination before starting another upload.");
-const paused=()=>fail("network","Upload paused. Resume to check the server offset before sending more bytes.");
+const uncertain=()=>fail("uncertain","The upload could not be confirmed. Check the folder before uploading this file again.");
+const paused=()=>fail("network","Upload paused. Resume to continue where it stopped.");
 const exact=(value,re)=>typeof value==="string"&&re.test(value)&&re.exec(value)[0]===value;
 function scopedId(space,id){
   if(typeof id!=="string"||id===space)return false;
@@ -53,7 +53,7 @@ export function createUploadEngine({request,list,readback,guard}){
     try{
       if(response.status===404&&a.attempted===a.size&&a.id){a.phase="verify";return;}
       if(response.status===423||response.status===408||response.status===429||response.status>=500)paused();
-      if(response.status===410)fail("expired","Upload expired; staged data may require reconciliation.");
+      if(response.status===410)fail("expired","The upload expired. Check the folder before uploading this file again.");
       if(response.status!==200||response.headers.get("Tus-Resumable")!==TUS||offsetHeader(response,"Upload-Length")!==a.size)uncertain();
       const n=offsetHeader(response,"Upload-Offset");
       if(n<a.offset||n>a.attempted||n>a.size)uncertain();
@@ -74,7 +74,7 @@ export function createUploadEngine({request,list,readback,guard}){
         const response=await send(a,"PATCH",signal,a.file.slice(a.offset,end),{"Upload-Offset":String(a.offset),"Content-Type":"application/offset+octet-stream"});
         try{
           if([408,409,423,429,500,502,503,504].includes(response.status))paused();
-          if(response.status===410)fail("expired","Upload expired; staged data may require reconciliation.");
+          if(response.status===410)fail("expired","The upload expired. Check the folder before uploading this file again.");
           if(response.status!==204||response.headers.get("Tus-Resumable")!==TUS||offsetHeader(response,"Upload-Offset")!==end)uncertain();
           const id=response.headers.get("OC-FileId");
           if(!scopedId(a.space,id)||a.previous.has(id)||id===a.parent||(a.id&&a.id!==id))uncertain();
@@ -109,7 +109,7 @@ export function createUploadEngine({request,list,readback,guard}){
       if(!(file instanceof Blob)||!Number.isSafeInteger(file.size)||file.size<1||file.size>MAX_BYTES)fail("invalid","Choose a nonempty file up to 32 MiB.");
       const name=file.name;
       try{validateFolderName(name);folderPath(space,parent,name);if(/[\p{Cc}\p{Cf}\uFFFD]/u.test(name)||/-chunking-\w+-[0-9]+-[0-9]+$/.test(name))throw Error();}
-      catch{fail("invalid","Choose a portable file name.");}
+      catch{fail("invalid","Rename this file first: its name is not usable on every device.");}
       if(records.some(r=>nameKey(r.name)===nameKey(name)))fail("conflict","An item with this name already exists.");
       const {digest}=await checkIntegrity(file);
       guard(signal);
@@ -121,7 +121,8 @@ export function createUploadEngine({request,list,readback,guard}){
         const response=await request(path,{method:"POST",signal,auth:true,headers:{"Content-Type":"application/json","If-None-Match":"*"},body:JSON.stringify({item:{name,fileSize:a.size,"@microsoft.graph.conflictBehavior":"fail"}})});
         if(response.status!==200){
           try{await response.body?.cancel();}catch{}
-          if([400,403,404,412,501,507].includes(response.status)){discard();fail(response.status===412?"conflict":"denied","Upload initiation refused. Refresh before trying again.");}
+          if([400,403,404,412,501,507].includes(response.status)){discard();
+            fail(response.status===412?"conflict":"denied",response.status===412?"An item with this name already exists.":response.status===507?"There is not enough space left.":"Drive refused this upload. You may not be allowed to add files here.");}
           uncertain();
         }
         const r=await receipt(response);

@@ -1,6 +1,6 @@
-# Drive Workspace — create-only folder management
+# Drive Workspace — create-only folders and uploads
 
-The first native web write capability is an explicit, create-only folder operation. It is disabled by default and restricted in the client to an HTTP or HTTPS loopback origin (localhost, 127.0.0.1, or ::1), plus a session-specific opt-in at connection. The authenticated read-only explorer remains available without opting in. Use only a disposable test deployment and short-lived development token. A loopback origin is a client-side gate, not proof of backend isolation: do not route the test origin to production.
+The web client creates folders and uploads new files. It never replaces, renames or deletes an item. Changes are available in sessions whose token the provider issued to this page at sign-in; the server decides what the account may change. A session with a pasted token can change data only on a loopback origin (localhost, 127.0.0.1, or ::1) and after an explicit opt-in. The space that collects what others shared offers no changes.
 
 ## Server contract
 
@@ -12,11 +12,11 @@ After attempting a mutation, the client invalidates write and download admission
 
 ## Qualification and limits
 
-Node tests validate opt-in, destination scope, portable names, collision detection, exact request method/path, readback, uncertain outcome, denied access, expired session and delayed responses. Browser integration runs a synthetic loopback Graph/DAV server using fictional credentials and exercises folder creation and duplicate refusal. It does not write real cloud data. Real backend authorization, simultaneous writers, proxy behavior, driver selection and Android runtime implementation remain unqualified.
+Node tests validate opt-in, destination scope, portable names, collision detection, exact request method/path, readback, uncertain outcome, denied access, expired session and delayed responses. Browser integration runs a synthetic loopback Graph/DAV server using fictional credentials and exercises folder creation and duplicate refusal. It does not write real cloud data. The [container rehearsal](../deploy/backend/README.md#rehearse) covers the real backend, proxy and default storage driver with synthetic accounts. Android has no folder creation.
 
-Client uploads remain intentionally disabled. The downstream [exclusive upload admission patch](EXCLUSIVE-UPLOAD.md) now carries an explicit wildcard condition through the existing CS3/coordinator path and refuses unsupported drivers and occupied placeholders. The zero-length conditional PUT path is refused instead of falling through to TouchFile. Local separate-blob driver contention and cleanup tests now pass; full authenticated network/session and deployed storage qualification remain required. The native Android explorer remains read-only with verified downloads. No third-party runtime SDK, new permission, production account, release or deployment is introduced.
+Uploads use the same rule. The downstream [exclusive upload admission patch](EXCLUSIVE-UPLOAD.md) carries an explicit wildcard condition through the existing CS3/coordinator path and refuses unsupported drivers and occupied placeholders. The zero-length conditional PUT path is refused instead of falling through to TouchFile. An upload can be paused, resumed and cancelled while the page stays open. The stored file is read back and compared before it is reported as uploaded. If the outcome stays unknown, nothing is retried: **Check folder** lists the folder again. Files of 1 byte to 32 MiB with a portable name are accepted, one at a time.
 
-The local coordinator/session lifecycle now passes restart-like store reconstruction and competing upload tests, including TUS adapter offset recovery. Full authenticated WebDAV and data-gateway integration remain required before exposing uploads.
+The local coordinator/session lifecycle now passes restart-like store reconstruction and competing upload tests, including TUS adapter offset recovery. The rehearsal adds the authenticated path through the proxy and the data gateway.
 
 Exclusive WebDAV initiation now validates actual HTTP framing before contacting the gateway. Conflicting length hints, unknown lengths and legacy Finder rewriting are refused. See [Exclusive upload](EXCLUSIVE-UPLOAD.md) for tested boundaries and remaining qualification.
 

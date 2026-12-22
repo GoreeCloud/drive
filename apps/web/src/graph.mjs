@@ -19,6 +19,9 @@ function continuation(value) {
 const ID = /^[A-Za-z0-9_$!.@+-]{1,512}$/;
 const TOKEN = /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/;
 const MAX_PROCESSING_WAITS=20;
+// Allowance for moving content on a slow connection (64 KiB per second), on top
+// of the fixed limit for an answer to start.
+const transferTime=bytes=>15000+Math.ceil(bytes/65.536);
 export class GraphError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -58,7 +61,8 @@ function validateList(body, spaces) {
     const name = label(entry.name);
     if (spaces) {
       if (!object(entry.root)) fail("invalid", "Missing space root.");
-      return Object.freeze({id, name, root:validId(entry.root.id)});
+      // A virtual space only collects what others shared; nothing can be added to it.
+      return Object.freeze({id, name, root:validId(entry.root.id), ...(entry.driveType==="virtual"?{virtual:true}:{})});
     }
     const folder = object(entry.folder), file = object(entry.file);
     // Unknown facets (remote items, packages etc.) cannot be traversed.
@@ -97,14 +101,18 @@ async function readJSON(response) {
     reader.releaseLock();
   }
 }
-export function createGraphClient({origin, token, fetcher=globalThis.fetch, developmentWrites=false, processingDelay=500}) {
+export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500}) {
   let base;
   try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
   if (base.origin!==origin || !(base.protocol==="https:" || loopback))
     fail("invalid","A secure same-origin deployment is required.");
   if (typeof token!=="string" || !TOKEN.test(token)) fail("invalid","Enter a valid access token.");
-  const writesEnabled=developmentWrites===true&&isLocalWriteOrigin(origin);
+  // accountWrites is for tokens the provider issued to this page at sign-in.
+  // Pasted tokens may write only on a local test server.
+  const writesEnabled=accountWrites===true||developmentWrites===true&&isLocalWriteOrigin(origin);
+  const writable=(spaceId,itemId)=>writesEnabled&&!closed&&!upload.state()&&spaces.get(spaceId)?.virtual!==true&&
+    currentFolder?.spaceId===spaceId&&currentFolder?.itemId===itemId;
   let secret=token;
   token=null;
   let closed=false, busy=false, session=new AbortController(), spaces=new Map(), allowed=new Map(), files=new Map();
@@ -116,16 +124,18 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
     busy=true;
     try { return await action(); } finally { busy=false; }
   }
-  async function requestResponse(path, signal, binary=false, range=null) {
+  async function requestResponse(path, signal, binary=false, range=null, size=0) {
     if (closed) fail("session","Session is closed.");
     const url=new URL((binary?"":PREFIX)+path,base);
-    const deadline=AbortSignal.timeout(15000);
-    const requestSignal=AbortSignal.any([session.signal,deadline,...(signal?[signal]:[])]);
+    // The answer must start in time; its content may then take longer.
+    const answer=new AbortController(),timer=setTimeout(()=>answer.abort(),15000);
+    const requestSignal=AbortSignal.any([session.signal,answer.signal,AbortSignal.timeout(transferTime(size)),...(signal?[signal]:[])]);
     let response;
     try {
       response=await fetcher(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret,...(range?{Range:"bytes="+range.start+"-"+range.end,...(range.etag?{"If-Range":range.etag,"If-Match":range.etag}:{})}:{})},
         credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});
     } catch { fail("network","Graph request failed or was cancelled."); }
+    finally { clearTimeout(timer); }
     if (closed || requestSignal.aborted) {
       try { await response.body?.cancel(); } catch {}
       fail(closed?"session":range?"network":"session","Request was cancelled.");
@@ -205,7 +215,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
     uploadGuard(signal);
     const url=new URL(path,base);
     if(url.origin!==origin)fail("invalid","Unexpected transfer destination.");
-    const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(15000),...(signal?[signal]:[])]);
+    const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(transferTime(body?.size??0)),...(signal?[signal]:[])]);
     let r;
     try{r=await fetcher(url.href,{method,body,headers:{...headers,...(auth?{Authorization:"Bearer "+secret,Accept:"application/json"}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});}
     catch{if(closed)fail("session","Session closed.");fail("network","Transfer request interrupted.");}
@@ -218,9 +228,9 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
   }
   // The backend finishes uploads asynchronously and answers 425 until then.
   // Wait a bounded time for the published content; this never writes.
-  async function processedContent(path,signal){
+  async function processedContent(path,signal,size){
     for(let wait=0;;wait++){
-      try{return await requestResponse(path,signal,true);}
+      try{return await requestResponse(path,signal,true,null,size);}
       catch(error){if(!error.processing||wait>=MAX_PROCESSING_WAITS)throw error;}
       const stop=AbortSignal.any([session.signal,...(signal?[signal]:[])]);
       if(!stop.aborted)await new Promise(resolve=>{
@@ -231,7 +241,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
     }
   }
   async function uploadReadback(id,size,digest,signal){
-    const {response,requestSignal}=await processedContent("/dav/spaces/"+encodeURIComponent(id),signal);
+    const {response,requestSignal}=await processedContent("/dav/spaces/"+encodeURIComponent(id),signal,size);
     const reader=response.body?.getReader();
     if(!reader)fail("integrity","Missing upload readback.");
     try{
@@ -253,6 +263,57 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
     finally{try{await reader.cancel();}catch{}reader.releaseLock();}
   }
   const upload=createUploadEngine({request:uploadRequest,list:readChildren,readback:uploadReadback,guard:uploadGuard});
+  // Without a trusted fingerprint only the identity and size are checked, and
+  // the calculated fingerprint is returned for the user to compare.
+  async function readFile(spaceId,itemId,expected,signal){
+      clearContinuity();
+      validId(spaceId); validId(itemId);
+      if(expected!==null && (typeof expected!=="string" || !/^[a-fA-F0-9]{64}$/.test(expected)))
+        fail("invalid","A trusted SHA-256 fingerprint is required.");
+      const file=files.get(itemId);
+      if(!file || file.spaceId!==spaceId) fail("denied","Choose an eligible file in the current folder.");
+      const path="/dav/spaces/"+encodeURIComponent(itemId);
+      const {response,requestSignal}=await requestResponse(path,signal,true,null,file.size);
+      const rejectBody=async(message)=>{
+        try { await response.body?.cancel(); } catch {}
+        fail("invalid",message);
+      };
+      // The DAV data provider exposes the resource identifier in OC-FileId.
+      if(response.headers.get("oc-fileid")!==itemId)
+        await rejectBody("Download resource identity differs.");
+      if(response.headers.has("content-range"))
+        await rejectBody("Partial response refused.");
+      const declared=response.headers.get("content-length");
+      if(declared!==null && (!/^\d+$/.test(declared) || Number(declared)!==file.size))
+        await rejectBody("Download size differs from inventory.");
+      if(!response.body) fail("invalid","Missing download body.");
+      const reader=response.body.getReader();
+      const buffer=new Uint8Array(file.size);
+      let total=0;
+      try {
+        for(;;) {
+          if(closed||requestSignal.aborted) fail("session","Download cancelled.");
+          const {done,value}=await reader.read();
+          if(done)break;
+          if(!value.byteLength) continue;
+          total+=value.byteLength;
+          if(total>file.size||total>MAX_BYTES) fail("invalid","Download exceeds expected size.");
+          buffer.set(value,total-value.byteLength);
+        }
+        if(total!==file.size) fail("invalid","Incomplete download.");
+        const blob=new Blob([buffer],{type:"application/octet-stream"});
+        const result=await checkIntegrity(blob,expected??undefined);
+        if(closed||requestSignal.aborted) fail("session","Download cancelled.");
+        if(expected!==null&&!result.match) fail("integrity","Fingerprint mismatch; file not saved.");
+        return {blob,digest:result.digest,bytes:result.bytes};
+      } catch(error) {
+        if(error instanceof GraphError)throw error;
+        fail("network","Download interrupted or verification failed.");
+      } finally {
+        try { await reader.cancel(); } catch {}
+        reader.releaseLock();
+      }
+  }
   function close() {
     closed=true; upload.discard(); secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
   }
@@ -366,21 +427,27 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
     }); },
     uploadState:upload.state,
     canUpload(spaceId,itemId){
-      return writesEnabled&&!closed&&!upload.state()&&currentFolder?.spaceId===spaceId&&currentFolder?.itemId===itemId;
+      return writable(spaceId,itemId);
     },
     async startUpload(spaceId,itemId,file,signal,onProgress) {return serial(async()=>{
-      if(!writesEnabled||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)fail("denied","Open a disposable test destination first.");
+      if(!writable(spaceId,itemId))fail("denied","Open the destination folder first.");
       return upload.start({space:spaceId,parent:itemId,records:currentFolder.records,file,signal,onProgress,invalidate(){currentFolder=null;files.clear();clearContinuity();}});
     });},
     async resumeUpload(signal,onProgress){return serial(()=>upload.resume(signal,onProgress));},
     async cancelUpload(signal){return serial(()=>upload.cancel(signal));},
+    // Forget an upload whose outcome is unknown. Uploads never replace anything,
+    // so a fresh listing is enough to see what happened.
+    dismissUpload(){
+      if(busy||upload.state()?.phase!=="uncertain")return false;
+      upload.discard();return true;
+    },
     canCreateFolder(spaceId,itemId) {
-      if(closed||!writesEnabled||upload.state()||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)return false;
+      if(!writable(spaceId,itemId))return false;
       try{folderPath(spaceId,itemId,"probe");return true;}catch{return false;}
     },
     async createFolder(spaceId,itemId,name,signal) { return serial(async()=>{
-      if(!writesEnabled||upload.state()||currentFolder?.spaceId!==spaceId||currentFolder?.itemId!==itemId)
-        fail("denied","Enable test writes and open the destination folder first.");
+      if(!writable(spaceId,itemId))
+        fail("denied","Open the destination folder first.");
       let path;
       try{validateFolderName(name);path=folderPath(spaceId,itemId,name);}catch(error){fail("invalid",error.message);}
       if(currentFolder.records.some(record=>nameKey(record.name)===nameKey(name)))
@@ -450,54 +517,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
         throw error;
       }
     }); },
-    async downloadVerified(spaceId,itemId,expected,signal) { return serial(async()=>{
-      clearContinuity();
-      validId(spaceId); validId(itemId);
-      if(typeof expected!=="string" || !/^[a-fA-F0-9]{64}$/.test(expected))
-        fail("invalid","A trusted SHA-256 fingerprint is required.");
-      const file=files.get(itemId);
-      if(!file || file.spaceId!==spaceId) fail("denied","Choose an eligible file in the current folder.");
-      const path="/dav/spaces/"+encodeURIComponent(itemId);
-      const {response,requestSignal}=await requestResponse(path,signal,true);
-      const rejectBody=async(message)=>{
-        try { await response.body?.cancel(); } catch {}
-        fail("invalid",message);
-      };
-      // The DAV data provider exposes the resource identifier in OC-FileId.
-      if(response.headers.get("oc-fileid")!==itemId)
-        await rejectBody("Download resource identity differs.");
-      if(response.headers.has("content-range"))
-        await rejectBody("Partial response refused.");
-      const declared=response.headers.get("content-length");
-      if(declared!==null && (!/^\d+$/.test(declared) || Number(declared)!==file.size))
-        await rejectBody("Download size differs from inventory.");
-      if(!response.body) fail("invalid","Missing download body.");
-      const reader=response.body.getReader();
-      const buffer=new Uint8Array(file.size);
-      let total=0;
-      try {
-        for(;;) {
-          if(closed||requestSignal.aborted) fail("session","Download cancelled.");
-          const {done,value}=await reader.read();
-          if(done)break;
-          if(!value.byteLength) continue;
-          total+=value.byteLength;
-          if(total>file.size||total>MAX_BYTES) fail("invalid","Download exceeds expected size.");
-          buffer.set(value,total-value.byteLength);
-        }
-        if(total!==file.size) fail("invalid","Incomplete download.");
-        const blob=new Blob([buffer],{type:"application/octet-stream"});
-        const result=await checkIntegrity(blob,expected);
-        if(closed||requestSignal.aborted) fail("session","Download cancelled.");
-        if(!result.match) fail("integrity","Fingerprint mismatch; file not saved.");
-        return {blob,digest:result.digest,bytes:result.bytes};
-      } catch(error) {
-        if(error instanceof GraphError)throw error;
-        fail("network","Download interrupted or verification failed.");
-      } finally {
-        try { await reader.cancel(); } catch {}
-        reader.releaseLock();
-      }
-    }); }
+    async download(spaceId,itemId,signal) { return serial(()=>readFile(spaceId,itemId,null,signal)); },
+    async downloadVerified(spaceId,itemId,expected,signal) { return serial(()=>readFile(spaceId,itemId,expected??"",signal)); }
   });
 }

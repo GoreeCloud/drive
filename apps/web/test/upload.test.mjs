@@ -155,3 +155,50 @@ test("lost DELETE acknowledgement is terminal and cannot resume writes",async()=
   await assert.rejects(f.client.resumeUpload(),e=>e.code==="uncertain");
   assert.equal(f.calls.filter(c=>c.o.method==="DELETE").length,1);
 });
+test("a signed-in session writes to its own deployment",async()=>{
+  const deployed="https://drive.example.test";
+  const f=await setup([list(),receipt(),head(0),patch(chunk),patch(bytes.length),list([listed]),result()],{origin:deployed,developmentWrites:false,accountWrites:true});
+  assert.equal(f.client.canUpload(space,space),true);assert.equal(f.client.canCreateFolder(space,space),true);
+  await f.client.startUpload(space,space,file);
+  assert.ok(f.calls.every(c=>c.url.startsWith(deployed+"/")));
+  for(const value of [1,"true",{},undefined]){
+    const g=await setup([list()],{origin:deployed,developmentWrites:true,accountWrites:value});
+    assert.equal(g.client.canUpload(space,space),false);assert.equal(g.client.canCreateFolder(space,space),false);
+    await assert.rejects(g.client.startUpload(space,space,file),e=>e.code==="denied");
+    await assert.rejects(g.client.createFolder(space,space,"New"),e=>e.code==="denied");
+    assert.equal(g.calls.length,2);
+  }
+});
+test("a virtual space takes no uploads or folders",async()=>{
+  const calls=[];
+  const client=createGraphClient({origin:"https://drive.example.test",token,accountWrites:true,fetcher:async url=>{
+    calls.push(url);
+    return url.endsWith("/me/drives")?json({value:[{id:space,name:"Shares",driveType:"virtual",root:{id:space}}]}):list();
+  }});
+  await client.listSpaces();await client.listChildren(space,space);
+  assert.equal(client.canUpload(space,space),false);assert.equal(client.canCreateFolder(space,space),false);
+  await assert.rejects(client.startUpload(space,space,file),e=>e.code==="denied");
+  await assert.rejects(client.createFolder(space,space,"New"),e=>e.code==="denied");
+  assert.equal(calls.length,2);
+});
+test("an unknown outcome is dismissed only explicitly, and writing needs a new listing",async()=>{
+  const f=await setup([list(),()=>{throw Error("lost");},list([listed])]);
+  assert.equal(f.client.dismissUpload(),false);
+  await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="uncertain");
+  assert.equal(f.client.dismissUpload(),true);assert.equal(f.client.uploadState(),null);
+  assert.equal(f.client.canUpload(space,space),false);
+  await f.client.listChildren(space,space);
+  // The file did arrive: the same upload is now a conflict, not a second copy.
+  await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="conflict");
+  assert.equal(f.calls.filter(c=>c.o.method==="POST").length,1);
+  const g=await setup([list(),receipt(),head(0),()=>{throw Error("network");}]);
+  await assert.rejects(g.client.startUpload(space,space,file),e=>e.code==="network");
+  assert.equal(g.client.dismissUpload(),false);assert.equal(g.client.uploadState().phase,"paused");
+});
+test("a refused upload says why and leaves nothing pending",async()=>{
+  for(const [status,code,text] of [[403,"denied","not be allowed"],[507,"denied","not enough space"],[412,"conflict","already exists"]]){
+    const f=await setup([list(),new Response(null,{status})]);
+    await assert.rejects(f.client.startUpload(space,space,file),e=>e.code===code&&e.message.includes(text));
+    assert.equal(f.client.uploadState(),null);
+  }
+});

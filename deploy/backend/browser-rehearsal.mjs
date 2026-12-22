@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-// Drives a real browser through sign-in, browsing, renewal and sign-out against
+// Drives a real browser through sign-in, browsing, changes, renewal and sign-out against
 // the isolated rehearsal. Started by rehearse.sh.
-// Usage: node browser-rehearsal.mjs ADDRESS SPKI_PIN
+// With "recovered" it only checks that the uploaded file is still intact.
+// Usage: node browser-rehearsal.mjs ADDRESS SPKI_PIN [recovered]
 import {spawn} from "node:child_process";
 import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
+import {createHash} from "node:crypto";
 import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 
-const [address,pin]=process.argv.slice(2);
-if(!/^[0-9.]+$/.test(address??"")||!/^[A-Za-z0-9+/]{43}=$/.test(pin??""))throw Error("usage: browser-rehearsal.mjs ADDRESS SPKI_PIN");
+const [address,pin,phase]=process.argv.slice(2);
+if(!/^[0-9.]+$/.test(address??"")||!/^[A-Za-z0-9+/]{43}=$/.test(pin??"")||![undefined,"recovered"].includes(phase))throw Error("usage: browser-rehearsal.mjs ADDRESS SPKI_PIN [recovered]");
 const origin="https://drive.fixture.test",app=origin+"/explorer.html",provider="https://id.fixture.test:8443";
 const profile=await mkdtemp(join(tmpdir(),"drive-rehearsal-"));
 // The pin admits only the throwaway certificate of this rehearsal.
@@ -61,8 +63,34 @@ try{
     if(!await until(name+": provider page",`location.origin==="${provider}"&&!!document.querySelector('button[value="${user}"]')`))return;
     await evaluate(`document.querySelector('button[value="${user}"]').click()`);
   };
+  const ready='document.getElementById("file-panel").getAttribute("aria-busy")==="false"&&!document.getElementById("spaces").disabled';
+  // Synthetic content which any run of this script can recalculate.
+  const size=8*1024*1024+3,content='Uint8Array.from({length:SIZE},(_,i)=>(i*31+(i>>8))&255)';
+  const digestOf=length=>createHash("sha256").update(Uint8Array.from({length},(_,i)=>(i*31+(i>>8))&255)).digest("hex");
+  const upload=(name,length)=>evaluate(`(()=>{const d=new DataTransfer();d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));
+    document.getElementById("upload-file").files=d.files;document.getElementById("upload-form").requestSubmit();})()`);
+  const click=element=>evaluate(`document.getElementById("${element}").click()`);
+  const speed=(uploadThroughput)=>cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput});
+  const folderName="From the browser",fileName="R\u00e9sum\u00e9.bin";
+  const downloadAndCompare=async label=>{
+    await enter(fileName);
+    await click("download-plain");
+    await until(label+": download has the uploaded content",`document.getElementById("download-digest").textContent==="${digestOf(size)}"&&${text}?.startsWith("Downloaded ")`);
+  };
   await cdp("Page.enable");await cdp("Runtime.enable");
+  await cdp("Browser.setDownloadBehavior",{behavior:"deny"});
 
+  if(phase==="recovered"){
+    await open(origin+"/");
+    await until("start page offers sign-in",visible("signin"));
+    await signIn("alice","alice");
+    await until("alice sees her space",`(${entries}).includes("Fixture Alice")&&${ready}`);
+    await enter("Fixture Alice");
+    await until("the created folder is still there",`(${entries}).includes("${folderName}")&&${ready}`);
+    await enter(folderName);
+    await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
+    await downloadAndCompare("recovered");
+  }else{
   await open(origin+"/");
   await until("start page offers sign-in",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
   check("test token form is hidden",!await evaluate(visible("connect-panel")));
@@ -106,6 +134,40 @@ try{
   await delay(300);
   await until("session continues after renewal",`${text}==="1 entries"&&(${entries}).includes("report.txt")&&!${visible("signin")}`);
 
+  // Changes: always new items, never replacements.
+  await click("back");
+  await until("alice can create folders and upload",`(${entries}).includes("folder")&&${visible("folder-create-form")}&&${visible("upload-form")}&&${ready}`);
+  const create=name=>evaluate(`document.getElementById("new-folder-name").value=${JSON.stringify(name)};document.getElementById("folder-create-form").requestSubmit()`);
+  await create(folderName);
+  await until("folder is created",`${text}==="Folder created: ${folderName}"&&(${entries}).includes("${folderName}")&&${ready}`);
+  await create(folderName);
+  await until("existing folder name is refused",`${text}?.includes("already listed")&&${ready}`);
+  await enter(folderName);
+  await until("the new folder is empty",`document.getElementById("files-title").textContent==="${folderName}"&&(${entries}).length===0&&${ready}`);
+
+  const partial='(p=>!p.hidden&&p.value>0&&p.value<p.max)(document.getElementById("upload-progress"))';
+  await speed(6*1024*1024);
+  await upload("cancelled.bin",size);
+  await until("upload reports progress",partial);
+  await click("upload-pause");
+  await until("upload pauses",`${visible("upload-cancel")}&&!document.getElementById("upload-cancel").disabled`);
+  check("folders stay locked while an upload is open",await evaluate('document.getElementById("spaces").disabled'));
+  await click("upload-cancel");
+  await until("cancelled upload leaves nothing",`${text}==="Upload cancelled."&&(${entries}).length===0&&${ready}`);
+
+  // As a system with decomposed file names would hand it over.
+  await upload(fileName.normalize("NFD"),size);
+  await until("second upload reports progress",partial);
+  await click("upload-pause");
+  await until("second upload pauses",`${visible("upload-resume")}&&!document.getElementById("upload-resume").disabled`);
+  await speed(-1);
+  await click("upload-resume");
+  await until("resumed upload is stored and verified",`${text}==="Uploaded and verified: ${fileName}"&&(${entries}).join()==="${fileName}"&&${ready}`,40);
+  await upload(fileName,10);
+  await until("existing file name is refused",`${text}?.includes("already exists")&&(${entries}).join()==="${fileName}"&&${ready}`);
+  await downloadAndCompare("alice");
+  check("nothing is stored in the browser after changes",await evaluate('localStorage.length===0&&sessionStorage.length===0&&document.cookie===""'));
+
   check("sign-in response was observed",!!answer,answer);
   await open(answer??app);
   await until("replayed response is refused",`location.href==="${app}"&&${text}?.includes("not started here")&&${visible("signin")}`);
@@ -115,8 +177,13 @@ try{
   // The backend adds a virtual space that collects what others shared.
   const spaces=await evaluate(entries);
   check("bob sees no space of another user",spaces.every(name=>["Fixture Bob","Shares"].includes(name)),spaces);
+  if(spaces.includes("Shares")){
+    await enter("Shares");
+    await until("nothing can be added to the collection of shares",`document.getElementById("files-title").textContent==="Shares"&&${ready}&&!${visible("folder-create-form")}&&!${visible("upload-form")}`);
+  }
   await evaluate('document.getElementById("disconnect").click()');
   await until("bob signs out",`${visible("signin")}&&${text}==="Not signed in."&&(${entries}).length===0`);
+  }
   check("no script errors",problems.length===0,problems);
 }catch(error){check("completed",false,error.message);}
 finally{

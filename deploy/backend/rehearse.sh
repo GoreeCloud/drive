@@ -43,7 +43,7 @@ browser() {
 	local provider pin
 	provider="$(compose ps -q provider)"
 	pin="$(docker cp "$provider:/fixture/spki.txt" - | tar -xO)"
-	node browser-rehearsal.mjs "$(docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_edge\").IPAddress}}" "$provider")" "$pin"
+	node browser-rehearsal.mjs "$(docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_edge\").IPAddress}}" "$provider")" "$pin" "$@"
 }
 refused() {
 	local name="$1"; shift
@@ -63,6 +63,9 @@ refused "missing configuration"
 compose --profile setup run --rm -T init
 if compose --profile setup run --rm -T init >/dev/null 2>&1; then die "init replaced existing secrets"; fi
 echo "ok   second init refused"
+compose --profile setup run --rm -T --entrypoint /bin/sh init -c 'sed -i "s,/data/\$,/older/," "$OC_CONFIG_DIR/proxy.yaml"'
+refused "routes of an older version"
+compose --profile setup run --rm -T init routes
 
 step "admission"
 backend_check
@@ -78,7 +81,7 @@ step "start and seed"
 compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase seed
 
-step "browser sign-in"
+step "browser: sign-in and changes"
 compose up -d --no-build --wait web
 browser
 
@@ -101,6 +104,7 @@ compose create --no-build backend >/dev/null 2>&1
 volumes "" :ro 'sha256sum -c /archive/drive.tar.sha256 && tar --xattrs --xattrs-include="user.*" -C / -xpf /archive/drive.tar'
 compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase verify
+browser recovered
 
 step "logs"
 logs="$(compose logs --no-color backend web)"

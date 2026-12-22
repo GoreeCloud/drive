@@ -57,7 +57,17 @@ no way to skip it. It refuses, among others:
 - password, app-token and guest sign-in, and role assignment that admits every
   identity of the provider;
 - routes to services that are not selected, static backends, and any
-  unauthenticated route besides status, client capabilities and the app list.
+  unauthenticated route besides status, client capabilities, the app list and
+  signed transfer links;
+- a route table without the transfer route, as versions before it created.
+
+## Upgrade
+
+Routes belong to the version. After building a newer image, create them again
+before the start; this keeps the internal secrets and replaces `proxy.yaml`:
+
+    docker compose run --rm init routes
+    docker compose up -d web
 
 Not selected and therefore unavailable: public links, guests, federation,
 app tokens, thumbnails, notifications by mail, activity feeds and server-sent
@@ -80,10 +90,12 @@ Uses a synthetic provider on a network without any outside connection, creates
 its own volumes and removes them afterwards. It covers the refusals above,
 rejected tokens (audience, issuer, expiry, signature, unsigned), isolation
 between two users, invitation, read-only access and revocation, conditional
-uploads, a restart, and recovery of destroyed volumes from an archive. A real
-browser signs in through the web container over HTTPS, cancels, is refused
-without a role, browses, outlasts its access token, replays a used response and
-signs out. It needs Node 24 and Chrome or Chromium (`GC_CHROME_BIN`).
+uploads, eight simultaneous uploads of one name of which exactly one succeeds, a
+restart, and recovery of destroyed volumes from an archive. A real browser signs
+in through the web container over HTTPS, cancels, is refused without a role,
+browses, outlasts its access token, creates a folder, pauses, resumes and cancels
+uploads, is refused existing names, downloads what it uploaded, also after the
+recovery, replays a used response and signs out. It needs Node 24 and Chrome or Chromium (`GC_CHROME_BIN`).
 
 Not covered: a real provider, your HTTPS proxy, other browsers, quota and
 capacity, concurrent load, upgrades, antivirus, vulnerability and license

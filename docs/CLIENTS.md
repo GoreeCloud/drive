@@ -39,7 +39,7 @@ Both clients offer [Drive Continuity](CONTINUITY.md), a session-only resume-capa
 
 Both clients include [private local organization and verified text previews](ORGANIZATION.md). No external service is contacted for organization or rendering.
 
-The web explorer also supports [opt-in create-only folder management](WORKSPACE.md) on disposable loopback test origins. Non-loopback web and Android sessions remain read-only; Android folder creation is not implemented and production mutation is not qualified.
+After provider sign-in the web client can also [create folders and upload new files](WORKSPACE.md) of up to 32 MiB, and download files without entering a fingerprint. A pasted token can change data only on a loopback test origin. Android sessions remain read-only.
 
 Android verified saving additionally requires a matching reopened document stream after output closure; providers that cannot supply readback are reported as unconfirmed. See [Graph explorer](GRAPH-EXPLORER.md).
 
@@ -73,6 +73,5 @@ The page policy permits HTTPS connections; the web container narrows it to this
 Drive and the provider's origin, and the development host to itself. A host that
 serves these files must send such a policy as well.
 
-Signed-in sessions are read-only: creating folders and uploading remain limited
-to local test servers until they are qualified with the real backend. Android
-has no provider sign-in yet.
+Signed-in sessions can create folders and upload new files; existing items are
+never replaced. Android has no provider sign-in yet.
