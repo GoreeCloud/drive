@@ -186,7 +186,34 @@ func remoteInventoryForActor(ctx context.Context, origin, space, root, token, ac
 	return b.finish()
 }
 
+// The backend finishes uploads asynchronously and answers 425 until the content
+// is published. Reads wait a bounded time for it; they never write.
+const maxProcessingWaits = 20
+
+var processingDelay = 500 * time.Millisecond
+
 func (r *remoteReader) get(ctx context.Context, path, accept, tag string) (*http.Response, error) {
+	for wait := 0; ; wait++ {
+		resp, e := r.getOnce(ctx, path, accept, tag)
+		if e != nil {
+			return nil, e
+		}
+		if resp.StatusCode == http.StatusOK {
+			return resp, nil
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusTooEarly || wait >= maxProcessingWaits {
+			return nil, ErrInventory
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ErrInventory
+		case <-time.After(processingDelay):
+		}
+	}
+}
+
+func (r *remoteReader) getOnce(ctx context.Context, path, accept, tag string) (*http.Response, error) {
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, r.origin+path, nil)
 	if e != nil {
 		return nil, ErrInventory
@@ -202,7 +229,7 @@ func (r *remoteReader) get(ctx context.Context, path, accept, tag string) (*http
 	if e != nil {
 		return nil, ErrInventory
 	}
-	if resp.StatusCode != 200 || len(resp.Header.Values("Content-Encoding")) > 1 || (resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity") || resp.Uncompressed {
+	if len(resp.Header.Values("Content-Encoding")) > 1 || (resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity") || resp.Uncompressed {
 		resp.Body.Close()
 		return nil, ErrInventory
 	}
