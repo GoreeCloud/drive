@@ -103,7 +103,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
   if (base.origin!==origin || !(base.protocol==="https:" || loopback))
     fail("invalid","A secure same-origin deployment is required.");
-  if (typeof token!=="string" || !TOKEN.test(token)) fail("invalid","Enter a valid development access token.");
+  if (typeof token!=="string" || !TOKEN.test(token)) fail("invalid","Enter a valid access token.");
   const writesEnabled=developmentWrites===true&&isLocalWriteOrigin(origin);
   let secret=token;
   token=null;
@@ -258,6 +258,12 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
   }
   return Object.freeze({
     close,
+    // Continue the open session with a renewed token of the same account.
+    replaceToken(next) {
+      if (closed) fail("session","Session is closed.");
+      if (typeof next!=="string" || !TOKEN.test(next)) fail("invalid","Invalid access token.");
+      secret=next;
+    },
     clearContinuity() { if(!busy)clearContinuity(); },
     canDownload(spaceId,itemId) { return !closed && files.get(itemId)?.spaceId===spaceId; },
     async listSpaces(signal) { return serial(async()=>{

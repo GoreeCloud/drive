@@ -50,3 +50,29 @@ Web and Android now assemble [bounded paginated folder inventories](GRAPH-EXPLOR
 ## Independent static development host
 
 The host binds only IPv4 loopback on an OS-assigned port, rejects other Host headers, admits exact allowlisted GET/HEAD asset paths, and refuses Graph, WebDAV, upload and unknown paths without forwarding requests. It snapshots explicit client assets and verifies pinned UI bytes at startup; it never opens request-derived paths. It sets no-store, no-sniff, no-referrer and frame-denial headers while retaining the page-level policies. The build directory is a trusted local developer input, not an adversarial upload location. No backend credentials, proxy, TLS, production hosting or identity integration are provided. The Chromium test uses the same static handler with its existing synthetic API fixture; the fixture is not a deployed backend. Stop the development host with Ctrl+C.
+
+## Browser sign-in
+
+Where the Drive host offers it, the web client signs in at the operator's own
+identity provider with the OpenID Connect authorization code flow and PKCE. It
+learns the provider, client ID and scopes from this Drive's WebFinger endpoint
+([ADR 0003](adr/0003-oidc-client-config-discovery.md)), so nothing is compiled
+in. The form for a test token appears only on hosts without sign-in, such as the
+local development host.
+
+The protocol work is done by the vendored, dependency-free
+[oauth4webapi](../third_party/oauth4webapi/SOURCE.json) 3.8.9 (MIT); the build
+refuses altered files. Access and refresh tokens stay in memory and are gone
+after a reload. Only the single-use state, nonce and PKCE verifier are kept in
+session storage during the redirect, for at most ten minutes, and are removed
+before the response is used. The authorization code is removed from the address
+before any request. With a refresh token the session renews itself; a different
+account, a refusal or an expired token ends it.
+
+The page policy permits HTTPS connections; the web container narrows it to this
+Drive and the provider's origin, and the development host to itself. A host that
+serves these files must send such a policy as well.
+
+Signed-in sessions are read-only: creating folders and uploading remain limited
+to local test servers until they are qualified with the real backend. Android
+has no provider sign-in yet.

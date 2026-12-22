@@ -4,9 +4,11 @@ import {createGraphClient} from "./graph.mjs";
 import {organize,favoriteKey,toggleFavorite,summarizeListing,FOLDER_COLORS,setFolderColor,folderColor} from "./organize.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin} from "./workspace.mjs";
+import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSignInResponse} from "./signin.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"neutral"});
 const $=id=>document.getElementById(id);
 $("test-writes-label").hidden=!isLocalWriteOrigin(location.origin);
+let signIn=null, account=null, renewal=null;
 let client=null, generation=0, stack=[], space=null, busy=false;
 let selectedFile=null, downloadUrl=null, transferController=null, verifiedBlob=null;
 function clearPreview(){verifiedBlob=null;$("preview-open").hidden=true;$("preview-panel").hidden=true;$("preview-text").textContent="";}
@@ -83,11 +85,57 @@ function reset(message="Disconnected.") {
   if(hadUpload)message+=" Upload state discarded locally; reconcile any staged data before retrying.";
 
   clearDownload();clearSubtree();favorites.clear();folderColors.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
+  clearTimeout(renewal);renewal=null;account=null;
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";renderPath();
-  $("file-panel").hidden=true; $("connect-panel").hidden=false;
+  $("file-panel").hidden=true; showEntrance();
   $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();subtreeControls();uploadControls();status(message);
 }
+// Offer provider sign-in where the host has it, otherwise the test session form.
+function showEntrance(){
+  $("signin-panel").hidden=!signIn;$("signin").disabled=false;
+  $("connect-panel").hidden=!!signIn;
+  $("disconnect").textContent=signIn?"Sign out":"Disconnect";
+}
+function openSession(token,developmentWrites=false){
+  client=createGraphClient({origin:location.origin,token,developmentWrites});
+  $("signin-panel").hidden=true;$("connect-panel").hidden=true;$("file-panel").hidden=false;showSpaces();
+}
+function scheduleRenewal(delay=account.renewAt-Date.now()){
+  clearTimeout(renewal);
+  if(account.refreshToken)renewal=setTimeout(renew,Math.max(0,delay));
+}
+async function renew(){
+  const active=client,current=account;
+  try{
+    const next=await renewSession(signIn,current);
+    if(client!==active||account!==current)return;
+    active.replaceToken(next.accessToken);account=next;scheduleRenewal();
+  }catch(error){
+    if(client!==active||account!==current)return;
+    // Keep trying while the current token is still valid.
+    if(error.code==="network"&&Date.now()+5000<current.expiresAt)scheduleRenewal(5000);
+    else reset("Your session ended. Sign in again.");
+  }
+}
+async function start(){
+  const response=isSignInResponse(location.href)?location.href:null;
+  // Remove the single-use code from the address and history before anything else.
+  if(response)history.replaceState(null,"",location.pathname);
+  try{signIn=await discoverSignIn({origin:location.origin});}
+  catch(error){status(error.message,"negative");return;}
+  showEntrance();
+  if(!response){status(signIn?"Not signed in.":"Not connected.");return;}
+  if(!signIn){status("Sign-in is not available here.","negative");return;}
+  $("signin").disabled=true;status("Signing in…");
+  try{account=await completeSignIn(signIn,response);openSession(account.accessToken);scheduleRenewal();}
+  catch(error){$("signin").disabled=false;status(error.message,"negative");}
+}
+$("signin").addEventListener("click",async()=>{
+  $("signin").disabled=true;status("Continuing to your identity provider…");
+  try{location.assign(await beginSignIn(signIn));}
+  catch{$("signin").disabled=false;status("Sign-in could not be started.","negative");}
+});
 function navigateAncestor(index){
   if(!client||busy||client.uploadState()||!space||!Number.isInteger(index)||index<0||index>=stack.length-1)return;
   stack=stack.slice(0,index+1);
@@ -137,7 +185,7 @@ async function load(title,fn,render) {
     $("files-title").focus();return true;
   } catch(error) {
     if(current!==generation||client!==active)return;
-    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
     status(error.message||"Unable to load entries.","negative");
   } finally {
     if(current===generation&&client===active){busy=false;controls();}
@@ -218,14 +266,17 @@ function showFolder() {
 $("connect-form").addEventListener("submit",event=>{
   event.preventDefault();
   const input=$("access-token");
-  try { client=createGraphClient({origin:location.origin,token:input.value,developmentWrites:$("test-writes").checked}); }
+  try { openSession(input.value,$("test-writes").checked); }
   catch(error){status(error.message,"negative");return;}
   finally{input.value="";}
-  $("connect-panel").hidden=true;$("file-panel").hidden=false;showSpaces();
 });
 $("spaces").addEventListener("click",showSpaces);
 $("back").addEventListener("click",()=>navigateAncestor(stack.length-2));
-$("disconnect").addEventListener("click",()=>reset());
+$("disconnect").addEventListener("click",()=>{
+  const target=account&&signOutUrl(signIn);
+  reset(account?"Signed out of this Drive.":undefined);
+  if(target)location.assign(target);
+});
 addEventListener("pagehide",()=>reset());
 
 function selectDownload(record) {
@@ -274,7 +325,7 @@ async function performDownload(resumable=false){
     status("Verified "+result.bytes.toLocaleString()+" bytes. Ready to save.","positive");
   } catch(error) {
     if(current!==generation||client!==active)return;
-    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
     if(resumable&&error.code==="network")$("download-resume").textContent="Retry / resume";
     else $("download-resume").textContent="Resume-capable transfer";
     status(error.message||"Download failed.","negative");
@@ -315,7 +366,7 @@ $("folder-create-form").addEventListener("submit",async event=>{
     outcome="Folder created and verified in refreshed listing: "+created.name;
   }catch(error){
     if(current!==generation||client!==active)return;
-    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
     status(error.message||"Folder creation not confirmed.","negative");
   }finally{
     if(current===generation&&client===active){busy=false;controls();}
@@ -364,7 +415,7 @@ $("subtree-form").addEventListener("submit",async event=>{
       " folders · "+report.inspected+" items"+(report.limited?" · Limit reached; results are partial.":" · Search complete.");
   }catch(error){
     if(current!==generation||client!==active)return;
-    if(error.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
     $("subtree-results").replaceChildren();
     $("subtree-status").textContent=controller.signal.aborted?"Search cancelled.":error.message||"Search failed.";
   }finally{
@@ -400,7 +451,7 @@ async function performUpload(mode){
     }
   }catch(e){
     if(current!==generation||client!==active)return;
-    if(e.code==="session"){reset("Session expired or closed. Connect again.");return;}
+    if(e.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
     $("upload-status").textContent=e.message||"Upload not confirmed.";
     status(e.message||"Upload not confirmed.","negative");
     if(!active.uploadState()&&!active.canUpload(selected.id,folder.id)){refresh=true;outcome=e.message;}
@@ -419,3 +470,4 @@ $("upload-form").addEventListener("submit",e=>{e.preventDefault();performUpload(
 $("upload-resume").addEventListener("click",()=>performUpload("resume"));
 $("upload-pause").addEventListener("click",()=>uploadController?.abort());
 $("upload-cancel").addEventListener("click",()=>performUpload("cancel"));
+start();

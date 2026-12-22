@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>GoreeCloud Drive · Files</title>
 <link rel="stylesheet" href="./gc-ui/tokens.css">
@@ -18,8 +18,13 @@
 </header>
 <main class="drive-main">
 <h1 class="gc-display">Files</h1>
-<p class="drive-note">Development explorer. Test writes are disabled by default. Connect only to a dedicated test deployment on this same origin. Production sign-in and file operations are not yet qualified. Verified test downloads require a trusted SHA-256 fingerprint.</p>
-<section id="connect-panel" aria-labelledby="connect-title">
+<p class="drive-note">Development version. Changing files is only enabled on a local test server. Verified downloads require a trusted SHA-256 fingerprint.</p>
+<section id="signin-panel" hidden aria-labelledby="signin-title">
+<h2 id="signin-title" class="gc-section-title">Sign in to your Drive</h2>
+<p>You continue at your identity provider. Drive never sees your password, and signing in again is needed after reloading this page.</p>
+<button class="gc-button" id="signin" type="button">Sign in</button>
+</section>
+<section id="connect-panel" hidden aria-labelledby="connect-title">
 <h2 id="connect-title" class="gc-section-title">Connect a test session</h2>
 <form id="connect-form" autocomplete="off">
 <div class="gc-field"><label for="access-token">Short-lived development access token</label>
@@ -88,7 +93,7 @@
 <section id="preview-panel" hidden aria-label="Verified text preview"><p class="gc-field__hint">Plain text only; no markup is executed.</p><pre id="preview-text" tabindex="0"></pre></section>
 </section>
 </section>
-<div id="graph-status" class="gc-alert" role="status" aria-live="polite">Not connected.</div>
+<div id="graph-status" class="gc-alert" role="status" aria-live="polite">Loading…</div>
 </main>
 </body>
 </html>

@@ -11,8 +11,9 @@ const source = fileURLToPath(new URL("../../third_party/gc-ui/SOURCE.json", impo
 const localAssets = [
   "index.html", "explorer.html", "drive.css", "app.mjs", "explorer.mjs",
   "continuity.mjs", "graph.mjs", "integrity.mjs", "organize.mjs",
-  "preview.mjs", "upload.mjs", "workspace.mjs", "LICENSE",
+  "preview.mjs", "signin.mjs", "upload.mjs", "workspace.mjs", "LICENSE",
 ];
+const oauthSource = fileURLToPath(new URL("../../third_party/oauth4webapi/SOURCE.json", import.meta.url));
 const types = {".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8",
   ".js":"text/javascript; charset=utf-8", ".mjs":"text/javascript; charset=utf-8",
   ".json":"application/json; charset=utf-8"};
@@ -21,11 +22,14 @@ const maxBytes = 2 * 1024 * 1024;
 // Snapshot an explicit asset inventory from a trusted local build directory.
 // Requests never resolve filesystem paths or open files.
 export async function loadStaticHandler(root = dist) {
-  for (const dir of [root, join(root,"gc-ui")]) {
+  for (const dir of [root, join(root,"gc-ui"), join(root,"vendor")]) {
     if (!(await lstat(dir)).isDirectory()) throw Error("invalid static asset directory");
   }
   const pin = JSON.parse(await readFile(source,"utf8"));
   const names = new Map(localAssets.map(name => [name,null]));
+  const oauth = JSON.parse(await readFile(oauthSource,"utf8")).files;
+  names.set("vendor/oauth4webapi.js",oauth["index.js"]);
+  names.set("vendor/oauth4webapi.LICENSE.md",oauth["LICENSE.md"]);
   names.set("gc-ui/LICENSE",pin.files.LICENSE);
   names.set("gc-ui/SOURCE.json",null);
   for (const [name,digest] of Object.entries(pin.files)) {
@@ -40,7 +44,7 @@ export async function loadStaticHandler(root = dist) {
     const bytes = await readFile(path);
     total += bytes.length;
     if (bytes.length !== st.size || total > 16*maxBytes) throw Error("invalid asset inventory size");
-    if (digest && createHash("sha256").update(bytes).digest("hex") !== digest) throw Error("UI asset mismatch: "+name);
+    if (digest && createHash("sha256").update(bytes).digest("hex") !== digest) throw Error((name.startsWith("vendor/")?"vendored":"UI")+" asset mismatch: "+name);
     if (name==="gc-ui/SOURCE.json" && !bytes.equals(Buffer.from(JSON.stringify(pin,null,2)+"\n"))) throw Error("UI manifest mismatch");
     assets.set("/"+name,{bytes,type:types[extname(name)]||"text/plain; charset=utf-8"});
   }
@@ -51,7 +55,7 @@ export async function loadStaticHandler(root = dist) {
       "X-Content-Type-Options":"nosniff",
       "Referrer-Policy":"no-referrer",
       "X-Frame-Options":"DENY",
-      "Content-Security-Policy":"frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "Content-Security-Policy":"connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
     };
     const deny = (status,extra={}) => {res.writeHead(status,{...headers,...extra,"Content-Length":"0"});res.end();};
     if (req.headers.host !== "127.0.0.1:"+req.socket.localPort) return deny(421);
