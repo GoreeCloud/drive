@@ -119,6 +119,25 @@ test("readback retry is read-only and does not send another PATCH",async()=>{
   assert.equal(f.client.uploadState().phase,"verify");
   await f.client.resumeUpload();assert.equal(f.calls.filter(c=>c.o.method==="PATCH").length,2);
 });
+test("readback waits while the server still processes the upload",async()=>{
+  const early=()=>new Response(null,{status:425});
+  const uploaded=()=>[list(),receipt(),head(0),patch(chunk),patch(bytes.length),list([listed])];
+  const f=await setup([...uploaded(),early(),early(),result()],{processingDelay:1});
+  assert.equal((await f.client.startUpload(space,space,file)).id,id);
+  assert.equal(f.calls.filter(c=>c.o.method==="PATCH").length,2);
+  // A server that never finishes leaves a resumable, not an uncertain, upload.
+  const g=await setup([...uploaded(),...Array.from({length:21},early),list([listed]),result()],{processingDelay:1});
+  await assert.rejects(g.client.startUpload(space,space,file),e=>e.code==="network");
+  assert.equal(g.client.uploadState().phase,"verify");
+  await g.client.resumeUpload();
+  assert.equal(g.calls.filter(c=>c.o.method==="PATCH").length,2);assert.equal(g.replies.length,0);
+  // Disconnecting ends the wait at once.
+  const h=await setup([...uploaded(),early()],{processingDelay:60000});
+  const pending=h.client.startUpload(space,space,file);
+  while(h.replies.length)await new Promise(r=>setTimeout(r,1));
+  setTimeout(()=>h.client.close(),5);
+  await assert.rejects(pending,e=>e.code==="session");
+});
 test("disconnect fences a delayed initiation receipt",async()=>{
   let release,started;const gate=new Promise(r=>started=r);
   const f=await setup([list(),()=>new Promise(r=>{release=r;started();})]);

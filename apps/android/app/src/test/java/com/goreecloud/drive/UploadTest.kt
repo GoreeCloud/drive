@@ -23,7 +23,7 @@ class UploadTest {
     private inner class Fixture(
         replies: List<Any>, enabled: Boolean = true, origin: String = "https://127.0.0.1:8443",
         var entries: String = "[]", var downloaded: ByteArray = bytes,
-        var readId: String = item, var downloadStatus: Int = 200
+        var readId: String = item, var downloadStatus: Int = 200, var earlyReads: Int = 0
     ) {
         val queue = ArrayDeque(replies)
         val calls = mutableListOf<Call>()
@@ -39,8 +39,8 @@ class UploadTest {
             },
             downloadTransport = DownloadTransport { url, auth, _, guard ->
                 guard(); assertEquals(token, auth); assertEquals("/dav/spaces/$item", url.path); reads++
-                DownloadReply(downloadStatus, readId, downloaded.size.toString(), null, null, downloaded.copyOf())
-            }, developmentWrites = enabled,
+                DownloadReply(if (earlyReads-- > 0) 425 else downloadStatus, readId, downloaded.size.toString(), null, null, downloaded.copyOf())
+            }, processingDelayMillis = 1, developmentWrites = enabled,
             uploadTransport = UploadTransport { url, method, auth, headers, body, guard ->
                 guard()
                 calls += Call(url, method, auth, headers, body?.size ?: 0, if (method == "POST") body?.decodeToString() else null)
@@ -131,6 +131,16 @@ class UploadTest {
         retry.published(); fails("network") { retry.start() }; assertEquals("verify",retry.session.uploadState()?.phase)
         retry.downloadStatus=200; retry.session.resumeUpload()
         assertEquals(2,retry.calls.count { it.method=="PATCH" }); assertEquals(2,retry.reads)
+    }
+    @Test fun readbackWaitsWhileTheServerProcessesTheUpload() {
+        val brief = Fixture(listOf(receipt(),head(0),patch(chunk),patch(bytes.size)), earlyReads=2)
+        brief.published(); brief.start()
+        assertEquals(3,brief.reads); assertEquals(2,brief.calls.count { it.method=="PATCH" })
+        // A server that never finishes leaves a resumable, not a failed, upload.
+        val stuck = Fixture(listOf(receipt(),head(0),patch(chunk),patch(bytes.size)), earlyReads=1000)
+        stuck.published(); fails("network") { stuck.start() }; assertEquals("verify",stuck.session.uploadState()?.phase)
+        stuck.earlyReads=0; stuck.session.resumeUpload()
+        assertEquals(2,stuck.calls.count { it.method=="PATCH" })
     }
     @Test fun delayedInitiationCannotSurviveDisconnect() {
         val f = Fixture(listOf(receipt()))

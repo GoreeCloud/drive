@@ -15,6 +15,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 internal const val GRAPH_MAX_BODY = 4 * 1024 * 1024
+private const val MAX_PROCESSING_WAITS = 20
 private val resourceId = Regex("[A-Za-z0-9_$!.@+\\-]{1,512}")
 private val bearer = Regex("[A-Za-z0-9._~+/\\-]{1,8192}={0,2}")
 internal class GraphFailure(val code: String, message: String) : Exception(message)
@@ -177,6 +178,7 @@ private fun entries(reply: GraphReply, spaces: Boolean): GraphPage {
 internal class GraphSession(
     origin: String, token: String, private val transport: GraphTransport = HttpsGraphTransport,
     private val downloadTransport: DownloadTransport = HttpsDownloadTransport,
+    private val processingDelayMillis: Long = 500,
     private val rangeTransport: RangeTransport = HttpsRangeTransport,
     developmentWrites: Boolean = false, private val uploadTransport: UploadTransport = HttpsUploadTransport
 ) {
@@ -370,14 +372,27 @@ internal class GraphSession(
         readback = { item, size, digest, check ->
             val token = synchronized(lock) { ensureOpen(); secret }
             val guard = { check(); ensureOpen() }
-            val reply = try { downloadTransport.get(URI(origin.toString() + "/dav/spaces/" + segment(item)), token, size, guard) }
-                catch (e: GraphFailure) { throw e }
-                catch (e: java.util.concurrent.CancellationException) { throw e }
-                catch (_: Exception) { reject("network", "Upload readback interrupted.") }
-            guard()
+            val read = {
+                val r = try { downloadTransport.get(URI(origin.toString() + "/dav/spaces/" + segment(item)), token, size, guard) }
+                    catch (e: GraphFailure) { throw e }
+                    catch (e: java.util.concurrent.CancellationException) { throw e }
+                    catch (_: Exception) { reject("network", "Upload readback interrupted.") }
+                guard()
+                r
+            }
+            // The backend finishes uploads asynchronously and answers 425 until then.
+            // Wait a bounded time for the published content; this never writes.
+            var reply = read()
+            var waits = 0
+            while (reply.status == 425 && waits++ < MAX_PROCESSING_WAITS) {
+                Thread.sleep(processingDelayMillis)
+                guard()
+                reply = read()
+            }
             when (reply.status) {
                 200 -> Unit
                 401 -> { close(); reject("session", "Access token rejected or expired.") }
+                425 -> reject("network", "The file is still being processed; retry shortly.")
                 408, 429, 500, 502, 503, 504 -> reject("network", "Upload readback interrupted.")
                 else -> reject("integrity", "Upload readback not confirmed.")
             }
@@ -442,7 +457,7 @@ internal class GraphSession(
                     401 -> { close(); reject("session", "Access token rejected or expired.") }
                     403, 404 -> reject("denied", "Resource unavailable or access denied.")
                     200, 412, 416 -> reject("stale", "Server did not honor range or version; restart transfer.")
-                    408, 429, 500, 502, 503, 504 -> reject("network", "Range interrupted; retry available.")
+                    408, 425, 429, 500, 502, 503, 504 -> reject("network", "Range interrupted; retry available.")
                     else -> reject("invalid", "Unexpected range response.")
                 }
                 onProgress(transfer.commit(range, reply))

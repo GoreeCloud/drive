@@ -18,6 +18,7 @@ function continuation(value) {
 }
 const ID = /^[A-Za-z0-9_$!.@+-]{1,512}$/;
 const TOKEN = /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/;
+const MAX_PROCESSING_WAITS=20;
 export class GraphError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -96,7 +97,7 @@ async function readJSON(response) {
     reader.releaseLock();
   }
 }
-export function createGraphClient({origin, token, fetcher=globalThis.fetch, developmentWrites=false}) {
+export function createGraphClient({origin, token, fetcher=globalThis.fetch, developmentWrites=false, processingDelay=500}) {
   let base;
   try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
@@ -137,6 +138,10 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
       try { await response.body?.cancel(); } catch {}
       if(response.status===401) { close(); fail("session","Access token rejected or expired."); }
       if(response.status===403 || response.status===404) fail("denied","Resource unavailable or access denied.");
+      if(binary && response.status===425) {
+        const error=new GraphError("network","The file is still being processed; try again shortly.");
+        error.processing=true;throw error;
+      }
       if(!binary && response.status===409) fail("stale","Folder changed during enumeration; refresh and try again.");
       if(range && (response.status===200||response.status===412||response.status===416)) fail("stale","Server did not honor the range or version; restart transfer.");
       fail(range && ![408,429,500,502,503,504].includes(response.status)?"invalid":"network","Graph request failed (HTTP "+response.status+").");
@@ -211,8 +216,22 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, deve
     if(auth&&r.status===401){try{await r.body?.cancel();}catch{}close();fail("session","Access token rejected or expired.");}
     return r;
   }
+  // The backend finishes uploads asynchronously and answers 425 until then.
+  // Wait a bounded time for the published content; this never writes.
+  async function processedContent(path,signal){
+    for(let wait=0;;wait++){
+      try{return await requestResponse(path,signal,true);}
+      catch(error){if(!error.processing||wait>=MAX_PROCESSING_WAITS)throw error;}
+      const stop=AbortSignal.any([session.signal,...(signal?[signal]:[])]);
+      if(!stop.aborted)await new Promise(resolve=>{
+        const timer=setTimeout(resolve,processingDelay);
+        stop.addEventListener("abort",()=>{clearTimeout(timer);resolve();},{once:true});
+      });
+      uploadGuard(signal);
+    }
+  }
   async function uploadReadback(id,size,digest,signal){
-    const {response,requestSignal}=await requestResponse("/dav/spaces/"+encodeURIComponent(id),signal,true);
+    const {response,requestSignal}=await processedContent("/dav/spaces/"+encodeURIComponent(id),signal);
     const reader=response.body?.getReader();
     if(!reader)fail("integrity","Missing upload readback.");
     try{
