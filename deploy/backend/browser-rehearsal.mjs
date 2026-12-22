@@ -67,6 +67,13 @@ try{
   // Synthetic content which any run of this script can recalculate.
   const size=8*1024*1024+3,content='Uint8Array.from({length:SIZE},(_,i)=>(i*31+(i>>8))&255)';
   const digestOf=length=>createHash("sha256").update(Uint8Array.from({length},(_,i)=>(i*31+(i>>8))&255)).digest("hex");
+  const manage=async(name,button)=>{
+    await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Rename, move or delete: "+name)}).click()`);
+    if(button)await click(button);
+  };
+  const rename=async(name,next)=>{await manage(name);await evaluate(`document.getElementById("rename-name").value=${JSON.stringify(next)};document.getElementById("rename-form").requestSubmit()`);};
+  const restore=name=>evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Restore "+name)}).click()`);
+  const says=(message,more="true")=>`${text}===${JSON.stringify(message)}&&${ready}&&(${more})`;
   const upload=(name,length)=>evaluate(`(()=>{const d=new DataTransfer();d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));
     document.getElementById("upload-file").files=d.files;document.getElementById("upload-form").requestSubmit();})()`);
   const click=element=>evaluate(`document.getElementById("${element}").click()`);
@@ -90,6 +97,14 @@ try{
     await enter(folderName);
     await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
     await downloadAndCompare("recovered");
+    await click("open-trash");
+    await until("the trash is still there",says("2 items in the trash."));
+    await restore("Case");
+    await until("a deleted folder can still be restored",says("Restored: Case"));
+    await click("trash-close");
+    await until("the restored folder is listed",`(${entries}).includes("Case")&&${ready}`);
+    await enter("Case");
+    await until("the restored folder has its content",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
   }else{
   await open(origin+"/");
   await until("start page offers sign-in",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
@@ -166,6 +181,57 @@ try{
   await upload(fileName,10);
   await until("existing file name is refused",`${text}?.includes("already exists")&&(${entries}).join()==="${fileName}"&&${ready}`);
   await downloadAndCompare("alice");
+  // Rename, move, delete and restore, in the folder that holds the uploaded file.
+  await create("Box");
+  await until("a second folder is created",says("Folder created: Box"));
+  await upload("draft.txt",20);
+  await until("a second file is uploaded",says("Uploaded and verified: draft.txt"));
+  await rename("draft.txt",fileName);
+  await until("renaming to an existing name is refused",`${text}?.includes("already there")&&${ready}&&(${entries}).includes("draft.txt")&&(${entries}).includes("${fileName}")`);
+  await rename("draft.txt","Final é.txt".normalize("NFD"));
+  await until("the file is renamed",says("Renamed to: Final é.txt",`(${entries}).includes("Final é.txt")&&!(${entries}).includes("draft.txt")`));
+  await manage("Final é.txt","move-start");
+  await until("a move waits for its destination",`${visible("move-panel")}&&document.getElementById("move-here").disabled`);
+  await enter("Box");
+  await until("the destination is open",`document.getElementById("files-title").textContent==="Box"&&${ready}&&!document.getElementById("move-here").disabled`);
+  await click("move-here");
+  await until("the file is moved",says("Moved here: Final é.txt",`(${entries}).join()==="Final é.txt"&&!${visible("move-panel")}`));
+  await click("back");
+  await until("the file left its old folder",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}&&!(${entries}).includes("Final é.txt")`);
+  await rename("Box","Case");
+  await until("a folder is renamed",says("Renamed to: Case"));
+  await enter("Case");
+  await until("a renamed folder keeps its content",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
+  await manage("Final é.txt","delete-run");
+  await until("the file is deleted",says("Moved to trash: Final é.txt",`(${entries}).length===0`));
+  await click("back");
+  await until("back in the parent folder",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}`);
+  await manage("Case","delete-run");
+  await until("the folder is deleted",says("Moved to trash: Case",`(${entries}).join()==="${fileName}"`));
+  await click("open-trash");
+  await until("the trash lists both",says("2 items in the trash.",`document.getElementById("trash-entries").textContent.includes("${folderName}")&&!${visible("entries")}`));
+  await restore("Final é.txt");
+  await until("a restore without its folder is refused",`${text}?.startsWith("Not restored: its folder")&&${ready}`);
+  await restore("Case");
+  await until("the folder is restored",says("Restored: Case",'document.querySelectorAll("#trash-entries .drive-entry").length===1'));
+  await restore("Final é.txt");
+  await until("the file is restored",says("Restored: Final é.txt",visible("trash-empty")));
+  await click("trash-close");
+  await until("the folder is back",`(${entries}).includes("Case")&&${ready}&&${visible("entries")}`);
+  await upload("Final é.txt",30);
+  await until("a file with a used name exists elsewhere",says("Uploaded and verified: Final é.txt"));
+  await manage("Final é.txt","move-start");
+  await enter("Case");
+  await until("the restored file is in its folder",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
+  await click("move-here");
+  await until("a move onto an existing name is refused",`${text}?.includes("already there")&&${ready}&&(${entries}).join()==="Final é.txt"`);
+  await click("move-cancel");
+  await click("back");
+  await until("the refused file is where it was",`document.getElementById("files-title").textContent==="${folderName}"&&(${entries}).includes("Final é.txt")&&${ready}`);
+  await manage("Final é.txt","delete-run");
+  await until("it is deleted",says("Moved to trash: Final é.txt"));
+  await manage("Case","delete-run");
+  await until("the folder with content is deleted",says("Moved to trash: Case",`(${entries}).join()==="${fileName}"`));
   check("nothing is stored in the browser after changes",await evaluate('localStorage.length===0&&sessionStorage.length===0&&document.cookie===""'));
 
   check("sign-in response was observed",!!answer,answer);

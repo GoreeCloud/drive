@@ -44,6 +44,20 @@ function uploadControls(){
   if(pending){$("upload-progress").max=pending.total;$("upload-progress").value=pending.received;}
   return !!pending;
 }
+let managed=null,trashOpen=false;
+function clearManage(){managed=null;$("manage-panel").hidden=true;$("manage-name").textContent="";$("rename-name").value="";}
+function clearTrash(){trashOpen=false;$("trash-panel").hidden=true;$("trash-entries").replaceChildren();$("trash-empty").hidden=true;}
+function manageControls(locked){
+  const picked=client?.pickedItem()??null,folder=stack.at(-1);
+  $("move-panel").hidden=!picked;$("move-name").textContent=picked?.name??"";
+  $("move-here").disabled=locked||trashOpen||!picked||!folder||picked.space!==space?.id||picked.parent===folder.id||stack.some(s=>s.id===picked.id)||!renderEntry;
+  $("move-cancel").disabled=locked;
+  $("open-trash").hidden=!space||!client?.canUseTrash(space.id)||trashOpen;$("open-trash").disabled=locked;
+  for(const id of ["rename-name","rename-run","move-start","delete-run","manage-close","trash-close"])$(id).disabled=locked;
+  $("trash-entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
+  for(const id of ["organize-panel","entries"])$(id).hidden=trashOpen;
+  if(trashOpen)for(const id of ["refresh-folder","workspace-panel","upload-panel","subtree-panel"])$(id).hidden=true;
+}
 function workspaceControls(){const folder=stack.at(-1);$("refresh-folder").hidden=!folder;$("refresh-folder").disabled=busy;$("workspace-panel").hidden=!folder||!client?.canCreateFolder(space?.id,folder.id);$("new-folder-name").disabled=busy;$("create-folder").disabled=busy;}
 const favorites=new Set(),folderColors=new Map();
 function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value="name";$("folder-favorites").checked=false; }
@@ -73,6 +87,7 @@ function repaint(){
 const status=(text,kind="info")=>{ $("graph-status").textContent=text; $("graph-status").dataset.kind=kind; };
 function clearDigest(){$("download-result").hidden=true;$("download-digest").textContent="";}
 function clearDownload() {
+  clearManage();
   clearPreview();
   transferController?.abort(); transferController=null; client?.clearContinuity();
   $("download-pause").hidden=true; $("download-resume").textContent="Resume-capable transfer";
@@ -88,11 +103,11 @@ function reset(message="Disconnected.") {
   if(hadUpload)message+=" An unfinished upload was stopped; check the folder before trying again.";
 
   clearDownload();clearSubtree();favorites.clear();folderColors.clear();inventory=[];renderEntry=null;resetFilters();$("folder-count").textContent="";clearListingSummary();
-  clearTimeout(renewal);renewal=null;account=null;
+  clearTimeout(renewal);renewal=null;account=null;clearTrash();
   generation++; client?.close(); client=null; stack=[];space=null;busy=false;
   $("entries").replaceChildren(); $("files-title").textContent="Spaces";renderPath();
   $("file-panel").hidden=true; showEntrance();
-  $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();subtreeControls();uploadControls();status(message);
+  $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";workspaceControls();subtreeControls();uploadControls();manageControls(false);status(message);
 }
 // Offer provider sign-in where the host has it, otherwise the test session form.
 function showEntrance(){
@@ -169,6 +184,7 @@ function controls() {
   $("folder-crumbs").querySelectorAll("button").forEach(button=>button.disabled=locked);
   if(pending){$("refresh-folder").disabled=true;for(const id of ["subtree-query","subtree-run","subtree-clear"])$(id).disabled=true;}
 
+  manageControls(locked);
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button,select").forEach(b=>b.disabled=locked);
   for(const id of ["download-plain","download-hash","download-verify","download-clear","download-resume"])$(id).disabled=busy;
@@ -178,7 +194,7 @@ function controls() {
 async function load(title,fn,render) {
   if(!client || busy || client.uploadState()) return;
   const current=++generation, active=client;
-  clearDownload();clearSubtree();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-status").textContent="";$("new-folder-name").value="";$("folder-count").textContent="";clearListingSummary();
+  clearDownload();clearSubtree();clearTrash();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-status").textContent="";$("new-folder-name").value="";$("folder-count").textContent="";clearListingSummary();
   busy=true; $("entries").replaceChildren(); $("files-title").textContent=title;renderPath();controls();status("Loading…");
   try {
     const records=await fn(active);
@@ -243,7 +259,13 @@ function row(record,detail,action) {
     });
     line.append(color);
   }
-  line.append(star);$("entries").append(line);
+  line.append(star);
+  if(space&&client?.canChange(space.id,stack.at(-1)?.id,record.id)){
+    const manage=document.createElement("button");manage.type="button";manage.className="gc-button gc-button--quiet drive-star drive-manage";
+    manage.textContent="⋯";manage.setAttribute("aria-label","Rename, move or delete: "+name);
+    manage.addEventListener("click",()=>openManage(record));line.append(manage);
+  }
+  $("entries").append(line);
 }
 function showSpaces() {
   if(busy||client?.uploadState())return;
@@ -360,6 +382,80 @@ $("preview-open").addEventListener("click",async()=>{
   }
 });
 
+function openManage(record){
+  if(busy||client?.uploadState()||!space||!client?.canChange(space.id,stack.at(-1)?.id,record.id))return;
+  clearDownload();
+  managed=record;$("manage-name").textContent=record.name;$("rename-name").value=record.name;
+  $("manage-panel").hidden=false;$("manage-title").focus();
+}
+// Run one change, then show the folder again whatever happened: a refused or
+// unknown change is best judged by the actual content.
+async function runChange(progress,action){
+  if(busy||!client||!space||client.uploadState())return;
+  const active=client,selected=space,folder=stack.at(-1),current=++generation;
+  busy=true;controls();status(progress);
+  let outcome,kind="positive";
+  try{outcome=await action(active,selected.id,folder.id);}
+  catch(error){
+    if(current!==generation||client!==active)return;
+    if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
+    outcome=error.message||"The change could not be confirmed.";kind="negative";
+    if(error.code==="invalid"){status(outcome,kind);return;}
+  }finally{if(current===generation&&client===active){busy=false;controls();}}
+  if(current!==generation||client!==active)return;
+  if(await showFolder()&&client===active&&stack.at(-1)?.id===folder.id)status(outcome,kind);
+}
+$("rename-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  const record=managed,name=$("rename-name").value.normalize("NFC");if(!record)return;
+  runChange("Renaming…",async(c,s,f)=>"Renamed to: "+(await c.renameItem(s,f,record.id,name)).name);
+});
+$("delete-run").addEventListener("click",()=>{
+  const record=managed;if(!record)return;
+  runChange("Moving to trash…",async(c,s,f)=>{await c.deleteItem(s,f,record.id);return "Moved to trash: "+record.name;});
+});
+$("move-start").addEventListener("click",()=>{
+  const record=managed;if(!record||busy)return;
+  try{client.pickItem(space.id,stack.at(-1).id,record.id);}catch(error){status(error.message,"negative");return;}
+  clearManage();controls();$("move-panel").scrollIntoView({block:"nearest"});$("move-cancel").focus();
+  status("Open the destination folder, then choose Move here.");
+});
+$("move-here").addEventListener("click",()=>runChange("Moving…",async(c,s,f)=>"Moved here: "+(await c.placePicked(s,f,stack.map(x=>x.id))).name));
+$("move-cancel").addEventListener("click",()=>{if(busy)return;client?.dropPicked();controls();$("files-title").focus();status("Nothing was moved.");});
+$("manage-close").addEventListener("click",()=>{if(!busy){clearManage();$("files-title").focus();}});
+
+function renderTrash(entries){
+  $("trash-entries").replaceChildren(...entries.map(entry=>{
+    const line=document.createElement("div");line.className="drive-entry";
+    const title=document.createElement("span");title.textContent=entry.name;title.dir="auto";
+    const meta=document.createElement("span");meta.className="gc-field__hint";meta.dir="auto";
+    meta.textContent=[entry.folder?"Folder":entry.size===null?"File":entry.size.toLocaleString()+" bytes","from "+[stack[0]?.name,...entry.parents].join(" / "),"deleted "+new Date(entry.deleted).toLocaleString()].join(" · ");
+    const restore=document.createElement("button");restore.type="button";restore.className="gc-button gc-button--outline";restore.textContent="Restore";
+    restore.setAttribute("aria-label","Restore "+entry.name);restore.addEventListener("click",()=>useTrash("Restoring…",entry));
+    line.append(title,meta,restore);return line;
+  }));
+  $("trash-empty").hidden=entries.length!==0;
+}
+async function useTrash(progress,entry=null){
+  if(busy||!client||!space||client.uploadState())return;
+  const active=client,selected=space,current=++generation;
+  clearDownload();clearSubtree();trashOpen=true;$("trash-panel").hidden=false;busy=true;controls();status(progress);
+  const still=()=>current===generation&&client===active;
+  try{
+    let entries,outcome;
+    if(entry){({entries}=await active.restoreItem(selected.id,entry.key));outcome="Restored: "+entry.name;}
+    else{entries=await active.listTrash(selected.id);outcome=entries.length===1?"1 item in the trash.":entries.length+" items in the trash.";}
+    if(!still())return;
+    renderTrash(entries);status(outcome,entry?"positive":"info");$("trash-title").focus();
+  }catch(error){
+    if(!still())return;
+    if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
+    status(error.message||"The trash could not be read.","negative");
+    if(error.code==="uncertain")$("trash-entries").replaceChildren();
+  }finally{if(still()){busy=false;controls();}}
+}
+$("open-trash").addEventListener("click",()=>useTrash("Reading the trash…"));
+$("trash-close").addEventListener("click",()=>{if(!busy)showFolder();});
 $("refresh-folder").addEventListener("click",showFolder);
 $("folder-create-form").addEventListener("submit",async event=>{
   event.preventDefault();

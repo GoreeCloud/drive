@@ -14,9 +14,13 @@
 .drive-note { margin-top:var(--gc-space-5); font-size:var(--gc-type-support); }
 #signin-panel { margin-block-end:var(--gc-space-5); }
 #signin-panel[hidden] { margin:0; }
-#workspace-panel,#upload-panel { margin-block:var(--gc-space-5); padding:var(--gc-space-4); border:1px solid var(--gc-outline-soft); }
-#folder-create-form,#upload-form { display:grid; gap:var(--gc-space-3); justify-items:start; margin-block:var(--gc-space-3); }
-#folder-create-form > .gc-field,#upload-form > .gc-field { inline-size:100%; }
+#workspace-panel,#upload-panel,#manage-panel,#trash-panel,.drive-move { margin-block:var(--gc-space-5); padding:var(--gc-space-4); border:1px solid var(--gc-outline-soft); }
+#folder-create-form,#upload-form,#rename-form { display:grid; gap:var(--gc-space-3); justify-items:start; margin-block:var(--gc-space-3); }
+#folder-create-form > .gc-field,#upload-form > .gc-field,#rename-form > .gc-field { inline-size:100%; }
+.drive-move { background:var(--gc-surface-tonal); }
+.drive-move > p { margin-block-start:0; overflow-wrap:anywhere; }
+#trash-entries { margin-block:var(--gc-space-4); }
+#trash-entries .drive-entry > .gc-field__hint { flex:1 1 60%; min-inline-size:0; overflow-wrap:anywhere; }
 #download-check { margin-block:var(--gc-space-4); }
 #download-check > summary { min-block-size:44px; display:list-item; align-content:center; cursor:pointer; }
 #connect-form { display:grid; gap:var(--gc-space-4); margin-block:var(--gc-space-5); }
@@ -36,6 +40,16 @@
 #organize-panel {display:grid;gap:var(--gc-space-3);margin-block-end:var(--gc-space-4)}
 .drive-entry {flex-wrap:wrap}
 .drive-star {min-inline-size:44px;min-block-size:44px;flex:none}
+#entries .drive-entry > :first-child { flex:1 1 40%; }
+@media (max-width:640px) {
+  #entries .drive-entry > :first-child { flex-basis:100%; }
+  #entries .drive-entry > :nth-child(2) { flex:1 1 0; padding-inline-start:var(--gc-space-4); }
+}
+/* Results stay in view on long pages; the last content can still scroll above them. */
+@media (min-height:480px) {
+  :root { scroll-padding-block-end:112px; }
+  #graph-status { position:sticky; inset-block-end:var(--gc-space-3); z-index:1; }
+}
 
 #preview-text { white-space:pre-wrap; overflow-wrap:anywhere; max-height:20rem; overflow:auto; padding:var(--gc-space-3); border:1px solid var(--gc-outline-soft); }
 

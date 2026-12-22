@@ -2,6 +2,7 @@
 import {checkIntegrity, MAX_BYTES} from "./integrity.mjs";
 import {createUploadEngine} from "./upload.mjs";
 import {createContinuity} from "./continuity.mjs";
+import {createManager} from "./manage.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
 const PREFIX = "/graph/v1.0";
 const MAX_BODY = 4 * 1024 * 1024;
@@ -101,7 +102,7 @@ async function readJSON(response) {
     reader.releaseLock();
   }
 }
-export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500}) {
+export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500, parseTrash}) {
   let base;
   try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
@@ -217,7 +218,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     if(url.origin!==origin)fail("invalid","Unexpected transfer destination.");
     const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(transferTime(body?.size??0)),...(signal?[signal]:[])]);
     let r;
-    try{r=await fetcher(url.href,{method,body,headers:{...headers,...(auth?{Authorization:"Bearer "+secret,Accept:"application/json"}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});}
+    try{r=await fetcher(url.href,{method,body,headers:{...(auth?{Accept:"application/json"}:{}),...headers,...(auth?{Authorization:"Bearer "+secret}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});}
     catch{if(closed)fail("session","Session closed.");fail("network","Transfer request interrupted.");}
     if(closed||requestSignal.aborted||r.redirected||(r.url&&r.url!==url.href)){
       try{await r.body?.cancel();}catch{}
@@ -261,6 +262,16 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       return result;
     }catch(e){if(e instanceof GraphError)throw e;fail("network","Upload readback interrupted.");}
     finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+  }
+  const manager=createManager({origin,request:uploadRequest,list:readChildren,readDelay:2*processingDelay,...(parseTrash?{parse:parseTrash}:{})});
+  // Admit one listed item of the open folder for a change. Any attempt ends the
+  // admission of this listing: only a new one admits further changes.
+  function admitChange(spaceId,itemId,id){
+    const item=writable(spaceId,itemId)?currentFolder.records.find(r=>r.id===id&&r.kind!=="other"):null;
+    if(!item)fail("denied","Open the folder first.");
+    try{folderPath(spaceId,id,"probe");}catch{fail("denied","This item cannot be changed here.");}
+    const {records}=currentFolder;
+    return {item,records,begin(){currentFolder=null;files.clear();clearContinuity();}};
   }
   const upload=createUploadEngine({request:uploadRequest,list:readChildren,readback:uploadReadback,guard:uploadGuard});
   // Without a trusted fingerprint only the identity and size are checked, and
@@ -315,7 +326,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }
   }
   function close() {
-    closed=true; upload.discard(); secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
+    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
   }
   return Object.freeze({
     close,
@@ -484,6 +495,41 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(matches.length!==1)fail("uncertain","Server acknowledged creation but folder readback did not match.");
       return matches[0];
     }); },
+    canChange(spaceId,itemId,id){
+      if(!writable(spaceId,itemId)||!currentFolder.records.some(r=>r.id===id&&r.kind!=="other"))return false;
+      try{folderPath(spaceId,id,"probe");return true;}catch{return false;}
+    },
+    async renameItem(spaceId,itemId,id,name,signal){return serial(async()=>{
+      const {item,records,begin}=admitChange(spaceId,itemId,id);
+      let unused=false;
+      try{return await manager.rename(spaceId,itemId,item,name,records,signal);}
+      catch(error){unused=error.code==="invalid";throw error;}
+      finally{if(!unused)begin();}
+    });},
+    async deleteItem(spaceId,itemId,id,signal){return serial(async()=>{
+      const {item,begin}=admitChange(spaceId,itemId,id);begin();
+      return manager.remove(spaceId,itemId,item,signal);
+    });},
+    pickedItem:()=>closed?null:manager.picked(),
+    pickItem(spaceId,itemId,id){if(busy)fail("busy","Another Graph request is active.");return manager.pick(spaceId,itemId,admitChange(spaceId,itemId,id).item);},
+    dropPicked(){if(!busy)manager.drop();},
+    // ancestors: identities from the space root to the open folder.
+    async placePicked(spaceId,itemId,ancestors,signal){return serial(async()=>{
+      if(!writable(spaceId,itemId))fail("denied","Open the destination folder first.");
+      const {records}=currentFolder;
+      currentFolder=null;files.clear();clearContinuity();
+      return manager.placePicked(spaceId,itemId,ancestors,records,signal);
+    });},
+    canUseTrash(spaceId){return writesEnabled&&!closed&&!upload.state()&&spaces.has(spaceId)&&spaces.get(spaceId).virtual!==true;},
+    async listTrash(spaceId,signal){return serial(async()=>{
+      if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
+      currentFolder=null;files.clear();clearContinuity();
+      return manager.listTrash(spaceId,signal);
+    });},
+    async restoreItem(spaceId,key,signal){return serial(async()=>{
+      if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
+      return manager.restore(spaceId,key,signal);
+    });},
     async resumeVerified(spaceId,itemId,expected,signal,onProgress=()=>{}) { return serial(async()=>{
       validId(spaceId); validId(itemId);
       if(typeof expected!=="string"||!/^[a-fA-F0-9]{64}$/.test(expected))

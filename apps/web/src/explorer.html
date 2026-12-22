@@ -35,9 +35,13 @@
 </form>
 </section>
 <section id="file-panel" hidden aria-labelledby="files-title">
-<div class="gc-toolbar"><button class="gc-button gc-button--quiet" id="spaces" type="button">Spaces</button><button class="gc-button gc-button--quiet" id="back" type="button" disabled>Back</button><button class="gc-button gc-button--outline" id="disconnect" type="button">Disconnect</button></div>
+<div class="gc-toolbar"><button class="gc-button gc-button--quiet" id="spaces" type="button">Spaces</button><button class="gc-button gc-button--quiet" id="back" type="button" disabled>Back</button><button class="gc-button gc-button--quiet" id="open-trash" type="button" hidden>Trash</button><button class="gc-button gc-button--outline" id="disconnect" type="button">Disconnect</button></div>
 <nav id="folder-path" aria-label="Folder path" hidden><ol id="folder-crumbs" class="drive-crumbs"></ol></nav>
 <h2 id="files-title" class="gc-section-title" tabindex="-1">Spaces</h2>
+<section id="move-panel" class="drive-move" hidden aria-label="Move item">
+<p>Moving <strong id="move-name" dir="auto"></strong>. Open the destination folder, then choose <b>Move here</b>.</p>
+<div class="drive-actions"><button class="gc-button" id="move-here" type="button">Move here</button><button class="gc-button gc-button--quiet" id="move-cancel" type="button">Cancel</button></div>
+</section>
 <section id="organize-panel" aria-label="Organize current folder">
 <div class="gc-field"><label for="folder-search">Search current folder</label><input id="folder-search" class="gc-input" type="search" maxlength="256" autocomplete="off" aria-describedby="folder-query-help"><span id="folder-query-help" class="gc-field__hint">Use "exact phrase", -excluded words, color:purple, color:default, ext:pdf, minbytes:100 or maxbytes:1000; combine with filters.</span></div>
 <div class="drive-organize">
@@ -53,6 +57,21 @@
 </section>
 <button class="gc-button gc-button--quiet" type="button" id="refresh-folder" hidden>Refresh folder</button>
 <div id="entries" class="drive-entries"></div>
+<section id="manage-panel" hidden aria-labelledby="manage-title">
+<h3 id="manage-title" tabindex="-1">Change item</h3>
+<p id="manage-name" class="drive-digest" dir="auto"></p>
+<form id="rename-form" autocomplete="off"><div class="gc-field"><label for="rename-name">New name</label><input id="rename-name" class="gc-input" maxlength="255" required></div>
+<button id="rename-run" class="gc-button" type="submit">Rename</button></form>
+<div class="drive-actions"><button id="move-start" class="gc-button gc-button--outline" type="button">Move to another folder</button><button id="delete-run" class="gc-button gc-button--outline" type="button">Move to trash</button><button id="manage-close" class="gc-button gc-button--quiet" type="button">Close</button></div>
+<p class="gc-field__hint">Items in the trash can be restored.</p>
+</section>
+<section id="trash-panel" hidden aria-labelledby="trash-title">
+<h3 id="trash-title" tabindex="-1">Trash</h3>
+<p class="gc-field__hint">Restoring puts an item back where it was. Nothing is replaced.</p>
+<div id="trash-entries" class="drive-entries"></div>
+<p id="trash-empty" class="gc-field__hint" hidden>The trash is empty.</p>
+<div class="drive-actions"><button id="trash-close" class="gc-button gc-button--outline" type="button">Back to files</button></div>
+</section>
 <section id="download-panel" hidden aria-labelledby="download-title">
 <h3 id="download-title">Download</h3>
 <p id="download-name" class="drive-digest"></p>
