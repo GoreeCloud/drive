@@ -1,0 +1,15 @@
+*
+!go.mod
+!go.sum
+!LICENSE
+!vendor
+!internal
+!pkg
+!protogen
+!services
+!opencloud
+!devtools/drive-backend-fixture
+!deploy/backend/entrypoint.sh
+opencloud/bin
+opencloud/dist
+**/*_test.go

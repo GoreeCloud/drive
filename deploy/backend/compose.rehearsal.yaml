@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Isolated rehearsal overlay: synthetic identities, no route to any other
+# network, disposable volumes. Never combine it with a real deployment.
+services:
+  backend:
+    build:
+      args:
+        REVISION: ${DRIVE_REVISION:-unknown}
+    restart: "no"
+    environment:
+      SSL_CERT_FILE: /fixture/ca.pem
+      PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: roles
+    volumes:
+      - fixture:/fixture:ro
+    depends_on:
+      provider:
+        condition: service_started
+
+  provider: &fixture
+    image: goreecloud-drive-fixture:rehearsal
+    build:
+      context: ../..
+      dockerfile: deploy/backend/Dockerfile
+      target: fixture
+    command: [provider]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 64
+    volumes:
+      - fixture:/fixture
+    networks:
+      edge:
+        aliases: [id.fixture.test]
+
+  probe:
+    <<: *fixture
+    profiles: [probe]
+    command: [probe]
+    mem_limit: 256m
+    networks: [edge]
+
+networks:
+  edge:
+    internal: true
+
+volumes:
+  fixture: {}

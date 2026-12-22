@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package drivedeploy defines the reviewed backend-only service selection for
+// GoreeCloud Drive with an external OpenID Connect provider, derives the proxy
+// routes from it and refuses effective configurations that weaken it.
+package drivedeploy
+
+import (
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+
+	occfg "github.com/opencloud-eu/opencloud/pkg/config"
+	"github.com/opencloud-eu/opencloud/services/proxy/pkg/config"
+	"github.com/opencloud-eu/opencloud/services/proxy/pkg/config/defaults"
+	"gopkg.in/yaml.v2"
+)
+
+// services is the reviewed selection. The built-in identity provider, browser
+// UI, office, federation, guest access, public links, password and app-token
+// authentication are deliberately absent.
+var services = []string{
+	"app-registry",
+	"auth-machine",
+	"auth-service",
+	"eventhistory",
+	"frontend",
+	"gateway",
+	"graph",
+	"groups",
+	"idm",
+	"nats",
+	"ocs",
+	"postprocessing",
+	"proxy",
+	"search",
+	"settings",
+	"sharing",
+	"storage-shares",
+	"storage-system",
+	"storage-users",
+	"userlog",
+	"users",
+	"webdav",
+}
+
+// unprotected lists the only routes that may be reached without authentication.
+var unprotected = []string{
+	"/ocs/v[12].php/config",
+	"/status",
+	"/status.php",
+	"/app/list",
+}
+
+// isDiscovery identifies the route of the provider discovery document. The
+// proxy answers it itself from the external provider, but refuses the path
+// before that if no route matches. It is the only route that may name a
+// service outside the selection.
+func isDiscovery(r config.Route) bool {
+	return r.Endpoint == "/.well-known/openid-configuration" && r.Service == "eu.opencloud.web.idp" && r.Backend == "" && r.Type == ""
+}
+
+// Services returns the reviewed service selection in a stable order.
+func Services() []string { return slices.Clone(services) }
+
+// serviceOf returns the runtime service name of a registry name such as
+// eu.opencloud.web.graph.
+func serviceOf(registry string) string {
+	return registry[strings.LastIndex(registry, ".")+1:]
+}
+
+// Policies returns the bundled default policies reduced to routes whose
+// service is part of the selection, and the discovery route. Order and all
+// fields are retained.
+func Policies() []config.Policy {
+	policies := defaults.DefaultPolicies()
+	for i := range policies {
+		policies[i].Routes = slices.DeleteFunc(policies[i].Routes, func(r config.Route) bool {
+			return !slices.Contains(services, serviceOf(r.Service)) && !isDiscovery(r)
+		})
+	}
+	return policies
+}
+
+// Roles maps the role values expected in the provider's role claim, from the
+// most to the least privileged. It can only be set in the configuration file.
+func Roles() []config.RoleMapping {
+	return []config.RoleMapping{
+		{RoleName: "admin", ClaimValue: "driveAdmin"},
+		{RoleName: "spaceadmin", ClaimValue: "driveSpaceAdmin"},
+		{RoleName: "user", ClaimValue: "driveUser"},
+	}
+}
+
+// ProxyConfig renders the policies and the role mapping as a proxy.yaml document.
+func ProxyConfig() ([]byte, error) {
+	return yaml.Marshal(map[string]any{
+		"policies": Policies(),
+		"role_assignment": map[string]any{
+			"oidc_role_mapper": map[string]any{"role_mapping": Roles()},
+		},
+	})
+}
+
+// Check returns every reason why the effective configuration must not be
+// started. It reads configuration only; it contacts no service and does not
+// establish that a deployment is qualified.
+func Check(run *occfg.Config, proxy *config.Config) []string {
+	var problems []string
+	refuse := func(bad bool, format string, args ...any) {
+		if bad {
+			problems = append(problems, fmt.Sprintf(format, args...))
+		}
+	}
+
+	// The runtime silently skips unknown names, so a typo would start an
+	// incomplete backend. Require the reviewed selection exactly.
+	for _, name := range services {
+		refuse(!slices.Contains(run.Runtime.Services, name), "OC_RUN_SERVICES: required service %q is missing", name)
+	}
+	for _, name := range run.Runtime.Services {
+		refuse(!slices.Contains(services, name), "OC_RUN_SERVICES: %q is not part of the reviewed selection", name)
+	}
+
+	refuse(!isOrigin(run.OpenCloudURL), "OC_URL: an https origin without credentials, path or query is required")
+	issuer := proxy.OIDC.Issuer
+	refuse(!isHTTPS(issuer), "OC_OIDC_ISSUER: an https issuer URL is required")
+	refuse(sameHost(issuer, run.OpenCloudURL), "OC_OIDC_ISSUER: must be an external provider, not this Drive")
+
+	refuse(proxy.OIDC.Insecure, "PROXY_OIDC_INSECURE / OC_INSECURE: provider certificates must be verified")
+	refuse(proxy.InsecureBackends, "PROXY_INSECURE_BACKENDS: must be false")
+	refuse(proxy.OIDC.AccessTokenVerifyMethod != config.AccessTokenVerificationJWT, "PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD: must be jwt")
+	refuse(len(proxy.OIDC.Audiences) == 0, "PROXY_OIDC_AUDIENCES: at least one audience is required; an empty list accepts tokens issued to other applications")
+	refuse(!proxy.OIDC.RewriteWellKnown, "PROXY_OIDC_REWRITE_WELLKNOWN: must be true for client discovery of the external provider")
+	refuse(proxy.EnableBasicAuth, "PROXY_ENABLE_BASIC_AUTH: must be false")
+	refuse(proxy.AuthMiddleware.AllowAppAuth, "PROXY_ENABLE_APP_AUTH: must be false, the auth-app service is not selected")
+	refuse(run.Commons != nil && run.Commons.EnableGuestLinks, "OC_ENABLE_GUEST_LINKS: must be false, the auth-guest service is not selected")
+
+	refuse(run.Sharing == nil || !run.Sharing.DisableNewPublicLinks, "OC_DISABLE_NEW_PUBLIC_LINKS: must be true, the storage-publiclink service is not selected")
+
+	refuse(proxy.UserOIDCClaim != "sub" || proxy.UserCS3Claim != "username" || proxy.AutoProvisionClaims.Username != "sub",
+		"accounts must be bound to the immutable subject: PROXY_USER_OIDC_CLAIM=sub, PROXY_USER_CS3_CLAIM=username, PROXY_AUTOPROVISION_CLAIM_USERNAME=sub")
+	refuse(proxy.RoleAssignment.Driver != "oidc", "PROXY_ROLE_ASSIGNMENT_DRIVER: must be oidc; the default driver admits every identity of the provider")
+	mapper := proxy.RoleAssignment.OIDCRoleMapper
+	refuse(mapper.RoleClaim == "", "PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: a role claim is required")
+	refuse(len(mapper.RolesMap) == 0, "role mapping: at least one mapping is required")
+	for _, m := range mapper.RolesMap {
+		refuse(m.RoleName == "" || strings.TrimSpace(m.ClaimValue) == "", "role mapping: empty role name or claim value")
+	}
+
+	refuse(len(proxy.Policies) == 0, "proxy policies: reviewed routes are required")
+	for _, policy := range proxy.Policies {
+		for _, r := range policy.Routes {
+			if isDiscovery(r) {
+				continue
+			}
+			refuse(r.Backend != "", "route %q: static backends are not reviewed", r.Endpoint)
+			refuse(!slices.Contains(services, serviceOf(r.Service)), "route %q: service %q is not selected", r.Endpoint, r.Service)
+			refuse(r.Unprotected && !slices.Contains(unprotected, r.Endpoint), "route %q: must require authentication", r.Endpoint)
+		}
+	}
+	return problems
+}
+
+func isHTTPS(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+}
+
+func isOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	return isHTTPS(raw) && err == nil && (u.Path == "" || u.Path == "/")
+}
+
+func sameHost(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	return errA == nil && errB == nil && ua.Host != "" && strings.EqualFold(ua.Host, ub.Host)
+}

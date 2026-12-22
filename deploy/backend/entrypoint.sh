@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Entry point of the backend-only image. "server" starts only after the
+# effective configuration has been admitted; there is no way to skip the check.
+set -eu
+umask 077
+
+case "${1:-}" in
+init)
+	# Creates the random internal secrets once. Refuses to replace existing ones.
+	opencloud init --insecure no --quiet --config-path "$OC_CONFIG_DIR"
+	opencloud deployment proxy-config > "$OC_CONFIG_DIR/proxy.yaml"
+	;;
+check | server)
+	if [ ! -s "$OC_CONFIG_DIR/opencloud.yaml" ] || [ ! -s "$OC_CONFIG_DIR/proxy.yaml" ]; then
+		echo "refused: configuration is missing, run the init command once" >&2
+		exit 1
+	fi
+	OC_RUN_SERVICES="${OC_RUN_SERVICES:-$(opencloud deployment services)}"
+	export OC_RUN_SERVICES
+	opencloud deployment check
+	[ "$1" = check ] || exec opencloud server
+	;;
+healthy)
+	# The proxy answers before the services behind it do.
+	for service in proxy frontend graph storage-users; do
+		opencloud "$service" health
+	done
+	;;
+*)
+	echo "usage: drive-backend init|check|server|healthy" >&2
+	exit 64
+	;;
+esac

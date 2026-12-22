@@ -316,6 +316,29 @@ jobs:
           digest=$(sha256sum "$bundle" | cut -d' ' -f1)
           python3 -B scripts/drive/inspect_backend_bundle.py --bundle "$bundle" --expected-sha256 "$digest" --expected-revision "$revision"
           tar -tvf "$bundle"
+  backend-container:
+    name: backend-container
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Deployment admission and account provisioning tests
+        env:
+          GOWORK: 'off'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivedeploy ./opencloud/pkg/command ./services/proxy/...
+      - name: Isolated container rehearsal
+        run: |
+          export DRIVE_REVISION="$(git rev-parse HEAD)"
+          deploy/backend/rehearse.sh
   client-web:
     name: client-web
     runs-on: ubuntu-latest

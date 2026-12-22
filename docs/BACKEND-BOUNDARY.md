@@ -204,3 +204,34 @@ namespace counts (6, 6, 20 and 19 respectively). No service, route,
 authorization rule or dependency version is changed by the inventory
 helper. Runtime availability, feature coverage, license review and MIPS
 qualification remain distinct.
+
+## Portable container with an external identity provider
+
+[deploy/backend](../deploy/backend/README.md) packages the reduced native
+profile with an explicit service selection. `opencloud/pkg/drivedeploy` is the
+single source of that selection, its proxy routes and its role mapping, and
+`opencloud deployment check` refuses a weaker effective configuration before
+every start. The root Dockerfile remains an unqualified development recipe.
+
+The isolated rehearsal established the following, with synthetic identities
+and data only:
+
+- 22 services are sufficient for sign-in, spaces, WebDAV, conditional
+  uploads, invitations and revocation. The proxy answers the provider discovery
+  document itself, but its router refuses the path unless a route matches, so
+  that one route to the omitted identity service must stay.
+- Auto-provisioning created an account before the role claim was checked, so a
+  refused identity left an account behind. The account resolver now checks the
+  claim first when the role assigner derives roles from claims. The default
+  assigner is unaffected.
+- Without public link storage, link creation succeeded for links that could
+  never be opened. The deployment requires OC_DISABLE_NEW_PUBLIC_LINKS.
+- A finished upload is processed asynchronously and answers 425 until then.
+  Both clients now wait up to ten seconds during their readback and otherwise
+  stay resumable. The headless sync client reports such an upload as
+  unconfirmed and still needs `queue-confirm-upload`; it does not wait yet.
+- Destroyed volumes were restored from an archive with extended attributes,
+  with the same accounts, spaces, content and access boundaries.
+
+Unmatched paths still answer HTTP 500. A real provider, HTTPS ingress, browser
+sign-in, load, upgrades and image vulnerability review remain outstanding.

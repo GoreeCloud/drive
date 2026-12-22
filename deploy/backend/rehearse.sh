@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Rehearses the backend-only container on an isolated network with synthetic
+# identities and data: refusals before start, access control, restart, and
+# recovery of destroyed volumes from an archive. Removes everything it created.
+# Usage: deploy/backend/rehearse.sh [--no-build]
+set -euo pipefail
+cd "$(dirname "$0")"
+
+export COMPOSE_PROJECT_NAME=goreecloud-drive-rehearsal
+export DRIVE_IMAGE="${DRIVE_IMAGE:-goreecloud-drive-backend:rehearsal}"
+export DRIVE_URL=https://drive.fixture.test
+export DRIVE_OIDC_ISSUER=https://id.fixture.test:8443
+export DRIVE_OIDC_AUDIENCE=drive-fixture
+archive_volume="${COMPOSE_PROJECT_NAME}_archive"
+
+compose() { docker compose --env-file /dev/null -f compose.yaml -f compose.rehearsal.yaml "$@"; }
+step() { printf '\n== %s\n' "$*"; }
+die() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
+
+existing="$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"; docker volume ls -q --filter "name=^${COMPOSE_PROJECT_NAME}_")"
+[[ -z "$existing" ]] || die "a previous rehearsal still exists; inspect and remove it first"
+
+cleanup() {
+	local status=$?
+	if (( status != 0 )); then compose logs --no-color --tail 60 backend 2>&1 | cut -c1-600 || true; fi
+	compose --profile setup --profile probe down --volumes --timeout 60 >/dev/null 2>&1 || true
+	docker volume rm "$archive_volume" >/dev/null 2>&1 || true
+	exit "$status"
+}
+trap cleanup EXIT
+
+if [[ "${1:-}" != --no-build ]]; then
+	step "build"
+	compose --profile setup --profile probe build
+fi
+
+backend_check() { compose run --rm --no-deps -T "$@" backend check; }
+refused() {
+	local name="$1"; shift
+	if backend_check "$@" >/dev/null 2>&1; then die "accepted: $name"; fi
+	echo "ok   refused: $name"
+}
+# One-off helper with only the named volumes, no network and the image's user.
+volumes() {
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		-v "${COMPOSE_PROJECT_NAME}_config:/etc/opencloud$1" -v "${COMPOSE_PROJECT_NAME}_data:/var/lib/opencloud$1" \
+		-v "$archive_volume:/archive$2" --entrypoint /bin/bash "$DRIVE_IMAGE" -euo pipefail -c "$3"
+}
+
+step "initialise once"
+compose up -d --no-build provider
+refused "missing configuration"
+compose --profile setup run --rm -T init
+if compose --profile setup run --rm -T init >/dev/null 2>&1; then die "init replaced existing secrets"; fi
+echo "ok   second init refused"
+
+step "admission"
+backend_check
+refused "any audience" -e PROXY_OIDC_AUDIENCES=
+refused "misspelled service" -e OC_RUN_SERVICES=graph,gatway
+refused "everyone is a user" -e PROXY_ROLE_ASSIGNMENT_DRIVER=default
+refused "reassignable account name" -e PROXY_USER_OIDC_CLAIM=preferred_username
+refused "unverified provider certificate" -e OC_INSECURE=true
+refused "password sign-in" -e PROXY_ENABLE_BASIC_AUTH=true
+refused "public links" -e OC_DISABLE_NEW_PUBLIC_LINKS=false
+
+step "start and seed"
+compose up -d --no-build --wait backend
+compose --profile probe run --rm -T probe probe --phase seed
+
+step "restart"
+compose stop backend
+compose up -d --no-build --wait backend
+compose --profile probe run --rm -T probe probe --phase verify
+
+step "back up, destroy and restore"
+compose stop backend
+# The storage driver keeps metadata in extended attributes: an archive without them is not a backup.
+docker volume create "$archive_volume" >/dev/null
+# A new volume takes over the ownership of the image directory it is first attached to.
+docker run --rm --network none --cap-drop ALL -v "$archive_volume:/var/lib/opencloud" --entrypoint /bin/true "$DRIVE_IMAGE"
+volumes :ro "" 'cd / && tar --xattrs --xattrs-include="user.*" -cf /archive/drive.tar etc/opencloud var/lib/opencloud && sha256sum /archive/drive.tar > /archive/drive.tar.sha256'
+compose rm -sf backend >/dev/null
+docker volume rm "${COMPOSE_PROJECT_NAME}_config" "${COMPOSE_PROJECT_NAME}_data" >/dev/null
+echo "ok   volumes destroyed"
+compose create --no-build backend >/dev/null 2>&1
+volumes "" :ro 'sha256sum -c /archive/drive.tar.sha256 && tar --xattrs --xattrs-include="user.*" -C / -xpf /archive/drive.tar'
+compose up -d --no-build --wait backend
+compose --profile probe run --rm -T probe probe --phase verify
+
+step "logs"
+logs="$(compose logs --no-color backend)"
+if grep -Eq 'eyJ[A-Za-z0-9_-]{20,}\.' <<<"$logs"; then die "a token was logged"; fi
+echo "ok   no token in the backend log"
+docker stats --no-stream --format 'info memory {{.MemUsage}}, processes {{.PIDs}}' "$(compose ps -q backend)"
+
+step "rehearsal passed"
