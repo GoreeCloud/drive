@@ -28,6 +28,14 @@ type UserRoleAssigner interface {
 	ApplyUserRole(ctx context.Context, user *cs3.User) (*cs3.User, error)
 }
 
+// ClaimAuthorizer is an optional extension of UserRoleAssigner. Assigners that derive roles from the user's
+// claims implement it, so that a caller can refuse an identity before it creates an account for it.
+type ClaimAuthorizer interface {
+	// AuthorizeClaims returns an error wrapping ErrRoleClaim if the claims do not yield an OpenCloud role.
+	// It has no side effects and does not contact other services.
+	AuthorizeClaims(claims map[string]any) error
+}
+
 // Options defines the available options for this package.
 type Options struct {
 	gatewaySelector pool.Selectable[gateway.GatewayAPIClient]

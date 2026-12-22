@@ -520,3 +520,63 @@ func TestRoleAssignmentErrors(t *testing.T) {
 		})
 	}
 }
+
+// claimAuthorizingAssigner adds the optional ClaimAuthorizer to the mocked role assigner
+type claimAuthorizingAssigner struct {
+	*userRoleMocks.UserRoleAssigner
+	err error
+}
+
+func (a claimAuthorizingAssigner) AuthorizeClaims(map[string]any) error { return a.err }
+
+func TestAutoprovisioningRequiresMappedRole(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		err            error
+		wantStatusCode int
+		wantCreated    bool
+	}{
+		{"identity without a mapped role leaves no account behind", fmt.Errorf("%w: none", userroles.ErrRoleClaim), http.StatusForbidden, false},
+		{"identity with a mapped role is provisioned", nil, http.StatusOK, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := &userv1beta1.User{Id: &userv1beta1.UserId{OpaqueId: "user-id"}}
+
+			ub := mocks.UserBackend{}
+			ub.On("GetUserByClaims", mock.Anything, "username", "foo").Return(nil, "", backend.ErrAccountNotFound)
+			ub.On("GetUserByClaims", mock.Anything, "userid", "user-id").Return(user, "token", nil)
+			ub.On("CreateUserFromClaims", mock.Anything, mock.Anything).Return(user, nil)
+			ub.On("UpdateUserIfNeeded", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			ub.On("SyncGroupMemberships", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+			ra := &userRoleMocks.UserRoleAssigner{}
+			ra.On("UpdateUserRoleAssignment", mock.Anything, mock.Anything, mock.Anything).Return(user, nil)
+
+			called := false
+			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })
+			sut := AccountResolver(
+				Logger(log.NewLogger()),
+				UserProvider(&ub),
+				UserRoleAssigner(claimAuthorizingAssigner{ra, tc.err}),
+				SkipUserInfo(false),
+				UserOIDCClaim(oidc.PreferredUsername),
+				UserCS3Claim("username"),
+				AutoprovisionAccounts(true),
+			)(next)
+
+			req, rw := mockRequest(map[string]any{
+				oidc.Iss:               testIdP,
+				oidc.PreferredUsername: "foo",
+			})
+			sut.ServeHTTP(rw, req)
+
+			assert.Equal(t, tc.wantStatusCode, rw.Code)
+			assert.Equal(t, tc.wantCreated, called)
+			if tc.wantCreated {
+				ub.AssertCalled(t, "CreateUserFromClaims", mock.Anything, mock.Anything)
+			} else {
+				ub.AssertNotCalled(t, "CreateUserFromClaims", mock.Anything, mock.Anything)
+			}
+		})
+	}
+}

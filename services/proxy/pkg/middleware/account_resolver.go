@@ -160,6 +160,15 @@ func (m accountResolver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
+			// Refuse identities without a mapped role before an account is created for them. The role assignment
+			// below refuses them as well, but only after the account already exists.
+			if authorizer, ok := m.userRoleAssigner.(userroles.ClaimAuthorizer); ok {
+				if err = authorizer.AuthorizeClaims(claims); err != nil {
+					m.logger.Error().Err(err).Msg("Not autoprovisioning a user without a mapped role")
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+			}
 			m.logger.Debug().Interface("claims", claims).Msg("Autoprovisioning user")
 			var newuser *cs3user.User
 			newuser, err = m.userProvider.CreateUserFromClaims(req.Context(), claims)
