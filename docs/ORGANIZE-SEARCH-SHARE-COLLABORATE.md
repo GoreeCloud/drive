@@ -19,7 +19,7 @@ Use native GoreeCloud UI with accessibility, Mesh for applicable private connect
 
 ## Development checkpoint: Android color parity and current-folder query syntax
 
-Both first-party clients now provide the same named 16-color session palette plus default reset. Android uses a swatch and accessible text menu, web a row accent and labeled selector. No permanent or shared metadata is written. Both current-folder searches accept quoted contiguous phrases and leading-minus exclusions, including excluded phrases, with existing category, size and favorite filters. Malformed quoted terms return no matches. This is filename matching on the already retrieved authorized listing, not full-text, global, saved or indexed search. Nested search retains its existing bounded filename semantics. Android device interaction and production integration remain to be qualified.
+Both first-party clients now provide the same named 16-color session palette plus default reset. Android uses a swatch and accessible text menu, web a colored folder symbol and a dialog with named colors. No permanent or shared metadata is written. Both current-folder searches accept quoted contiguous phrases and leading-minus exclusions, including excluded phrases, with existing category, size and favorite filters. Malformed quoted terms return no matches. This is filename matching on the already retrieved authorized listing, not full-text, global, saved or indexed search. Nested search retains its existing bounded filename semantics. Android device interaction and production integration remain to be qualified.
 
 ### Retained backend contract inspection
 

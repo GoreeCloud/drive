@@ -93,14 +93,14 @@ between two users, invitation, read-only access and revocation, conditional
 uploads, eight simultaneous uploads of one name of which exactly one succeeds, a
 restart, and recovery of destroyed volumes from an archive. A real browser signs
 in through the web container over HTTPS, cancels, is refused without a role,
-browses, outlasts its access token, creates a folder, pauses, resumes and cancels
+browses, goes back, outlasts its access token, looks at a photo and a text, creates a folder, pauses, resumes and cancels
 uploads, uploads several files at once and by dropping them, uploads a folder from
 the disk and fills it up by dropping it again, moves a 100 MiB file both ways
 across a cut connection, is refused existing names and files beyond the space
 limit, renames, moves, deletes and restores items, deletes one item for good and
 empties the trash (which must free the space on the disk),
 downloads what it uploaded, also after the recovery, restores a deleted folder
-from the recovered trash, replays a used response and signs out. It needs Node 24 and Chrome or Chromium (`GC_CHROME_BIN`).
+from the recovered trash, replays a used response, reloads and signs out. It needs Node 24 and Chrome or Chromium (`GC_CHROME_BIN`).
 
 Not covered: a real provider, your HTTPS proxy, other browsers, storage
 capacity, concurrent load, upgrades, antivirus, vulnerability and license

@@ -5,6 +5,12 @@
 import * as oauth from "./vendor/oauth4webapi.js";
 
 const PENDING="drive-signin-pending";
+// Holds no secret: after a reload, sign-in may continue without a tap.
+const RETURNING="drive-returning";
+export const rememberSession=(storage=sessionStorage)=>{try{storage.setItem(RETURNING,"1");}catch{}};
+export function takeSession(storage=sessionStorage){
+  try{const seen=storage.getItem(RETURNING)==="1";storage.removeItem(RETURNING);return seen;}catch{return false;}
+}
 const PENDING_LIFETIME=10*60*1000;
 const REL="http://openid.net/specs/connect/1.0/issuer";
 const CLIENT_ID="http://opencloud.eu/ns/oidc/client_id";
@@ -59,11 +65,17 @@ export async function beginSignIn(config,{storage=sessionStorage,now=Date.now()}
 
 export const isSignInResponse=url=>["code","error","state"].some(name=>new URL(url).searchParams.has(name));
 
+// Only shown on the page, never used to decide anything.
+function displayName(claims){
+  const name=[claims?.name,claims?.preferred_username].find(v=>typeof v==="string"&&v.trim());
+  return name?name.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/gu,"").trim().slice(0,100):"";
+}
 function session(result,subject,now,previous){
   if(typeof result.expires_in!=="number"||!(result.expires_in>0))fail("refused","The provider did not limit the session.");
   // The token type and the response itself were validated by the library.
   return Object.freeze({
     accessToken:result.access_token,refreshToken:result.refresh_token??previous?.refreshToken??null,subject,
+    name:displayName(oauth.getValidatedIdTokenClaims(result))||(previous?.name??""),
     expiresAt:now+result.expires_in*1000,
     renewAt:now+(result.expires_in-Math.min(MAX_RENEWAL_MARGIN,result.expires_in/2))*1000,
   });

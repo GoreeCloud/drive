@@ -41,6 +41,11 @@ function label(value) {
   return value;
 }
 function object(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
+// Shown only; a missing or odd value is left out instead of refusing the space.
+function spaceQuota(value) {
+  if (!object(value) || !Number.isSafeInteger(value.used) || value.used < 0) return null;
+  return Object.freeze({used:value.used, total:Number.isSafeInteger(value.total) && value.total > 0 ? value.total : null});
+}
 function validateList(body, spaces) {
   // OpenCloud v1 GetDrivesV1 can emit null; ListResponse omits empty value.
   if (spaces && body === null) return {records:[],next:null};
@@ -66,14 +71,17 @@ function validateList(body, spaces) {
     if (spaces) {
       if (!object(entry.root)) fail("invalid", "Missing space root.");
       // A virtual space only collects what others shared; nothing can be added to it.
-      return Object.freeze({id, name, root:validId(entry.root.id), ...(entry.driveType==="virtual"?{virtual:true}:{})});
+      const quota=spaceQuota(entry.quota);
+      return Object.freeze({id, name, root:validId(entry.root.id), ...(entry.driveType==="virtual"?{virtual:true}:{}),
+        ...(entry.driveType==="personal"?{personal:true}:{}), ...(quota?{quota}:{})});
     }
     const folder = object(entry.folder), file = object(entry.file);
     // Unknown facets (remote items, packages etc.) cannot be traversed.
     const kind = folder && !file && !entry.remoteItem ? "folder" : file && !folder && !entry.remoteItem ? "file" : "other";
     const size = entry.size;
     if (size !== undefined && (!Number.isSafeInteger(size) || size < 0)) fail("invalid", "Invalid resource size.");
-    return Object.freeze({id, name, kind, size:size ?? null});
+    const modified=typeof entry.lastModifiedDateTime==="string"?Date.parse(entry.lastModifiedDateTime):NaN;
+    return Object.freeze({id, name, kind, size:size ?? null, ...(Number.isSafeInteger(modified)?{modified}:{})});
   });
   return {records,next};
 }
@@ -115,7 +123,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   // accountWrites is for tokens the provider issued to this page at sign-in.
   // Pasted tokens may write only on a local test server.
   const writesEnabled=accountWrites===true||developmentWrites===true&&isLocalWriteOrigin(origin);
-  const writable=(spaceId,itemId)=>writesEnabled&&!closed&&!upload.state()&&spaces.get(spaceId)?.virtual!==true&&
+  const writable=(spaceId,itemId)=>!!spaceId&&!!itemId&&writesEnabled&&!closed&&!upload.state()&&spaces.get(spaceId)?.virtual!==true&&
     currentFolder?.spaceId===spaceId&&currentFolder?.itemId===itemId;
   let secret=token;
   token=null;
@@ -434,6 +442,12 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }
       return records;
     }); },
+    // Reads how full a space is without leaving the open folder.
+    // It changes nothing here, so it does not get in the way of other requests.
+    async readQuota(spaceId,signal) {
+      const {body}=await request("/me/drives",signal);
+      return validateList(body,true).records.find(r=>r.id===spaceId)?.quota??null;
+    },
     async listChildren(spaceId,itemId,signal) { return serial(async()=>{
       validId(spaceId); validId(itemId);
       if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))

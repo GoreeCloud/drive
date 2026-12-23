@@ -1,29 +1,29 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<title>GoreeCloud Drive · Integrity</title>
+<title>GoreeCloud Drive · Check a file</title>
+<link rel="icon" href="./brand/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./gc-ui/tokens.css">
 <link rel="stylesheet" href="./gc-ui/components.css">
 <link rel="stylesheet" href="./drive.css">
 <script type="module" src="./app.mjs"></script>
 </head>
-<body class="gc-app">
+<body class="gc-app drive-app">
 <header class="drive-header">
-  <div><strong>GoreeCloud Drive</strong><p>Private file workspace</p></div>
-  <nav aria-label="Workspace"><a class="gc-button gc-button--quiet" href="./explorer.html">Files</a><span class="gc-badge">Local-only development</span></nav>
+  <div class="drive-brand"><img src="./brand/logo.svg" alt="" width="36" height="36"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
+  <a class="gc-button gc-button--quiet" href="./explorer.html">Back to my files</a>
 </header>
 <main class="drive-main">
   <div class="drive-intro">
-    <p class="drive-eyebrow">Drive Integrity</p>
-    <h1 class="gc-display">Know your files are intact.</h1>
-    <p>Calculate a file fingerprint or compare it with a trusted SHA-256 value. Your selected file is processed on this device, never uploaded by this app.</p>
+    <h1>Check a file’s fingerprint</h1>
+    <p>Two files with the same SHA-256 fingerprint have the same content. The file you choose stays on this device and is not uploaded.</p>
   </div>
   <section class="drive-workspace" aria-labelledby="verify-title">
-    <h2 id="verify-title" class="gc-section-title">Verify a file</h2>
+    <h2 id="verify-title" class="drive-hidden">Verify a file</h2>
     <form id="verify-form">
       <div class="gc-field">
         <label for="file">Choose file</label>
@@ -47,7 +47,7 @@
       <p id="size"></p>
     </section>
   </section>
-  <p class="drive-note">This is an offline integrity tool, not a connected cloud file manager. A hash is not a digital signature or proof of origin.</p>
+  <p class="drive-quiet">A fingerprint does not show who made a file.</p>
 </main>
 </body>
 </html>

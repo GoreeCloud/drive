@@ -1,0 +1,59 @@
+# Web interface
+
+What people see when they open Drive in a browser. How files are transferred and
+changed is described in [Workspace](WORKSPACE.md), and sign-in in
+[Clients](CLIENTS.md).
+
+## Screens
+
+- **Sign-in** has one button. It leads to the operator's own sign-in page.
+- **My files** opens right after sign-in. **Shared** and **Trash** are next to it:
+  at the bottom on phones, at the side on wider screens. **Spaces** appears only
+  if there are other spaces.
+- **New** creates a folder and uploads files or a folder. Files can also be
+  dropped on the page.
+- **⋯** (or a right click) holds what can be done with one item. On phones it
+  opens from the bottom.
+- Files are shown as a list or as tiles, with a symbol for each kind, the date of
+  the last change and the size.
+- The search field filters the open folder while typing. Enter also searches the
+  folders inside it.
+- Uploads have a panel of their own. It closes by itself when everything arrived.
+- The space in use is shown at the side, and under the account on phones.
+
+Common images, audio and video of up to 32 MiB and plain text of up to 64 KiB
+are shown when they are opened. They are downloaded for this and checked like a
+download. Text is never treated as markup. SVG and PDF files are not shown.
+There are no small previews in the list yet.
+
+## Browser history
+
+Each folder is an entry in the browser's history, so Back returns to the folder
+before. When a menu, a photo or a question is open, Back closes that first. The
+entries hold only numbers, no names and no identifiers.
+
+## What stays in the browser
+
+| Where | What | Until |
+| --- | --- | --- |
+| Session storage | The values one sign-in needs | The answer arrives |
+| Session storage | A mark that this tab was signed in | Sign-out, or the tab closes |
+| Local storage | "Tiles", if chosen | The list is chosen again |
+
+Tokens and files are never stored. After a reload the mark makes Drive open the
+provider's page by itself; if the provider still knows the person, the files are
+back without a tap. Stars and folder colors last until sign-out.
+
+## Logo
+
+The page shows the permanent [GoreeCloud logo](../third_party/brand-assets/README.md)
+next to the word "Drive". Drive has no approved icon of its own yet.
+
+## Tests
+
+`apps/web/test/browser-smoke.mjs` checks the page in Chromium with made-up data.
+The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real
+backend. Colors of text have a contrast of at least 4.5, and controls are at
+least 44 pixels high, in light and dark. Not checked: Safari, real screen
+readers, and browsers older than those that support `:has()` and popovers
+(Chrome 114, Firefox 125, Safari 17).

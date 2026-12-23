@@ -10,13 +10,14 @@ const dist = fileURLToPath(new URL("./dist", import.meta.url));
 const source = fileURLToPath(new URL("../../third_party/gc-ui/SOURCE.json", import.meta.url));
 const localAssets = [
   "index.html", "explorer.html", "drive.css", "app.mjs", "explorer.mjs",
-  "continuity.mjs", "graph.mjs", "integrity.mjs", "manage.mjs","batch.mjs","transfer.mjs","folders.mjs", "organize.mjs",
+  "continuity.mjs", "graph.mjs", "integrity.mjs", "manage.mjs","batch.mjs","transfer.mjs","folders.mjs", "organize.mjs", "icons.mjs", "manifest.json",
   "preview.mjs", "signin.mjs", "upload.mjs", "workspace.mjs", "LICENSE",
 ];
 const oauthSource = fileURLToPath(new URL("../../third_party/oauth4webapi/SOURCE.json", import.meta.url));
+const brandSource = fileURLToPath(new URL("../../third_party/brand-assets/SOURCE.json", import.meta.url));
 const types = {".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8",
   ".js":"text/javascript; charset=utf-8", ".mjs":"text/javascript; charset=utf-8",
-  ".json":"application/json; charset=utf-8"};
+  ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml"};
 const maxBytes = 2 * 1024 * 1024;
 
 // Snapshot an explicit asset inventory from a trusted local build directory.
@@ -30,6 +31,7 @@ export async function loadStaticHandler(root = dist) {
   const oauth = JSON.parse(await readFile(oauthSource,"utf8")).files;
   names.set("vendor/oauth4webapi.js",oauth["index.js"]);
   names.set("vendor/oauth4webapi.LICENSE.md",oauth["LICENSE.md"]);
+  for (const [name,digest] of Object.entries(JSON.parse(await readFile(brandSource,"utf8")).files)) names.set("brand/"+name,digest);
   names.set("gc-ui/LICENSE",pin.files.LICENSE);
   names.set("gc-ui/SOURCE.json",null);
   for (const [name,digest] of Object.entries(pin.files)) {
@@ -44,7 +46,7 @@ export async function loadStaticHandler(root = dist) {
     const bytes = await readFile(path);
     total += bytes.length;
     if (bytes.length !== st.size || total > 16*maxBytes) throw Error("invalid asset inventory size");
-    if (digest && createHash("sha256").update(bytes).digest("hex") !== digest) throw Error((name.startsWith("vendor/")?"vendored":"UI")+" asset mismatch: "+name);
+    if (digest && createHash("sha256").update(bytes).digest("hex") !== digest) throw Error((name.startsWith("vendor/")?"vendored":name.startsWith("brand/")?"brand":"UI")+" asset mismatch: "+name);
     if (name==="gc-ui/SOURCE.json" && !bytes.equals(Buffer.from(JSON.stringify(pin,null,2)+"\n"))) throw Error("UI manifest mismatch");
     assets.set("/"+name,{bytes,type:types[extname(name)]||"text/plain; charset=utf-8"});
   }

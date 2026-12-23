@@ -102,6 +102,11 @@ export function organize(records,{query="",type="all",sort="name",onlyFavorites=
   return filtered.sort((a,b)=>{
     const group=Number(classify(b)==="folders")-Number(classify(a)==="folders");
     if(group)return group;
+    if(sort==="newest"||sort==="oldest"){
+      const av=a.modified??null,bv=b.modified??null;
+      if(av===null&&bv!==null)return 1;if(bv===null&&av!==null)return -1;
+      if(av!==bv)return (av>bv?-1:1)*(sort==="oldest"?-1:1);
+    }
     if(sort==="size"||sort==="smallest"){
       const av=knownSize(a),bv=knownSize(b);
       if(av==null&&bv!=null)return 1;if(bv==null&&av!=null)return -1;
