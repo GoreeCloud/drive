@@ -103,6 +103,8 @@
 <button class="gc-button gc-button--quiet" id="select-star" type="button"><span data-icon="star"></span><span id="select-star-text">Star</span></button>
 <button class="gc-button gc-button--quiet" id="select-move" type="button" aria-label="Move to…" title="Move to…"><span data-icon="move"></span><span>Move</span></button>
 <button class="gc-button gc-button--quiet" id="select-delete" type="button" aria-label="Move to trash" title="Move to trash"><span data-icon="trash"></span><span>Move to trash</span></button>
+<button class="gc-button gc-button--quiet" id="select-restore" type="button" aria-label="Restore" title="Restore" hidden><span data-icon="restore"></span><span>Restore</span></button>
+<button class="gc-button gc-button--quiet" id="select-purge" type="button" aria-label="Delete forever" title="Delete forever" hidden><span data-icon="trash"></span><span>Delete forever</span></button>
 </div>
 </section>
 <div class="drive-bar" id="title-bar">
@@ -178,7 +180,7 @@
 <div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Close</button></div>
 </dialog>
 <dialog id="trash-confirm" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="trash-question">
-<h2 id="trash-question" dir="auto"></h2><p>This cannot be undone.</p>
+<h2 id="trash-question" dir="auto"></h2><p id="trash-names" class="drive-quiet" dir="auto"></p><p>This cannot be undone.</p>
 <div class="gc-dialog__actions"><button id="trash-keep" class="gc-button gc-button--outline" type="button">Keep</button><button id="trash-purge" class="gc-button gc-button--danger" type="button">Delete forever</button></div>
 </dialog>
 <dialog id="download-panel" class="gc-dialog gc-overlay-motion drive-viewer" aria-labelledby="download-name">

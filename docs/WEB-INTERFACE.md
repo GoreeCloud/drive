@@ -32,6 +32,9 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   hides is not chosen. Each item is changed on its own: one that is refused stays
   where it is and is named with the reason. If the connection breaks, the rest is
   not tried. In Recent and Starred only the stars can be changed.
+- In the **Trash** several items can be restored or deleted forever together.
+  Folders are restored before what was in them. Deleting forever asks first and
+  names what is lost.
 - The search field filters the open folder while typing. Enter also searches the
   folders inside it.
 - Uploads have a panel of their own. It closes by itself when everything arrived.

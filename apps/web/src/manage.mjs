@@ -131,6 +131,14 @@ export function createManager({origin,request,list,parse=parseTrash,readDelay=10
       problem:problems.get(item.id)??(broken?"The connection was interrupted.":"The server kept it.")}));
     return Object.freeze({done:items.length-left.length,left:Object.freeze(left)});
   }
+  async function putBack(space,entry,signal){
+    const target=[...entry.parents,entry.name].map(enc).join("/");
+    try{return await change("MOVE","/dav/spaces/trash-bin/"+enc(space)+"/"+enc(entry.key),{Destination:origin+"/dav/spaces/"+enc(space)+"/"+target,Overwrite:"F"},signal);}
+    catch(error){
+      if(error.code==="conflict")fail("conflict",entry.parents.length?"Not restored: its folder “"+entry.parents.join(" / ")+"” no longer exists, or the name is taken there.":"Not restored: an item with this name already exists. Rename that one first.");
+      throw error;
+    }
+  }
   return Object.freeze({
     clear(){picked=null;trash=null;},
     picked:()=>picked,
@@ -195,15 +203,18 @@ export function createManager({origin,request,list,parse=parseTrash,readDelay=10
     async restore(space,key,signal){
       const entry=trash?.space===space?trash.entries.get(key):null;
       if(!entry)fail("denied","Open the trash of this space first.");
-      const target=[...entry.parents,entry.name].map(enc).join("/");
-      let answered;
-      try{answered=await change("MOVE","/dav/spaces/trash-bin/"+enc(space)+"/"+enc(key),{Destination:origin+"/dav/spaces/"+enc(space)+"/"+target,Overwrite:"F"},signal);}
-      catch(error){
-        if(error.code==="conflict")fail("conflict",entry.parents.length?"Not restored: its folder “"+entry.parents.join(" / ")+"” no longer exists, or the name is taken there.":"Not restored: an item with this name already exists. Rename that one first.");
-        throw error;
-      }
+      const answered=await putBack(space,entry,signal);
       const entries=await confirm(answered,()=>this.listTrash(space,signal),l=>!l.some(e=>e.key===key));
       return {entry,entries};
+    },
+    // Folders come before what was in them, so that both can go back together.
+    async restoreMany(space,keys,signal,onProgress=()=>{}){
+      if(trash?.space!==space||!keys.length||new Set(keys).size!==keys.length||keys.some(key=>!trash.entries.has(key)))fail("denied","Open the trash of this space first.");
+      const items=keys.map(key=>({...trash.entries.get(key),id:key})).sort((a,b)=>a.parents.length-b.parents.length);
+      const sent=await changeEach(items,item=>putBack(space,item,signal),onProgress);
+      let entries;
+      const result=await report(items,sent,async()=>entries=await this.listTrash(space,signal),(l,item)=>!l.some(e=>e.key===item.key));
+      return {...result,entries};
     },
     // Deletes the given items of the last listing for good, one by one. The request
     // that empties the whole trash is not used: it would also take items which

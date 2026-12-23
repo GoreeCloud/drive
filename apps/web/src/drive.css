@@ -173,6 +173,9 @@ button.drive-open:disabled { color:inherit; }
 #trash-entries .drive-entry { flex-wrap:wrap; }
 #trash-entries .drive-open { flex:1 1 280px; grid-template-columns:40px minmax(0,1fr); }
 #trash-entries .drive-when { grid-column:2; }
+#trash-entries .drive-icon { grid-row:span 2; }
+#trash-names { overflow-wrap:anywhere; }
+#trash-names:empty { display:none; }
 #subtree-results .drive-open { grid-template-columns:40px minmax(0,1fr); }
 #subtree-results .drive-when { grid-column:2; }
 #subtree-panel { margin-block-start:var(--gc-space-8); padding-block-start:var(--gc-space-4); border-block-start:1px solid var(--gc-outline-soft); }

@@ -434,7 +434,22 @@ try{
   await until("deleted files are not recent",`${title}==="Recent"&&!(${entries}).some(n=>["A.txt","B.txt","C.txt"].includes(n))&&${ready}`);
   await click("go-home");await until("home after several items",atRoot);await manage("Bulk","delete");await until("the folder goes too",says("Moved to trash: Bulk"));
   await click("open-trash");await until("the trash has them",`${text}?.endsWith("items in the trash.")&&${ready}`);
-  for(const name of ["B.txt","Target","Bulk"]){await forever(name);await click("trash-purge");await until("for good: "+name,says("Deleted forever: "+name));}
+  // Several items in the trash. Two of them need the third, their folder.
+  const mark=async names=>{await click("select-start");for(const name of names)await evaluate(`[...document.querySelectorAll("#trash-entries .drive-open")].find(b=>b.querySelector(".drive-name").textContent===${JSON.stringify(name)}).click()`);};
+  const binned=await evaluate('document.querySelectorAll("#trash-entries .drive-entry").length');
+  await mark(["B.txt","Target"]);await click("select-restore");
+  await until("without their folder they stay",`${text}?.startsWith("0 of 2 items restored. Left: ")&&${text}.includes("no longer exists")&&${ready}`);
+  await mark(["B.txt","Target","Bulk"]);await click("select-restore");await until("together they all go back",says("3 items restored."));
+  await click("go-home");await until("the folder is back",`${atRoot}&&(${entries}).includes("Bulk")`);await enter("Bulk");
+  await until("with everything that was in it",`${title}==="Bulk"&&(${entries}).join()==="Target,B.txt"&&${ready}`);
+  await click("select-start");await click("select-all");await click("select-delete");await until("deleted once more",says("2 items moved to trash."));
+  await click("go-home");await until("home once more",atRoot);await manage("Bulk","delete");await until("and the folder",says("Moved to trash: Bulk"));
+  await click("open-trash");await until("the trash as before",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned}&&${ready}`);
+  await mark(["B.txt","Target","Bulk"]);await click("select-purge");
+  await until("deleting for good is asked first",'document.getElementById("trash-confirm").open&&document.getElementById("trash-question").textContent==="Delete '+(binned===3?"all 3 items listed here":"3 items")+' forever?"&&["B.txt","Target","Bulk"].every(n=>document.getElementById("trash-names").textContent.includes(n))&&document.activeElement.id==="trash-keep"');
+  await click("trash-keep");await until("nothing happened",`!document.getElementById("trash-confirm").open&&document.getElementById("select-count").textContent==="3 selected"`);
+  await click("select-purge");await click("trash-purge");
+  await until("several items are gone for good",says("3 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
   // Refused to everyone else, and to nobody at all.
   asked=null;
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");

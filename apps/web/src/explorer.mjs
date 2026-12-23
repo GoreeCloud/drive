@@ -138,7 +138,7 @@ function manageControls(locked){
   for(const id of ["rename-name","rename-run","trash-all","trash-keep","trash-purge"])$(id).disabled=locked;
   $("trash-entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
   for(const id of ["organize-panel","entries"])$(id).hidden=trashOpen;
-  if(trashOpen)for(const id of ["select-start","refresh-folder","new-button","subtree-run","view-toggle","folder-count"])$(id).hidden=true;
+  if(trashOpen)for(const id of ["refresh-folder","new-button","subtree-run","view-toggle","folder-count"])$(id).hidden=true;
 }
 function workspaceControls(){
   const folder=stack.at(-1),open=!!folder&&!trashOpen;
@@ -417,10 +417,7 @@ function row(record,action) {
   if(record.modified)open.querySelector(".drive-when").title=new Date(record.modified).toLocaleString();
   const line=entryLine(open);
   if(collection)open.querySelector(".drive-when").dir="auto";
-  if(picking){
-    open.setAttribute("role","checkbox");
-    const mark=document.createElement("span");mark.className="drive-mark";mark.innerHTML=glyph("check",16);mark.setAttribute("aria-hidden","true");open.append(mark);
-  }
+  if(picking)pickable(open);
   if(record.kind!=="space"){lines.set(record.id,line);markLine(record.id);}
   line.dataset.folderColor=folderColor(folderColors,spaceOf(record),record);
   if(hasPicture(record)&&action){
@@ -440,16 +437,7 @@ function row(record,action) {
   const more=document.createElement("button");more.type="button";more.className="gc-button gc-button--quiet drive-manage";
   more.innerHTML=glyph("more");more.setAttribute("aria-label","Actions for "+record.name);
   more.addEventListener("click",event=>openMenu(more,record,action,event));
-  line.addEventListener("contextmenu",event=>{
-    // A long press on a touch screen begins to choose items.
-    const touch=event.pointerType?event.pointerType==="touch":!matchMedia("(hover:hover)").matches;
-    if(touch){event.preventDefault();chooseByHold(record);}
-    else if(!selecting){event.preventDefault();openMenu(more,record,action,event);}
-  });
-  line.addEventListener("pointerdown",event=>{
-    dropHold();if(event.pointerType!=="touch"||!event.isPrimary)return;
-    hold={x:event.clientX,y:event.clientY,timer:setTimeout(()=>chooseByHold(record),500)};
-  });
+  holdable(line,record,event=>openMenu(more,record,action,event));
   if(!selecting)tools.append(more);
   line.append(tools);
   $("entries").append(line);
@@ -484,7 +472,9 @@ async function changeStars(records,on){
 }
 
 // Choosing several items
-const maySelect=()=>!busy&&!pendingUpload()&&!!client&&!!renderEntry&&!client.pickedItem()&&shown.some(r=>client.canStar(spaceOf(r),r.id));
+const selectable=()=>!!client&&!client.pickedItem()&&(trashOpen?trashed.length>0:!!renderEntry&&shown.some(r=>client.canStar(spaceOf(r),r.id)));
+const maySelect=()=>!busy&&!pendingUpload()&&selectable();
+const redraw=()=>{if(trashOpen){renderTrash(trashed);controls();}else repaint();};
 const chosen=()=>shown.filter(r=>marked.has(r.id));
 function markLine(id){
   const line=lines.get(id);if(!line)return;
@@ -498,13 +488,13 @@ function dropSelection(){
 function startSelection(record=null){
   if(selecting||!maySelect())return;
   selecting=true;marked.clear();anchor=record?.id??null;if(record)marked.add(record.id);
-  repaint();overlayChanged();hideToast();
+  redraw();overlayChanged();hideToast();
   (lines.get(record?.id)?.querySelector(".drive-open")??$("select-end")).focus({preventScroll:true});
 }
 function endSelection(){
   if(!selecting)return;
-  const last=anchor;dropSelection();$("title-bar").hidden=false;repaint();
-  (lines.get(last)?.querySelector(".drive-manage")??$("files-title")).focus({preventScroll:true});
+  const last=anchor;dropSelection();$("title-bar").hidden=false;redraw();
+  (lines.get(last)?.querySelector(".drive-manage,.drive-actions > button")??$("files-title")).focus({preventScroll:true});
 }
 // With Shift, everything between the last chosen item and this one.
 function pickLine(record,event=null){
@@ -516,7 +506,7 @@ function pickLine(record,event=null){
   selectionControls(false);
 }
 function selectionControls(locked){
-  $("select-start").hidden=selecting||trashOpen||!client||!shown.length||!renderEntry||!!client.pickedItem()||!shown.some(r=>client.canStar(spaceOf(r),r.id));
+  $("select-start").hidden=selecting||!selectable();
   $("select-start").disabled=locked;$("select-bar").hidden=!selecting;
   if(!selecting){$("title-bar").hidden=false;return;}
   const records=chosen(),none=!records.length,folder=stack.at(-1)?.id;
@@ -529,10 +519,29 @@ function selectionControls(locked){
   $("select-star").toggleAttribute("data-on",remove);
   $("select-move").hidden=$("select-delete").hidden=!changeable&&!(locked&&!!space);
   for(const id of ["select-end","select-all"])$(id).disabled=locked;
+  $("select-star").hidden=trashOpen;
+  for(const id of ["select-restore","select-purge"]){$(id).hidden=!trashOpen;$(id).disabled=locked||none;}
+  if(trashOpen){$("select-move").hidden=$("select-delete").hidden=true;return;}
   $("select-star").disabled=locked||none||!records.every(r=>client?.canStar(spaceOf(r),r.id));
   for(const id of ["select-move","select-delete"])$(id).disabled=locked||none||!records.every(r=>client?.canChange(space?.id,folder,r.id));
 }
-// Not every browser reports a long press by itself.
+function pickable(open){
+  open.setAttribute("role","checkbox");
+  const mark=document.createElement("span");mark.className="drive-mark";mark.innerHTML=glyph("check",16);mark.setAttribute("aria-hidden","true");open.append(mark);
+}
+// A long press on a touch screen begins to choose items; a right click opens the
+// menu, where there is one. Not every browser reports a long press by itself.
+function holdable(line,record,menu=null){
+  line.addEventListener("contextmenu",event=>{
+    const touch=event.pointerType?event.pointerType==="touch":!matchMedia("(hover:hover)").matches;
+    if(touch){event.preventDefault();chooseByHold(record);}
+    else if(menu&&!selecting){event.preventDefault();menu(event);}
+  });
+  line.addEventListener("pointerdown",event=>{
+    dropHold();if(event.pointerType!=="touch"||!event.isPrimary)return;
+    hold={x:event.clientX,y:event.clientY,timer:setTimeout(()=>chooseByHold(record),500)};
+  });
+}
 let hold=null,held=0;
 function dropHold(){clearTimeout(hold?.timer);hold=null;}
 function chooseByHold(record){
@@ -543,7 +552,7 @@ function chooseByHold(record){
 }
 addEventListener("pointermove",event=>{if(hold&&Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>10)dropHold();});
 for(const type of ["pointerup","pointercancel"])addEventListener(type,()=>{dropHold();if(held)held=performance.now()+400;});
-$("entries").addEventListener("click",event=>{if(held>performance.now()){event.stopPropagation();event.preventDefault();}held=0;},true);
+for(const id of ["entries","trash-entries"])$(id).addEventListener("click",event=>{if(held>performance.now()){event.stopPropagation();event.preventDefault();}held=0;},true);
 $("select-start").addEventListener("click",()=>startSelection());
 $("select-end").addEventListener("click",()=>endSelection());
 $("select-all").addEventListener("click",()=>{
@@ -566,17 +575,28 @@ $("select-delete").addEventListener("click",()=>{
     const result=await c.deleteItems(s,f,ids,undefined,tell);leave(ids.filter(id=>!result.left.some(i=>i.id===id)));return result;
   });
 });
+$("select-restore").addEventListener("click",()=>{
+  const keys=chosen().map(r=>r.id);if(!keys.length||busy)return;
+  keepAwake(true);
+  useTrash("Restoring…",async(c,s,still)=>{
+    const result=await c.restoreItems(s,keys,undefined,p=>{if(still())status("Restoring "+p.done.toLocaleString()+" of "+p.total.toLocaleString()+"…");});
+    gone.clear();return {entries:result.entries,...tellResult(result,"restored")};
+  }).finally(()=>keepAwake(false));
+});
+$("select-purge").addEventListener("click",()=>{if(!busy)askPurge(trashed.filter(e=>marked.has(e.key)));});
 addEventListener("keydown",event=>{
   if(event.key==="Escape"&&selecting&&!busy&&overlay()==="select-bar"){event.preventDefault();endSelection();}
 });
+const someNames=items=>items.slice(0,3).map(i=>"“"+i.name+"”").join(", ")+(items.length>3?" and "+(items.length-3).toLocaleString()+" more":"");
+function tellResult({done,left},what){
+  const total=done+left.length;
+  return left.length?{text:done.toLocaleString()+" of "+count(total,"item")+" "+what+". Left: "+someNames(left)+". "+left[0].problem,kind:"negative"}:{text:count(total,"item")+" "+what+".",kind:"positive"};
+}
 // Changes several items and tells which ones were left, and why.
 function changeMany(doing,done,action){
   keepAwake(true);
   return runChange(doing+"…",async(c,s,f,still)=>{
-    const result=await action(c,s,f,p=>{if(still())status(doing+" "+p.done.toLocaleString()+" of "+p.total.toLocaleString()+"…");}),{left}=result,total=result.done+left.length;
-    if(!left.length)return {text:count(total,"item")+" "+done+".",kind:"positive"};
-    const names=left.slice(0,3).map(i=>"“"+i.name+"”").join(", ")+(left.length>3?" and "+(left.length-3).toLocaleString()+" more":"");
-    return {text:result.done.toLocaleString()+" of "+count(total,"item")+" "+done+". Left: "+names+". "+left[0].problem,kind:"negative"};
+    return tellResult(await action(c,s,f,p=>{if(still())status(doing+" "+p.done.toLocaleString()+" of "+p.total.toLocaleString()+"…");}),done);
   }).finally(()=>keepAwake(false));
 }
 const manageButton=name=>[...$("entries").querySelectorAll(".drive-manage")].find(b=>b.getAttribute("aria-label")==="Actions for "+name);
@@ -883,28 +903,36 @@ $("move-here").addEventListener("click",()=>{
 $("move-cancel").addEventListener("click",()=>{if(busy)return;client?.dropPicked();controls();$("files-title").focus();status("Nothing was moved.");});
 
 function renderTrash(entries){
-  $("trash-entries").replaceChildren(...entries.map(entry=>{
-    const open=openPart({name:entry.name,kind:entry.folder?"folder":"file"},null,[...(entry.size===null||entry.folder?[]:[formatSize(entry.size)]),"was in "+[spaceLabel(space),...entry.parents].join(" / "),"deleted "+shortDate(entry.deleted)].join(" · "));
+  trashed=entries;shown=entries.map(e=>({...e,id:e.key}));lines.clear();
+  for(const key of marked)if(!entries.some(e=>e.key===key))marked.delete(key);
+  $("trash-entries").toggleAttribute("data-selecting",selecting);
+  $("trash-entries").replaceChildren(...shown.map(entry=>{
+    const open=openPart({name:entry.name,kind:entry.folder?"folder":"file"},selecting?event=>pickLine(entry,event):null,[...(entry.size===null||entry.folder?[]:[formatSize(entry.size)]),"was in "+[spaceLabel(space),...entry.parents].join(" / "),"deleted "+shortDate(entry.deleted)].join(" · "));
     open.querySelector(".drive-size").remove();open.querySelector(".drive-when").dir="auto";
     const button=(text,label,style,action)=>{
       const b=document.createElement("button");b.type="button";b.className="gc-button gc-button--"+style;b.textContent=text;
       b.setAttribute("aria-label",label);b.addEventListener("click",action);return b;
     };
+    if(selecting){
+      pickable(open);const line=entryLine(open);holdable(line,entry);lines.set(entry.id,line);markLine(entry.id);return line;
+    }
+    open.addEventListener("click",event=>{if(event.ctrlKey||event.metaKey||event.shiftKey)startSelection(entry);});
     const actions=document.createElement("div");actions.className="drive-actions";
     actions.append(
       button("Restore","Restore "+entry.name,"outline",()=>useTrash("Restoring…",async(c,s)=>{
         const {entries}=await c.restoreItem(s,entry.key);gone.clear();return {entries,text:"Restored: "+entry.name,kind:"positive"};})),
       button("Delete forever","Delete forever: "+entry.name,"quiet",()=>askPurge([entry])));
-    return entryLine(open,actions);
+    const line=entryLine(open,actions);holdable(line,entry);lines.set(entry.id,line);return line;
   }));
-  trashed=entries;$("trash-empty").hidden=entries.length!==0;$("trash-all").hidden=entries.length<2;
+  $("trash-empty").hidden=entries.length!==0;$("trash-all").hidden=selecting||entries.length<2;
 }
 // Deleting for good needs a second, separate step which names what is lost.
 function askPurge(entries){
   if(busy||!entries.length)return;
   doomed=entries;
-  const [only]=entries;
-  $("trash-question").textContent=(entries.length===1?"Delete “"+only.name+"”"+(only.folder?" and everything in it":""):"Delete all "+entries.length.toLocaleString()+" items listed here")+" forever?";
+  const [only]=entries,many=entries.length>1,all=entries.length===trashed.length;
+  $("trash-question").textContent=(many?"Delete "+(all?"all ":"")+entries.length.toLocaleString()+(all?" items listed here":" items"):"Delete “"+only.name+"”"+(only.folder?" and everything in it":""))+" forever?";
+  $("trash-names").textContent=many?someNames(entries)+(entries.some(e=>e.folder)?". Folders go with everything in them.":""):"";
   openDialog("trash-confirm");$("trash-keep").focus();
 }
 function dropPurge(){doomed=null;closeDialog("trash-confirm");}
@@ -922,6 +950,7 @@ async function useTrash(progress,action=null){
   const target=action?space:trashSpace();
   if(busy||!client||!target||pendingUpload())return;
   if(target!==space){space=target;stack=[{id:target.root,name:spaceLabel(target)}];}
+  if(action&&selecting){dropSelection();renderTrash(trashed);}
   const active=client,selected=space,current=++generation,entered=!trashOpen;
   pictures.restart();collection=null;dropSelection();clearDownload();clearSubtree();dropPurge();clearListingSummary();$("entries").replaceChildren();inventory=[];renderEntry=null;$("folder-search").value="";
   trashOpen=true;$("trash-panel").hidden=false;$("folder-search").placeholder="Search";$("files-title").textContent="Trash";renderPath();busy=true;controls();status(progress,"info",!action);

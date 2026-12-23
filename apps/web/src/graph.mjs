@@ -763,6 +763,10 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
       return manager.purge(spaceId,keys,signal,onProgress);
     });},
+    async restoreItems(spaceId,keys,signal,onProgress){return serial(async()=>{
+      if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
+      return manager.restoreMany(spaceId,keys,signal,onProgress);
+    });},
     async restoreItem(spaceId,key,signal){return serial(async()=>{
       if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
       return manager.restore(spaceId,key,signal);

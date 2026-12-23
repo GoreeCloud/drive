@@ -256,3 +256,32 @@ test("a chosen folder stays out of itself, and spaces are not left",async()=>{
   assert.equal(g.changes().length,0);g.client.dropPicked();
   await g.client.listChildren(space,space).catch(()=>{});await assert.rejects(g.client.placeItems(space,space,[space]),code("denied"));
 });
+const bin=(...rows)=>new Response(JSON.stringify([{href:"/dav/spaces/trash-bin/storage$space/"},...rows]),{status:207});
+test("several items leave the trash, folders before what was in them",async()=>{
+  const inner=row("k1","Trip/photo.jpg"),outer=row("k2","Trip",{folder:true}),top=row("k3","list.txt"),steps=[];
+  const f=await setup([list(),bin(inner,outer,top),status(201),status(201),status(201),bin(top)]);
+  await f.client.listTrash(space);
+  const result=await f.client.restoreItems(space,["k1","k2","k3"],undefined,p=>steps.push(p.done));
+  assert.deepEqual(f.changes().map(c=>[c.method,c.url.split("/").at(-1),c.headers.Destination.split("storage%24space/")[1],c.headers.Overwrite]),
+    [["MOVE","k2","Trip","F"],["MOVE","k3","list.txt","F"],["MOVE","k1","Trip/photo.jpg","F"]]);
+  assert.deepEqual(steps,[1,2,3]);assert.equal(result.done,2);assert.deepEqual(result.left.map(i=>[i.name,i.problem]),[["list.txt","The server kept it."]]);
+  assert.deepEqual(result.entries.map(e=>e.key),["k3"]);
+});
+test("a name that is taken keeps only its own item in the trash",async()=>{
+  const f=await setup([list(),bin(row("a","x.txt"),row("b","Gone/y.txt")),status(412),status(409),bin(row("a","x.txt"),row("b","Gone/y.txt"))]);
+  await f.client.listTrash(space);
+  const result=await f.client.restoreItems(space,["a","b"]);
+  assert.equal(result.done,0);assert.match(result.left[0].problem,/already exists/);assert.match(result.left[1].problem,/“Gone” no longer exists/);
+});
+test("restoring several items stops at a broken connection and at the end of a session",async()=>{
+  const lost=()=>{throw Error("network");},two=[row("a","x.txt"),row("b","y.txt")];
+  const f=await setup([list(),bin(...two),lost,bin(two[1]),bin(two[1]),bin(two[1])]);
+  await f.client.listTrash(space);
+  const result=await f.client.restoreItems(space,["a","b"]);
+  assert.equal(f.changes().length,1);assert.deepEqual([result.done,result.left.length,result.left[0].problem],[1,1,"The connection was interrupted."]);
+  const g=await setup([list(),bin(...two),status(401)]);await g.client.listTrash(space);
+  await assert.rejects(g.client.restoreItems(space,["a","b"]),code("session"));
+  const h=await setup([list(),bin(...two)]);await h.client.listTrash(space);
+  for(const keys of [[],["a","a"],["a","unknown"]])await assert.rejects(h.client.restoreItems(space,keys),code("denied"));
+  assert.equal(h.changes().length,0);
+});
