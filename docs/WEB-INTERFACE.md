@@ -60,10 +60,11 @@ Tokens and files are never stored. After a reload the mark makes Drive open the
 provider's page by itself; if the provider still knows the person, the files are
 back without a tap. Folder colors last until sign-out.
 
-## Logo
+## Icon
 
-The page shows the permanent [GoreeCloud logo](../third_party/brand-assets/README.md)
-next to the word "Drive". Drive has no approved icon of its own yet.
+The page, the browser tab and the installed web app show
+[Drive's own icon](../third_party/brand-assets/README.md): a cloud with a storage
+drive inside.
 
 ## Tests
 

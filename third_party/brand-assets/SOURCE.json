@@ -1,8 +1,10 @@
 {
   "repository": "https://github.com/GoreeCloud/brand-assets",
-  "revision": "cd114429fab6021a841525f7ac7119da18a43bf3",
-  "path": "brand/goreecloud",
+  "revision": "86d734effbf25f6b80fff0fdc5d6edc4a836ad54",
+  "path": "products/drive",
   "files": {
-    "logo.svg": "544e1e83ea4d8c67314286d7cc637b5cfc7c78d122c9595eba259c7075f654c6"
+    "app-icon.svg": "5c38766b5c3496e4a8d80d33cef5760e15598727d6c0e852399cc10ad4a53801",
+    "icon-192.png": "e91c4e84f88bf57f4142d0b622bc5c492f5478ef26c38afcd5063c95fe36f5ed",
+    "icon-512.png": "d8eeee29d3cd4099659ae9e5057f51ac75e0d87d66d9eb764893948f9d75a71d"
   }
 }
