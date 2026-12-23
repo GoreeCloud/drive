@@ -20,6 +20,7 @@ package decomposedfs
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -201,8 +202,13 @@ func (fs *Decomposedfs) RestoreRevision(ctx context.Context, ref *provider.Refer
 	// created; the revision cleanup goes by the time it is created, which CreateRevision
 	// records (see node.RevisionCreatedAttr).
 	newRevision := mtime.UTC().Format(time.RFC3339Nano)
-	if _, err := fs.tp.CreateRevision(ctx, n, newRevision); err != nil {
+	newRevisionPath, err := fs.tp.CreateRevision(ctx, n, newRevision)
+	if err != nil {
 		return nil, err
+	}
+	// The list of versions takes their date and etag from the file, as PrepareUpload does.
+	if err := os.Chtimes(newRevisionPath, mtime, mtime); err != nil {
+		return nil, errtypes.InternalError(fmt.Sprintf("failed to set mtime on version node: %s", err))
 	}
 
 	// revision 5, current 10 (restore a smaller blob) -> 5-10 = -5

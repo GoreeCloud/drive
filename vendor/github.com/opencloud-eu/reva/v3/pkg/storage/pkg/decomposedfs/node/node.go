@@ -1085,6 +1085,18 @@ func (n *Node) AsResourceInfo(ctx context.Context, rp *provider.ResourcePermissi
 	return ri, nil
 }
 
+// ReplaceChecksums sets the checksums of ri to those stored with n and drops all others.
+// The resource info of a revision is derived from the current file, but its content is not.
+func (n *Node) ReplaceChecksums(ctx context.Context, ri *provider.ResourceInfo) {
+	ri.Checksum = nil
+	for _, algo := range []string{storageprovider.XSMD5, storageprovider.XSAdler32} {
+		delete(ri.GetOpaque().GetMap(), string(algo))
+	}
+	n.readChecksumIntoResourceChecksum(ctx, storageprovider.XSSHA1, ri)
+	n.readChecksumIntoOpaque(ctx, storageprovider.XSMD5, ri)
+	n.readChecksumIntoOpaque(ctx, storageprovider.XSAdler32, ri)
+}
+
 func (n *Node) readChecksumIntoResourceChecksum(ctx context.Context, algo string, ri *provider.ResourceInfo) {
 	v, err := n.Xattr(ctx, prefixes.ChecksumPrefix+algo)
 	switch {

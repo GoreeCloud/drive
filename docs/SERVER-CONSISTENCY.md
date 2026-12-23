@@ -20,6 +20,8 @@ Both clients send If-Match and If-Range on resumed ranges; an HTTP 412 invalidat
 
 ## Rollback
 
+Earlier versions are covered by `TestRevisionChecksums` in the `posix` driver; see [Workspace](WORKSPACE.md#new-versions-and-earlier-ones).
+
 The change is restricted to the named downstream vendor files, tests, CI step and documentation. Revert the reviewed patch through normal source controls if incompatible behavior is found; no storage migration is involved. Do not use the old server behavior as evidence of version safety.
 
 ## Search results that never expired
