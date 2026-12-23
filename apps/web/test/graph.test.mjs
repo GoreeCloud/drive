@@ -147,7 +147,7 @@ test("truncated and oversized bodies fail",async()=>{
  }
 });
 test("remote, oversized and cross-space file never admitted",async()=>{
- for(const record of [{...file,remoteItem:{}},{...file,size:33554433},{...file,id:"other$space!file"},{...file,size:undefined}]){
+ for(const record of [{...file,remoteItem:{}},{...file,size:2147483649},{...file,id:"other$space!file"},{...file,size:undefined}]){
   const {client,calls}=await downloadFixture(binary(),record);
   assert.equal(client.canDownload(space.id,record.id),false);
   await assert.rejects(client.downloadVerified(space.id,record.id,abc),e=>e.code==="denied");

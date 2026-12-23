@@ -307,11 +307,10 @@ try {
     const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(1048579).fill(98)],"Uploaded test.txt"));
     $("upload-file").files=dt.files;
     $("upload-form").requestSubmit();
-    await wait(()=>!$("upload-resume").hidden&&!$("upload-resume").disabled);
-    const uploadPaused=$("spaces").disabled&&$("upload-start").disabled&&$("upload-status").textContent.includes("Upload paused")&&[...$("folder-crumbs").querySelectorAll("button")].every(button=>button.disabled);
+    await wait(()=>$("upload-status").textContent.includes("Trying again"));
+    const uploadPaused=$("spaces").disabled&&$("upload-start").disabled&&$("graph-status").textContent.includes("Connection lost")&&[...$("folder-crumbs").querySelectorAll("button")].every(button=>button.disabled);
     $("folder-crumbs").querySelector("button").click();
-    const uploadNavigationLocked=$("files-title").textContent==="Fixture space"&&!$("upload-resume").hidden;
-    $("upload-resume").click();
+    const uploadNavigationLocked=$("files-title").textContent==="Fixture space"&&$("upload-resume").hidden;
     await wait(()=>$("graph-status").textContent.includes("Uploaded and verified: Uploaded test.txt")&&!$("upload-start").disabled);
     const uploadVerified=$("entries").textContent.includes("Uploaded test.txt")&&$("upload-file").files.length===0&&$("upload-resume").hidden&&localStorage.length===0&&sessionStorage.length===0;
     [...$("entries").querySelectorAll("button")].find(button=>button.textContent==="Test folder").click();

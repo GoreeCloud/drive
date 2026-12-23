@@ -3,7 +3,8 @@
 // the isolated rehearsal. Started by rehearse.sh.
 // With "recovered" it only checks that the uploaded file is still intact.
 // Usage: node browser-rehearsal.mjs ADDRESS SPKI_PIN [recovered]
-import {spawn} from "node:child_process";
+import {execFile,spawn} from "node:child_process";
+import {promisify} from "node:util";
 import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {createHash} from "node:crypto";
@@ -132,7 +133,8 @@ try{
     if(m.method==="Network.requestWillBeSent"&&m.params.request.url.startsWith(app+"?"))answer=m.params.request.url;
     earlier(event);
   };
-  await cdp("Network.enable");
+  // Without copies of the content, which would fill the memory of the browser.
+  await cdp("Network.enable",{maxPostDataSize:0,maxTotalBufferSize:1000000,maxResourceBufferSize:1000000});
   await signIn("alice","alice");
   await until("alice sees her space",`(${entries}).includes("Fixture Alice")`);
   check("address holds no code",await evaluate("location.href")===app);
@@ -207,6 +209,36 @@ try{
   await evaluate(`(()=>{const d=new DataTransfer();${parts([["dropped 1.txt",11],["dropped 2.txt",12]])}
     const e=new DragEvent("drop",{dataTransfer:d,bubbles:true,cancelable:true});document.getElementById("entries").dispatchEvent(e);window.__prevented=e.defaultPrevented;})()`);
   await until("dropped files are uploaded",says("2 files uploaded and verified.",`(${entries}).length===8&&window.__prevented`),40);
+  // A file that does not fit in memory at once, with the connection cut twice.
+  const large=100*1024*1024+7,online=on=>cdp("Network.emulateNetworkConditions",{offline:!on,latency:0,downloadThroughput:on?60*1024*1024:0,uploadThroughput:on?60*1024*1024:0});
+  await evaluate(`(()=>{const block=Uint8Array.from({length:1048573},(_,i)=>(i*131+(i>>7))&255);
+    window.__large=n=>new Blob([...Array(Math.floor(n/block.length)).fill(block),block.subarray(0,n%block.length)]);
+    window.__send=(name,n)=>{const d=new DataTransfer();d.items.add(new File([__large(n)],name));document.getElementById("upload-file").files=d.files;document.getElementById("upload-form").requestSubmit();};})()`);
+  await online(true);
+  await evaluate(`__send("Large.mp4",${large})`);
+  await until("a large upload is running",'document.getElementById("upload-progress").value>20000000',40);
+  await online(false);
+  await until("a lost connection is noticed",`${text}?.startsWith("Connection lost. Trying again")`,40);
+  check("nothing has to be tapped",await evaluate('document.getElementById("upload-resume").hidden&&!document.getElementById("upload-pause").hidden'));
+  await delay(1500);await online(true);
+  await until("a large upload goes on by itself",says("Uploaded and verified: Large.mp4",`(${entries}).length===9`),90);
+  await evaluate('(()=>{const make=URL.createObjectURL;URL.createObjectURL=blob=>{window.__saved=blob;return make.call(URL,blob);};})()');
+  await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:12*1024*1024,uploadThroughput:-1});
+  await enter("Large.mp4");
+  await click("download-plain");
+  await until("a large download is running",`/^Downloading… [2-9][0-9]%/.test(${text})`,40);
+  check("a large download can be cancelled",await evaluate(visible("download-cancel")));
+  // A running download is not cut by the simulated outage above.
+  const cut=promisify(execFile)("docker",["restart","--time","0",process.env.DRIVE_WEB_CONTAINER]);
+  await until("a lost download is noticed",`${text}?.startsWith("Connection lost at")`,40);
+  await cut;
+  await until("a large download goes on by itself",`${text}?.startsWith("Downloaded 105 MB")`,90);
+  await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  check("the large file came back unchanged",await evaluate(`(async()=>{const a=__saved,b=__large(${large});if(a.size!==b.size)return false;
+    for(let i=0;i<a.size;i+=16777216){const [x,y]=await Promise.all([a,b].map(f=>f.slice(i,i+16777216).arrayBuffer().then(v=>crypto.subtle.digest("SHA-256",v))));if(new Uint8Array(x).join()!==new Uint8Array(y).join())return false;}return true;})()`));
+  await evaluate('delete window.__saved;document.getElementById("download-clear").click()');
+  await evaluate('__send("Too much.mp4",400000000)');
+  await until("a file beyond the space limit is refused",`${text}==="There is not enough space left."&&${ready}&&(${entries}).length===9`);
   await click("back");
   await until("back from several files",atRoot);
   await manage("Many","delete-run");
@@ -218,7 +250,7 @@ try{
   await click("trash-close");
   await until("it is listed again",`(${entries}).includes("Many")&&${ready}`);
   await enter("Many");
-  await until("all files came back",`document.getElementById("files-title").textContent==="Many"&&(${entries}).length===8&&${ready}`);
+  await until("all files came back",`document.getElementById("files-title").textContent==="Many"&&(${entries}).length===9&&${ready}`);
   await click("back");
   await until("back in the space",atRoot);
   await enter(folderName);

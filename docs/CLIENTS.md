@@ -39,7 +39,7 @@ Both clients offer [Drive Continuity](CONTINUITY.md), a session-only resume-capa
 
 Both clients include [private local organization and verified text previews](ORGANIZATION.md). No external service is contacted for organization or rendering.
 
-After provider sign-in the web client can also [create folders and upload new files](WORKSPACE.md) of up to 32 MiB, and download files without entering a fingerprint. A pasted token can change data only on a loopback test origin. Android sessions remain read-only.
+After provider sign-in the web client can also [create folders and upload new files](WORKSPACE.md) of up to 2 GiB, and download files without entering a fingerprint. A pasted token can change data only on a loopback test origin. Android sessions remain read-only.
 
 Android verified saving additionally requires a matching reopened document stream after output closure; providers that cannot supply readback are reported as unconfirmed. See [Graph explorer](GRAPH-EXPLORER.md).
 

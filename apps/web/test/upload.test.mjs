@@ -48,16 +48,31 @@ test("network ambiguity resumes only after HEAD and resends remaining bytes",asy
   assert.deepEqual(f.calls.filter(c=>c.o.method==="PATCH").map(c=>[c.o.headers["Upload-Offset"],c.o.body.size]),[["0",chunk],[String(chunk),3],[String(chunk+1),2]]);
   assert.equal(f.calls.filter(c=>c.o.method==="POST").length,1);
 });
-test("lost final receipt reconciles only with earlier validated identity",async()=>{
+test("a lost final receipt is resolved from the folder and the content",async()=>{
   const f=await setup([list(),receipt(),head(0),patch(chunk),()=>{throw Error("network");},tus(404),list([listed]),result()]);
   await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="network");
   await f.client.resumeUpload();
   assert.equal(f.calls.filter(c=>c.o.method==="PATCH").length,2);
   const small=new File(["abc"],"small.txt");
-  const g=await setup([list(),receipt({uploadLength:3}),tus(200,{"Upload-Offset":"0","Upload-Length":"3"}),()=>{throw Error("lost");},tus(404)]);
+  // The only request of a small file: its identity is not known yet.
+  const lost=()=>[list(),receipt({uploadLength:3}),tus(200,{"Upload-Offset":"0","Upload-Length":"3"}),()=>{throw Error("lost");},tus(404)];
+  const found={id,name:"small.txt",size:3,file:{}};
+  const g=await setup([...lost(),list(),list([found]),result(Buffer.from("abc"))]);
   await assert.rejects(g.client.startUpload(space,space,small),e=>e.code==="network");
-  await assert.rejects(g.client.resumeUpload(),e=>e.code==="uncertain");
-  assert.equal(g.client.uploadState().phase,"uncertain");
+  await assert.rejects(g.client.resumeUpload(),e=>e.code==="network");
+  assert.equal((await g.client.resumeUpload()).id,id);
+  assert.equal(g.calls.filter(c=>c.o.method==="PATCH").length,1);
+  // Other content under the name, another size, or nothing at all is not an upload.
+  for(const [replies,code] of [[[list([found]),result(Buffer.from("xyz"))],"integrity"],[[list([{...found,size:4}])],"uncertain"]]){
+    const h=await setup([...lost(),...replies]);
+    await assert.rejects(h.client.startUpload(space,space,small),e=>e.code==="network");
+    await assert.rejects(h.client.resumeUpload(),e=>e.code===code||e.code==="uncertain");
+    assert.equal(h.client.uploadState().phase,"uncertain");
+  }
+  const n=await setup([...lost(),...Array.from({length:5},()=>list())]);
+  await assert.rejects(n.client.startUpload(space,space,small),e=>e.code==="network");
+  for(let i=0;i<4;i++)await assert.rejects(n.client.resumeUpload(),e=>e.code==="network");
+  await assert.rejects(n.client.resumeUpload(),e=>e.code==="uncertain");
 });
 test("cancel is explicit, reconciles HEAD first, requires confirmed DELETE",async()=>{
   const f=await setup([list(),receipt(),head(0),patch(chunk),tus(503),head(chunk),tus(204)]);
@@ -78,7 +93,6 @@ test("invalid origins, names, sizes, prior names and unknown destination refuse 
     await assert.rejects(f.client.startUpload(space,space,new File(["a"],name)),e=>e.code==="invalid");
   }
   await assert.rejects(f.client.startUpload(space,space,new File([],"empty")),e=>e.code==="invalid");
-  await assert.rejects(f.client.startUpload(space,space,new File([new Uint8Array(32*1024*1024+1)],"large")),e=>e.code==="invalid");
   await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="conflict");
   await assert.rejects(f.client.startUpload(space,space+"!other",file),e=>e.code==="denied");
   assert.equal(f.calls.length,2);

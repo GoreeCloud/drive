@@ -112,6 +112,8 @@ test("renewal keeps the account and separates outage from refusal",async()=>{
   await assert.rejects(next(()=>json({error:"invalid_grant"},400)),e=>e.code==="refused");
   await assert.rejects(next(()=>new Response(null,{status:503})),e=>e.code==="network");
   await assert.rejects(next(()=>{throw Error("offline");}),e=>e.code==="network");
+  // An answer that breaks off is an outage, not a refusal.
+  await assert.rejects(next(()=>new Response(new ReadableStream({pull(c){c.error(Error("lost"));}}),{headers:{"Content-Type":"application/json"}})),e=>e.code==="network");
   await assert.rejects(renewSession(config,{...first,refreshToken:null}),e=>e.code==="refused");
 });
 

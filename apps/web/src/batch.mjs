@@ -5,6 +5,10 @@
 export const MAX_FILES=200;
 const READS=3;
 const OPEN=["waiting","held"];
+// Pauses before an interrupted upload goes on by itself, in seconds. Any progress
+// starts the list again. Continuing is safe: the server is asked first how much
+// has arrived, and a file is never started twice.
+export const RETRY_WAITS=[1,2,4,8,15,30,30,60,60,60,60,60];
 
 // Some systems hand over decomposed letters; Drive stores one form.
 function composed(file){
@@ -25,6 +29,7 @@ export function stopBatch(batch){
 export function describe(item,progress=null){
   if(item.state==="waiting")return "Waiting";
   if(item.state==="sending")return progress?.phase==="verify"?"Checking":progress?.total?"Uploading "+Math.floor(100*progress.received/progress.total)+"%":"Uploading";
+  if(item.state==="retrying")return "Connection lost. Trying again…";
   if(item.state==="held")return "Paused";
   if(item.state==="unclear")return "Not confirmed. Check whether it is in the folder.";
   return item.state==="done"?"Uploaded":item.note;
@@ -53,8 +58,8 @@ async function admit({admitted,refresh,signal,wait}){
 }
 // Returns "finished", or "held" when only the user can decide how to go on.
 export async function runBatch(batch,io){
-  const {signal,pending,start,resume,onChange}=io;
-  const set=(item,state,note="")=>{item.state=state;item.note=note;if(!OPEN.includes(state)&&state!=="sending")item.file=null;onChange(item);};
+  const {signal,pending,start,resume,onChange,retryWait}=io;
+  const set=(item,state,note="")=>{item.state=state;item.note=note;if(!OPEN.includes(state)&&!["sending","retrying"].includes(state))item.file=null;onChange(item);};
   for(const item of batch.items){
     if(!OPEN.includes(item.state))continue;
     const open=pending();
@@ -65,14 +70,24 @@ export async function runBatch(batch,io){
       }
       if(signal.aborted)return "held";
     }
-    set(item,"sending");
-    try{await (open?resume():start(item.file));set(item,"done");}
-    catch(error){
-      if(error.code==="session")throw error;
-      const left=pending();
-      if(left){set(item,left.phase==="uncertain"?"unclear":"held",error.message);return "held";}
-      if(signal.aborted){set(item,"waiting");return "held";}
-      set(item,"failed",error.message||"Not uploaded.");
+    let started=!!open,received=open?.received??-1,phase=open?.phase,tries=0;
+    for(;;){
+      set(item,"sending");
+      try{await (started?resume():start(item.file));set(item,"done");break;}
+      catch(error){
+        if(error.code==="session")throw error;
+        const left=pending();
+        if(!left){
+          if(signal.aborted){set(item,"waiting");return "held";}
+          set(item,"failed",error.message||"Not uploaded.");break;
+        }
+        if(left.phase==="uncertain"){set(item,"unclear",error.message);return "held";}
+        if(left.received>received||left.phase!==phase){tries=0;received=left.received;phase=left.phase;}
+        if(signal.aborted||error.code!=="network"||tries>=RETRY_WAITS.length){set(item,"held",error.message);return "held";}
+        set(item,"retrying");started=true;
+        await retryWait(1000*RETRY_WAITS[tries++]);
+        if(signal.aborted){set(item,"held",error.message);return "held";}
+      }
     }
   }
   return "finished";

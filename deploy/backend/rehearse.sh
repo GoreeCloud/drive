@@ -43,7 +43,7 @@ browser() {
 	local provider pin
 	provider="$(compose ps -q provider)"
 	pin="$(docker cp "$provider:/fixture/spki.txt" - | tar -xO)"
-	node browser-rehearsal.mjs "$(docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_edge\").IPAddress}}" "$provider")" "$pin" "$@"
+	DRIVE_WEB_CONTAINER="$(compose ps -q web)" node browser-rehearsal.mjs "$(docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_edge\").IPAddress}}" "$provider")" "$pin" "$@"
 }
 refused() {
 	local name="$1"; shift
@@ -80,6 +80,10 @@ refused "public links" -e OC_DISABLE_NEW_PUBLIC_LINKS=false
 step "start and seed"
 compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase seed
+
+step "a limit for spaces which already exist"
+export DRIVE_SPACE_BYTES=300000000
+compose up -d --no-build --wait backend
 
 step "browser: sign-in and changes"
 compose up -d --no-build --wait web

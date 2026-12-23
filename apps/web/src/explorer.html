@@ -18,7 +18,7 @@
 </header>
 <main class="drive-main">
 <h1 class="gc-display">Files</h1>
-<p class="drive-note">Development version: keep another copy of anything you put here. Files can be up to 32 MiB, and existing files are never replaced.</p>
+<p class="drive-note">Development version: keep another copy of anything you put here. Files can be up to 2 GB, and existing files are never replaced.</p>
 <section id="signin-panel" hidden aria-labelledby="signin-title">
 <h2 id="signin-title" class="gc-section-title">Sign in to your Drive</h2>
 <p>You continue at your identity provider. Drive never sees your password, and signing in again is needed after reloading this page.</p>
@@ -75,7 +75,7 @@
 <section id="download-panel" hidden aria-labelledby="download-title">
 <h3 id="download-title">Download</h3>
 <p id="download-name" class="drive-digest"></p>
-<div class="drive-actions"><button class="gc-button" id="download-plain" type="button">Download</button><button class="gc-button gc-button--quiet" type="button" id="download-clear">Close</button></div>
+<div class="drive-actions"><button class="gc-button" id="download-plain" type="button">Download</button><button class="gc-button gc-button--outline" id="download-cancel" type="button" hidden>Cancel download</button><button class="gc-button gc-button--quiet" type="button" id="download-clear">Close</button></div>
 <div id="download-result" hidden><p class="gc-field__hint">Calculated SHA-256 fingerprint, not compared with anything:</p><code id="download-digest" class="drive-digest"></code></div>
 <details id="download-check"><summary>Compare with a trusted fingerprint</summary>
 <form id="download-form" autocomplete="off">
@@ -97,10 +97,10 @@
 <section id="upload-panel" hidden aria-labelledby="upload-title">
 <h3 id="upload-title">Upload files</h3>
 <form id="upload-form" autocomplete="off">
-<div class="gc-field"><label for="upload-file">Files, up to 32 MiB each</label><input class="gc-input" id="upload-file" type="file" multiple required aria-describedby="upload-help"><span class="gc-field__hint" id="upload-help">You can also drop files on this page.</span></div>
+<div class="gc-field"><label for="upload-file">Files, up to 2 GB each</label><input class="gc-input" id="upload-file" type="file" multiple required aria-describedby="upload-help"><span class="gc-field__hint" id="upload-help">You can also drop files on this page.</span></div>
 <div class="drive-actions"><button class="gc-button" id="upload-start" type="submit">Upload</button><button class="gc-button gc-button--outline" id="upload-resume" type="button" hidden>Resume upload</button><button class="gc-button gc-button--quiet" id="upload-pause" type="button" hidden>Pause upload</button><button class="gc-button gc-button--quiet" id="upload-cancel" type="button" hidden>Cancel upload</button><button class="gc-button" id="upload-check" type="button" hidden>Check folder</button></div>
 </form>
-<p class="gc-field__hint">Keep this page open until the upload is finished. The stored file is read back and compared with yours. With several files, one that cannot be uploaded does not stop the others.</p>
+<p class="gc-field__hint">Keep this page open until the upload is finished. If the connection drops, it goes on by itself. Every stored file is compared with yours. With several files, one that cannot be uploaded does not stop the others.</p>
 <progress class="gc-progress" id="upload-progress" max="1" value="0" aria-label="Upload progress" hidden></progress>
 <p id="upload-status" role="status" aria-live="polite"></p>
 <ul id="upload-list" class="drive-uploads" aria-label="Files in this upload" hidden></ul>

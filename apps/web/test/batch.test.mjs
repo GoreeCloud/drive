@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createBatch,describe,remaining,runBatch,stopBatch,summarize} from "../src/batch.mjs";
+import {RETRY_WAITS,createBatch,describe,remaining,runBatch,stopBatch,summarize} from "../src/batch.mjs";
 const file=(name,size=3)=>new File([new Uint8Array(size)],name);
 const err=(code,message=code)=>Object.assign(Error(message),{code});
 // A stand-in for the signed-in client: a write needs a listing and uses it up.
@@ -12,13 +12,13 @@ function fake(replies={},options={}){
     const next=(replies[name]??[]).shift();
     f.open=null;
     if(!next)return {name};
-    if(next.open)f.open={phase:next.open,name};
+    if(next.open)f.open={phase:next.open,name,received:next.received??0};
     if(next.abort)f.controller.abort();
     throw next.error;
   };
   f.io=()=>({signal:f.controller.signal,pending:()=>f.open,admitted:()=>f.listed,
     refresh:async()=>{f.log.push("list");const e=f.refreshes.shift();if(e)throw e;f.listed=!options.denied;},
-    start:x=>act(x.name,false),resume:()=>act(f.open.name,true),wait:async()=>{},onChange(){}});
+    start:x=>act(x.name,false),resume:()=>act(f.open.name,true),wait:async()=>{},retryWait:async ms=>{f.log.push("wait "+ms/1000);options.waited?.(f);},onChange(){}});
   return f;
 }
 const states=b=>b.items.map(i=>i.state).join();
@@ -37,12 +37,28 @@ test("a refused file does not stop the others",async()=>{
   assert.equal(describe(b.items[1]),"An item with this name already exists.");assert.match(describe(b.items[3]),/Folders cannot/);
   const s=summarize(b);assert.equal(s.kind,"warning");assert.match(s.text,/^2 of 4 files/);
 });
-test("an interrupted file holds the queue and is resumed, not started again",async()=>{
-  const f=fake({b:[{open:"paused",error:err("network","Upload paused.")}]}),b=createBatch([file("a"),file("b"),file("c")]);
+test("a paused file holds the queue and is resumed, not started again",async()=>{
+  const f=fake({b:[{open:"paused",abort:true,error:err("network","Upload paused.")}]}),b=createBatch([file("a"),file("b"),file("c")]);
   assert.equal(await runBatch(b,f.io()),"held");
   assert.equal(states(b),"done,held,waiting");assert.equal(remaining(b),2);
-  f.log=[];assert.equal(await runBatch(b,f.io()),"finished");
+  f.log=[];f.controller=new AbortController();assert.equal(await runBatch(b,f.io()),"finished");
   assert.deepEqual(f.log,["resume b","list","start c"]);assert.equal(states(b),"done,done,done");
+});
+test("a lost connection is continued by itself, for a limited time",async()=>{
+  const lost=received=>({open:"paused",received,error:err("network","Upload paused.")});
+  const f=fake({a:[lost(0),lost(0),lost(5),lost(5)]}),b=createBatch([file("a"),file("b")]);
+  assert.equal(await runBatch(b,f.io()),"finished");
+  // Progress starts the pauses again.
+  assert.deepEqual(f.log,["start a","wait 1","resume a","wait 2","resume a","wait 1","resume a","wait 2","resume a","list","start b"]);
+  const g=fake({a:Array.from({length:99},()=>lost(0))}),c=createBatch([file("a"),file("b")]);
+  assert.equal(await runBatch(c,g.io()),"held");assert.equal(states(c),"held,waiting");
+  assert.equal(g.log.filter(l=>l.startsWith("wait")).length,RETRY_WAITS.length);assert.equal(g.log.filter(l=>l.startsWith("start")).length,1);
+  // A pause while waiting is obeyed, and other errors are not repeated.
+  const h=fake({a:[lost(0)]},{waited:x=>x.controller.abort()}),d=createBatch([file("a")]);
+  assert.equal(await runBatch(d,h.io()),"held");assert.deepEqual(h.log,["start a","wait 1"]);
+  const k=fake({a:[{open:"verify",error:err("denied")}]}),e=createBatch([file("a")]);
+  assert.equal(await runBatch(e,k.io()),"held");assert.deepEqual(k.log,["start a"]);
+  assert.match(describe({state:"retrying"}),/Trying again/);
 });
 test("an unknown result holds the queue and that file is never sent again",async()=>{
   const f=fake({a:[{open:"uncertain",error:err("uncertain")}]}),b=createBatch([file("a"),file("b")]);

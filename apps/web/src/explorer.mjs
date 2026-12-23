@@ -4,6 +4,8 @@ import {createGraphClient} from "./graph.mjs";
 import {organize,favoriteKey,toggleFavorite,summarizeListing,FOLDER_COLORS,setFolderColor,folderColor} from "./organize.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin} from "./workspace.mjs";
+import {MAX_BYTES} from "./integrity.mjs";
+import {formatSize,waitForNetwork} from "./transfer.mjs";
 import {MAX_FILES,createBatch,remaining,stopBatch,describe,summarize,runBatch} from "./batch.mjs";
 import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSignInResponse} from "./signin.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
@@ -17,6 +19,16 @@ let inventory=[], renderEntry=null;
 let searchController=null, uploadController=null;
 // Files waiting in the queue lock the folder like an open transfer does.
 let batch=null;
+// A phone suspends the page, and the transfer with it, when the screen turns off.
+let transferring=false,awake=null;
+async function keepAwake(on=transferring){
+  transferring=on;
+  try{
+    if(on&&(!awake||awake.released)&&document.visibilityState==="visible")awake=await navigator.wakeLock?.request("screen")??null;
+    if(!transferring){const lock=awake;awake=null;await lock?.release();}
+  }catch{}
+}
+document.addEventListener("visibilitychange",()=>{if(transferring)keepAwake();});
 const pendingUpload=()=>client?.uploadState()??(batch?{phase:"paused",total:1,received:0}:null);
 function clearSubtree(){
   searchController?.abort();searchController=null;
@@ -120,14 +132,21 @@ function showEntrance(){
   $("disconnect").textContent=signIn?"Sign out":"Disconnect";
 }
 function openSession(token,writes={}){
-  client=createGraphClient({origin:location.origin,token,...writes});
+  client=createGraphClient({origin:location.origin,token,authorize:currentToken,...writes});
   $("signin-panel").hidden=true;$("connect-panel").hidden=true;$("file-panel").hidden=false;showSpaces();
 }
 function scheduleRenewal(delay=account.renewAt-Date.now()){
   clearTimeout(renewal);
   if(account.refreshToken)renewal=setTimeout(renew,Math.max(0,delay));
 }
-async function renew(){
+let renewing=null;
+const renew=()=>renewing??=renewOnce().finally(()=>{renewing=null;});
+// A request made after an outage first waits for a token that is still valid.
+async function currentToken(){
+  if(account?.refreshToken&&Date.now()+2000>=account.expiresAt)await renew();
+  return !account?.refreshToken||Date.now()<account.expiresAt;
+}
+async function renewOnce(){
   const active=client,current=account;
   try{
     const next=await renewSession(signIn,current);
@@ -135,8 +154,8 @@ async function renew(){
     active.replaceToken(next.accessToken);account=next;scheduleRenewal();
   }catch(error){
     if(client!==active||account!==current)return;
-    // Keep trying while the current token is still valid.
-    if(error.code==="network"&&Date.now()+5000<current.expiresAt)scheduleRenewal(5000);
+    // Only the provider ends a session, a lost connection does not.
+    if(error.code==="network")scheduleRenewal(5000);
     else reset("Your session ended. Sign in again.");
   }
 }
@@ -286,7 +305,7 @@ function showFolder() {
     inventory=records;
     renderEntry=record=>{
       const traversable=record.kind==="folder"&&!stack.some(s=>s.id===record.id)&&stack.length<64;
-      row(record,record.kind==="file"?(record.size===null?"File":record.size.toLocaleString()+" bytes"):record.kind==="folder"?"Folder":"Unsupported item",
+      row(record,record.kind==="file"?(record.size===null?"File":formatSize(record.size)):record.kind==="folder"?"Folder":"Unsupported item",
         traversable?()=>{stack.push({id:record.id,name:record.name});showFolder();}:
         client.canDownload(selected.id,record.id)?()=>selectDownload(record):null);
     };repaint();
@@ -314,7 +333,7 @@ function selectDownload(record) {
   selectedFile={spaceId:space.id,record};
   $("download-name").textContent=record.name;
   $("download-panel").hidden=false;
-  $("download-resume").hidden=record.size===0;
+  $("download-resume").hidden=record.size===0;$("download-check").hidden=record.size>MAX_BYTES;
   $("download-plain").focus();
   status("Ready to download.");
 }
@@ -337,11 +356,18 @@ async function performDownload(mode){
   clearPreview();clearDigest();
   if(downloadUrl)URL.revokeObjectURL(downloadUrl);
   downloadUrl=null;$("download-save").hidden=true;$("download-save").removeAttribute("href");
-  transferController=resumable?new AbortController():null;
+  const large=plain&&selection.record.size>MAX_BYTES;
+  transferController=resumable||large?new AbortController():null;$("download-cancel").hidden=!large;if(large)keepAwake(true);
   $("download-pause").hidden=!resumable;
+  let shown=-1;
   busy=true;controls();status(plain?"Downloading…":"Downloading and verifying…");
   try {
-    const result=plain?await active.download(selection.spaceId,selection.record.id):resumable
+    const result=plain?await active.download(selection.spaceId,selection.record.id,transferController?.signal,progress=>{
+        if(current!==generation||client!==active)return;
+        if(progress.waiting){shown=-1;status("Connection lost at "+formatSize(progress.received)+". Trying again…","warning");return;}
+        const percent=Math.floor(100*progress.received/progress.total);
+        if(percent!==shown){shown=percent;status("Downloading… "+percent+"% of "+formatSize(progress.total));}
+      }):resumable
       ?await active.resumeVerified(selection.spaceId,selection.record.id,expected,transferController.signal,progress=>{
         if(current===generation&&client===active)status("Drive Continuity: "+progress.received.toLocaleString()+" / "+progress.total.toLocaleString()+" bytes");
       })
@@ -353,9 +379,9 @@ async function performDownload(mode){
     save.href=downloadUrl;save.download=safeDownloadName(selection.record.name);save.hidden=false;
     $("download-resume").textContent="Resume-capable transfer";
     if(plain){
-      $("download-digest").textContent=result.digest;$("download-result").hidden=false;save.click();
-      status("Downloaded "+result.bytes.toLocaleString()+" bytes.","positive");
-    }else status("Verified "+result.bytes.toLocaleString()+" bytes. Ready to save.","positive");
+      if(result.digest){$("download-digest").textContent=result.digest;$("download-result").hidden=false;}
+      save.click();status("Downloaded "+formatSize(result.bytes)+".","positive");
+    }else status("Verified "+formatSize(result.bytes)+". Ready to save.","positive");
   } catch(error) {
     if(current!==generation||client!==active)return;
     if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
@@ -363,13 +389,15 @@ async function performDownload(mode){
     else $("download-resume").textContent="Resume-capable transfer";
     status(error.message||"Download failed.","negative");
   } finally {
-    if(current===generation&&client===active){transferController=null;$("download-pause").hidden=true;busy=false;controls();}
+    if(current===generation&&client===active){transferController=null;$("download-pause").hidden=true;$("download-cancel").hidden=true;busy=false;controls();}
+    if(large)keepAwake(false);
   }
 }
 $("download-form").addEventListener("submit",event=>{event.preventDefault();performDownload("verify");});
 $("download-plain").addEventListener("click",()=>performDownload("plain"));
 $("download-resume").addEventListener("click",()=>{if($("download-form").reportValidity())performDownload("resume");});
 $("download-pause").addEventListener("click",()=>transferController?.abort());
+$("download-cancel").addEventListener("click",()=>transferController?.abort());
 
 for(const id of ["folder-search","folder-type","folder-sort","folder-favorites"])$(id).addEventListener(id==="folder-search"?"input":"change",()=>{if(!busy)repaint();});
 $("clear-filters").addEventListener("click",()=>{if(!busy&&renderEntry){resetFilters();repaint();$("folder-search").focus();}});
@@ -433,7 +461,7 @@ function renderTrash(entries){
     const line=document.createElement("div");line.className="drive-entry";
     const title=document.createElement("span");title.textContent=entry.name;title.dir="auto";
     const meta=document.createElement("span");meta.className="gc-field__hint";meta.dir="auto";
-    meta.textContent=[entry.folder?"Folder":entry.size===null?"File":entry.size.toLocaleString()+" bytes","from "+[stack[0]?.name,...entry.parents].join(" / "),"deleted "+new Date(entry.deleted).toLocaleString()].join(" · ");
+    meta.textContent=[entry.folder?"Folder":entry.size===null?"File":formatSize(entry.size),"from "+[stack[0]?.name,...entry.parents].join(" / "),"deleted "+new Date(entry.deleted).toLocaleString()].join(" · ");
     const restore=document.createElement("button");restore.type="button";restore.className="gc-button gc-button--outline";restore.textContent="Restore";
     restore.setAttribute("aria-label","Restore "+entry.name);restore.addEventListener("click",()=>useTrash("Restoring…",entry));
     line.append(title,meta,restore);return line;
@@ -552,13 +580,13 @@ async function performUpload(mode){
   clearDownload();clearSubtree();busy=true;
   const controller=new AbortController(),{signal}=controller,total=queue.items.length;
   if(mode!=="cancel")uploadController=controller;
-  controls();$("upload-status").textContent=mode==="cancel"?"Cancelling upload…":"Preparing upload…";
+  keepAwake(true);controls();$("upload-status").textContent=mode==="cancel"?"Cancelling upload…":"Preparing upload…";
   let sending=null,result="finished",problem="";
   const progress=p=>{
     if(!still())return;
     uploadControls();if(sending)updateBatch(sending,p);
     $("upload-status").textContent=(total>1?queue.items.indexOf(sending)+1+" of "+total+" · "+p.name+": ":"")+
-      (p.phase==="verify"?"Verifying stored content…":p.received.toLocaleString()+" / "+p.total.toLocaleString()+" bytes");
+      (p.phase==="verify"?"Verifying stored content…":formatSize(p.received)+" of "+formatSize(p.total));
   };
   try{
     if(mode==="cancel"){
@@ -568,7 +596,13 @@ async function performUpload(mode){
       admitted:()=>active.canUpload(selected.id,folder.id),refresh:()=>active.listChildren(selected.id,folder.id,signal),
       start:file=>active.startUpload(selected.id,folder.id,file,signal,progress),resume:()=>active.resumeUpload(signal,progress),
       wait:()=>new Promise(resolve=>setTimeout(resolve,1000)),
-      onChange(item){if(!still())return;sending=item.state==="sending"?item:null;updateBatch(item);uploadControls();}});
+      retryWait:ms=>waitForNetwork(ms,signal),
+      onChange(item){
+        if(!still())return;
+        sending=item.state==="sending"?item:null;updateBatch(item);uploadControls();
+        if(item.state==="retrying"){$("upload-status").textContent=describe(item);status(describe(item)+" You can also pause the upload.","warning");}
+        else if(item.state==="sending"&&$("graph-status").dataset.kind==="warning")status("Uploading…");
+      }});
   }catch(e){
     if(!still())return;
     if(e.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
@@ -578,6 +612,7 @@ async function performUpload(mode){
     if(item&&active.uploadState()?.phase==="uncertain")item.state="unclear";
   }finally{
     if(still()){uploadController=null;busy=false;controls();}
+    keepAwake(false);
   }
   if(!still())return;
   if(result==="held"){

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {checkIntegrity, MAX_BYTES} from "./integrity.mjs";
 import {createUploadEngine} from "./upload.mjs";
+import {MAX_TRANSFER,CHECKSUM_QUERY,createChecksum,createBreather,createCollector,parseChecksum,waitForNetwork} from "./transfer.mjs";
 import {createContinuity} from "./continuity.mjs";
 import {createManager} from "./manage.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
@@ -20,6 +21,8 @@ function continuation(value) {
 const ID = /^[A-Za-z0-9_$!.@+-]{1,512}$/;
 const TOKEN = /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/;
 const MAX_PROCESSING_WAITS=20;
+// Pauses before an interrupted download asks for the rest, in seconds.
+const DOWNLOAD_WAITS=[1,2,4,8,15,30,30,60,60,60];
 // Allowance for moving content on a slow connection (64 KiB per second), on top
 // of the fixed limit for an answer to start.
 const transferTime=bytes=>15000+Math.ceil(bytes/65.536);
@@ -102,7 +105,7 @@ async function readJSON(response) {
     reader.releaseLock();
   }
 }
-export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500, parseTrash}) {
+export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500, parseTrash, authorize=null}) {
   let base;
   try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
@@ -125,8 +128,15 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     busy=true;
     try { return await action(); } finally { busy=false; }
   }
+  // The token may have expired while the device was offline or asleep.
+  async function authorized(){
+    const ready=await authorize();
+    if(closed)fail("session","Session is closed.");
+    if(!ready)fail("network","The sign-in could not be renewed yet.");
+  }
   async function requestResponse(path, signal, binary=false, range=null, size=0) {
     if (closed) fail("session","Session is closed.");
+    if(authorize)await authorized();
     const url=new URL((binary?"":PREFIX)+path,base);
     // The answer must start in time; its content may then take longer.
     const answer=new AbortController(),timer=setTimeout(()=>answer.abort(),15000);
@@ -216,6 +226,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     uploadGuard(signal);
     const url=new URL(path,base);
     if(url.origin!==origin)fail("invalid","Unexpected transfer destination.");
+    if(auth&&authorize){await authorized();uploadGuard(signal);}
     const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(transferTime(body?.size??0)),...(signal?[signal]:[])]);
     let r;
     try{r=await fetcher(url.href,{method,body,headers:{...(auth?{Accept:"application/json"}:{}),...headers,...(auth?{Authorization:"Bearer "+secret}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});}
@@ -263,6 +274,30 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     }catch(e){if(e instanceof GraphError)throw e;fail("network","Upload readback interrupted.");}
     finally{try{await reader.cancel();}catch{}reader.releaseLock();}
   }
+  // The checksum the server stores for a file, or null while it has none.
+  async function storedChecksum(id,signal){
+    const response=await uploadRequest("/dav/spaces/"+encodeURIComponent(id),{method:"PROPFIND",signal,auth:true,body:CHECKSUM_QUERY,headers:{Depth:"0","Content-Type":"application/xml"}});
+    const length=Number(response.headers.get("content-length")??0);
+    if(response.status!==207||length>65536){
+      try{await response.body?.cancel();}catch{}
+      if([207,403,404].includes(response.status))fail("denied","The stored file could not be checked.");
+      if(response.status===425)return null;
+      fail("network","The stored file could not be checked.");
+    }
+    let text;try{text=await response.text();}catch{fail("network","The stored file could not be checked.");}
+    return parseChecksum(text,id);
+  }
+  // A large file takes longer to be processed.
+  async function processedChecksum(id,size,signal){
+    for(let left=MAX_PROCESSING_WAITS+Math.ceil(size/33554432);;left--){
+      const found=await storedChecksum(id,signal);
+      if(found)return found;
+      if(left<=0)fail("network","The file is still being processed; try again shortly.");
+      const stop=AbortSignal.any([session.signal,...(signal?[signal]:[])]);
+      await waitForNetwork(processingDelay,stop,{});
+      uploadGuard(signal);
+    }
+  }
   const manager=createManager({origin,request:uploadRequest,list:readChildren,readDelay:2*processingDelay,...(parseTrash?{parse:parseTrash}:{})});
   // Admit one listed item of the open folder for a change. Any attempt ends the
   // admission of this listing: only a new one admits further changes.
@@ -273,16 +308,65 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     const {records}=currentFolder;
     return {item,records,begin(){currentFolder=null;files.clear();clearContinuity();}};
   }
-  const upload=createUploadEngine({request:uploadRequest,list:readChildren,readback:uploadReadback,guard:uploadGuard});
+  const upload=createUploadEngine({request:uploadRequest,list:readChildren,readback:uploadReadback,checksum:processedChecksum,guard:uploadGuard});
   // Without a trusted fingerprint only the identity and size are checked, and
   // the calculated fingerprint is returned for the user to compare.
-  async function readFile(spaceId,itemId,expected,signal){
+  // Files over MAX_BYTES are taken in pieces, continue after an interruption, and
+  // are compared with the server's checksum instead of a fingerprint.
+  async function readLarge(size,itemId,signal,onProgress){
+    const path="/dav/spaces/"+encodeURIComponent(itemId),sum=createChecksum(),content=createCollector(),breathe=createBreather();
+    let total=0,etag=null,failures=0;
+    while(total<size){
+      const before=total;let reader=null;
+      try{
+        const {response,requestSignal}=await requestResponse(path,signal,true,{start:total,end:size-1,etag},size-total);
+        const h=response.headers,version=h.get("etag"),declared=h.get("content-length");
+        const problem=h.get("oc-fileid")!==itemId?"Download resource identity differs.":
+          h.get("content-range")!=="bytes "+total+"-"+(size-1)+"/"+size||(declared!==null&&Number(declared)!==size-total)?"Download size differs from inventory.":
+          !version||(etag!==null&&version!==etag)?"The file changed during the download. Start again.":!response.body?"Missing download body.":"";
+        if(problem){try{await response.body?.cancel();}catch{}fail("invalid",problem);}
+        // A weak version cannot be continued.
+        etag=version;reader=response.body.getReader();
+        for(;;){
+          let part;try{part=await reader.read();}catch{fail(closed?"session":"network","Download interrupted.");}
+          if(closed)fail("session","Session closed.");
+          if(requestSignal.aborted)fail("network","Download interrupted.");
+          if(part.done)break;
+          if(total+part.value.byteLength>size)fail("invalid","Download exceeds expected size.");
+          total+=part.value.byteLength;sum.update(part.value);content.add(part.value);onProgress(Object.freeze({received:total,total:size}));
+          await breathe();
+        }
+        if(total<size)fail("network","Download interrupted.");
+      }catch(error){
+        if(signal?.aborted&&!closed)fail("cancelled","Download cancelled.");
+        if(error.code!=="network"||(total&&!/^"/.test(etag??"")))throw error;
+        failures=total>before?0:failures;
+        if(failures>=DOWNLOAD_WAITS.length)throw error;
+        onProgress(Object.freeze({received:total,total:size,waiting:true}));
+        await waitForNetwork(DOWNLOAD_WAITS[failures++]*2*processingDelay,AbortSignal.any([session.signal,...(signal?[signal]:[])]));
+        if(closed)fail("session","Session closed.");
+        if(signal?.aborted)fail("cancelled","Download cancelled.");
+      }finally{
+        if(reader){try{await reader.cancel();}catch{}reader.releaseLock();}
+      }
+    }
+    // Without a stored checksum there is nothing to compare with.
+    let stored=null;
+    try{stored=await storedChecksum(itemId,signal);}catch(error){if(error.code==="session"||closed)throw error;}
+    if(stored&&stored!==sum.hex())fail("integrity","The downloaded file is damaged and was not saved. Download it again.");
+    return {blob:content.finish("application/octet-stream"),digest:null,bytes:total};
+  }
+  async function readFile(spaceId,itemId,expected,signal,onProgress=()=>{}){
       clearContinuity();
       validId(spaceId); validId(itemId);
       if(expected!==null && (typeof expected!=="string" || !/^[a-fA-F0-9]{64}$/.test(expected)))
         fail("invalid","A trusted SHA-256 fingerprint is required.");
       const file=files.get(itemId);
       if(!file || file.spaceId!==spaceId) fail("denied","Choose an eligible file in the current folder.");
+      if(file.size>MAX_BYTES){
+        if(expected!==null)fail("invalid","Fingerprints can be compared for files up to 32 MiB.");
+        return readLarge(file.size,itemId,signal,onProgress);
+      }
       const path="/dav/spaces/"+encodeURIComponent(itemId);
       const {response,requestSignal}=await requestResponse(path,signal,true,null,file.size);
       const rejectBody=async(message)=>{
@@ -365,7 +449,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       for(const entry of newFolders) scope.add(entry.id);
       for(const entry of records) {
         // Only files in the currently displayed directory, with full matching space identity.
-        if(entry.kind==="file" && entry.size!==null && entry.size<=MAX_BYTES &&
+        if(entry.kind==="file" && entry.size!==null && entry.size<=MAX_TRANSFER &&
            /^[^$!]+\$[^$!]+$/.test(spaceId) &&
            entry.id.startsWith(spaceId+"!") && entry.id.slice(spaceId.length+1).length>0 &&
            !/[$!]/.test(entry.id.slice(spaceId.length+1)))
@@ -563,7 +647,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
         throw error;
       }
     }); },
-    async download(spaceId,itemId,signal) { return serial(()=>readFile(spaceId,itemId,null,signal)); },
+    async download(spaceId,itemId,signal,onProgress) { return serial(()=>readFile(spaceId,itemId,null,signal,onProgress)); },
     async downloadVerified(spaceId,itemId,expected,signal) { return serial(()=>readFile(spaceId,itemId,expected??"",signal)); }
   });
 }

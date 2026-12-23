@@ -104,6 +104,8 @@ export async function renewSession(config,current,{fetcher=(...a)=>fetch(...a),n
   try{response=await oauth.refreshTokenGrantRequest(config.as,client,oauth.None(),current.refreshToken,options(fetcher));}
   catch{fail("network","The provider is not reachable.");}
   if(response.status===429||response.status>=500)fail("network","The provider is not available.");
+  // An answer that broke off says nothing about the session.
+  try{await response.clone().arrayBuffer();}catch{fail("network","The provider is not reachable.");}
   let result;
   try{result=await oauth.processRefreshTokenResponse(config.as,client,response);}
   catch{fail("refused","The provider ended the session.");}
