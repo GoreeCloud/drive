@@ -146,14 +146,21 @@ export function createUploadEngine({origin,request,list,readback,checksum,guard}
       if(!replace&&records.some(r=>nameKey(r.name)===nameKey(name)))fail("conflict","An item with this name already exists.");
       const large=file.size>MAX_BYTES,digest=large?null:(await checkIntegrity(file)).digest;
       guard(signal);
-      // Invalidate admission before POST. An uncertain POST is never retried.
+      // Invalidate admission before POST. It is not repeated here: the folder has to
+      // be read again first, see "unsent" below.
       const a={space,parent,name,size:file.size,file,digest,previous:new Set(records.map(r=>r.id)),offset:0,attempted:0,id:replace?.id??null,replace,path:null,phase:"initiating",
         sum:large?createChecksum():null,summed:0,chunk:CHUNK,looks:0};
       active=a;invalidate();emit(onProgress);
+      // No content is sent before the server answered, so a lost answer leaves at most
+      // an empty session, which expires. The upload may then be started once more.
+      const begin=async(path,options)=>{
+        try{return await request(path,{method:"POST",signal,auth:true,...options});}
+        catch(e){if(e.code!=="network")throw e;discard();throw Object.assign(new UploadError("network","The upload could not be started. Nothing was sent."),{unsent:true});}
+      };
       try{
         if(replace){
           // Refused if the file is not the one any more that was on the screen.
-          const response=await request("/dav/spaces/"+encodeURIComponent(parent),{method:"POST",signal,auth:true,
+          const response=await begin("/dav/spaces/"+encodeURIComponent(parent),{
             headers:{"Tus-Resumable":TUS,"Upload-Length":String(a.size),"Upload-Metadata":"filename "+base64(name),"If-Match":replace.version}});
           try{await response.body?.cancel();}catch{}
           if([400,403,404,409,412,413,423,425,501,507].includes(response.status)){discard();
@@ -165,7 +172,7 @@ export function createUploadEngine({origin,request,list,readback,checksum,guard}
           a.path=target.pathname;
         }else{
           const path="/graph/v1.0/drives/"+encodeURIComponent(space)+"/items/"+encodeURIComponent(parent)+"/createUploadSession";
-          const response=await request(path,{method:"POST",signal,auth:true,headers:{"Content-Type":"application/json","If-None-Match":"*"},body:JSON.stringify({item:{name,fileSize:a.size,"@microsoft.graph.conflictBehavior":"fail"}})});
+          const response=await begin(path,{headers:{"Content-Type":"application/json","If-None-Match":"*"},body:JSON.stringify({item:{name,fileSize:a.size,"@microsoft.graph.conflictBehavior":"fail"}})});
           if(response.status!==200){
             try{await response.body?.cancel();}catch{}
             if([400,403,404,412,501,507].includes(response.status)){discard();
@@ -180,7 +187,7 @@ export function createUploadEngine({origin,request,list,readback,checksum,guard}
         a.phase="paused";
       }catch(e){
         if(active===a){a.phase="uncertain";a.file=null;a.path=null;}
-        if(e.code==="conflict"||e.code==="denied"||e.code==="session")throw e;
+        if(e.unsent||e.code==="conflict"||e.code==="denied"||e.code==="session")throw e;
         uncertain();
       }
       return run(a,signal,onProgress);

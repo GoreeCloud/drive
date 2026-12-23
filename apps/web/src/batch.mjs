@@ -6,7 +6,7 @@ export const MAX_FILES=2000;
 const OPEN=["waiting","held"];
 // Pauses before an interrupted upload goes on by itself, in seconds. Any progress
 // starts the list again. Continuing is safe: the server is asked first how much
-// has arrived, and a file is never started twice.
+// has arrived. A file is only started again if none of it was sent.
 export const RETRY_WAITS=[1,2,4,8,15,30,30,60,60,60,60,60];
 
 // Some systems hand over decomposed letters; Drive stores one form.
@@ -85,6 +85,16 @@ export async function runBatch(batch,io){
         const left=pending();
         if(!left){
           if(signal.aborted){set(item,"waiting");return "held";}
+          // Not started at all. The folder is read again first, as before every start.
+          if(error.unsent){
+            if(tries>=RETRY_WAITS.length){set(item,"held",error.message);return "held";}
+            set(item,"retrying");await retryWait(1000*RETRY_WAITS[tries++]);
+            if(signal.aborted){set(item,"waiting");return "held";}
+            try{target=await place(item,io);}
+            catch(again){if(again.code==="session")throw again;set(item,"failed",again.message||"Not uploaded.");break;}
+            if(target===null||signal.aborted){if(item.state!=="waiting")set(item,"held",error.message);return "held";}
+            started=false;continue;
+          }
           set(item,"failed",error.message||"Not uploaded.");break;
         }
         if(left.phase==="uncertain"){set(item,"unclear",error.message);return "held";}

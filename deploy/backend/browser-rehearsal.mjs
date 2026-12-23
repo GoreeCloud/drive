@@ -189,6 +189,25 @@ try{
 
   const partial='(p=>!p.hidden&&p.value>0&&p.value<p.max)(document.getElementById("upload-progress"))';
   await speed(6*1024*1024);
+  // The server gets the request that starts an upload, but its answer is lost.
+  let dropped=0;const before=socket.onmessage;
+  socket.onmessage=event=>{
+    const m=JSON.parse(event.data);
+    if(m.method==="Fetch.requestPaused"){
+      const {requestId,request}=m.params;
+      if(request.method==="POST"&&m.params.responseStatusCode===200&&dropped<2){dropped++;cdp("Fetch.failRequest",{requestId,errorReason:"ConnectionReset"});}else cdp("Fetch.continueRequest",{requestId});
+    }
+    before(event);
+  };
+  await cdp("Fetch.enable",{patterns:[{urlPattern:"*createUploadSession",requestStage:"Response"}]});
+  await upload("started again.txt",700);
+  await until("an upload whose start got lost is started again by itself",says("Uploaded and verified: started again.txt",`(${entries}).filter(n=>n==="started again.txt").length===1`),40);
+  check("two answers were lost",dropped===2,dropped);
+  await cdp("Fetch.disable");socket.onmessage=before;
+  await manage("started again.txt","delete");await until("it is moved away again",says("Moved to trash: started again.txt"));
+  await click("open-trash");await until("it is in the trash alone",says("1 item in the trash."));
+  await evaluate(`document.querySelector('#trash-entries button[aria-label^="Delete forever"]').click()`);await click("trash-purge");await until("and gone for good",says("Deleted forever: started again.txt",visible("trash-empty")));
+  await click("back");await until("the folder is open again",`${title}==="${folderName}"&&${ready}`);
   await upload("cancelled.bin",size);
   await until("upload reports progress",partial);
   await click("upload-pause");
@@ -552,6 +571,9 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await click("go-shared");await until("bob sees who shares what",`${title}==="Shared with me"&&(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can view"&&${ready}`);
     await enter("For Bob");await until("bob looks inside",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}&&!${visible("new-button")}`);
     await enter("note.txt");await click("download-plain");await until("bob gets the content",`document.getElementById("download-digest").textContent==="${digestOf(4000)}"`);await click("download-clear");
+    // The entry of a closed dialog is still ahead in the history. Reaching it must not
+    // cost a step on the way back.
+    await delay(400);await evaluate("history.forward()");await delay(400);
     await enter("Inner");await until("and further inside",`${title}==="Inner"&&${ready}&&!${visible("new-button")}`);
     await back();await until("back",`${title}==="For Bob"&&${ready}`);await back();await until("and to the list",`${title}==="Shared with me"&&${ready}`);
     // What the page does not offer, the server refuses as well.

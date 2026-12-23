@@ -39,6 +39,8 @@ Uploads use the same rule. The downstream [exclusive upload admission patch](EXC
 
 A file up to 32 MiB is read back completely and compared by SHA-256. A larger one is read, sent and summed piece by piece, so it never has to fit in memory. Its Adler-32 checksum is compared with the one the server calculated from the content it received. That finds accidental damage without downloading the file again. It is no protection against a server that lies.
 
+If the answer to the request that starts an upload is lost, nothing of the file was sent. The folder is read again and the upload is started anew, with the pauses below; the empty session on the server expires.
+
 A lost connection is continued by itself: after 1, 2, 4, 8, 15, 30, 30 and then every 60 seconds, twelve times without progress, or at once when the device is online or the page is visible again. The server is asked first how much has arrived. After that the queue waits for **Resume upload**. The screen is kept on while a transfer runs, where the browser allows it. If the answer to the only request of a small file is lost, the new file in the folder is identified by its name, size and content.
 
 The sign-in is renewed before a request that would use an expired token. An outage does not end the session; only the provider does.

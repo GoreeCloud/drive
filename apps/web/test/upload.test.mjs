@@ -98,7 +98,7 @@ test("invalid origins, names, sizes, prior names and unknown destination refuse 
   assert.equal(f.calls.length,2);
 });
 test("untrusted initiation receipts never cause transfer or repeated POST",async()=>{
-  for(const r of [receipt({uploadUrl:"https://other.invalid/data/a.b.c"}),receipt({uploadUrl:"/data/a.b.c?x"}),receipt({uploadUrl:"/data/a.b.c\n"}),receipt({protocol:"simple"}),receipt({uploadLength:1}),new Response('{"uploadUrl":"/data/a.b.c","uploadUrl":"/data/d.e.f","protocol":"tus","uploadLength":'+bytes.length+'}',{headers:{"Content-Type":"application/json"}}),()=>{throw Error("lost");}]){
+  for(const r of [receipt({uploadUrl:"https://other.invalid/data/a.b.c"}),receipt({uploadUrl:"/data/a.b.c?x"}),receipt({uploadUrl:"/data/a.b.c\n"}),receipt({protocol:"simple"}),receipt({uploadLength:1}),new Response('{"uploadUrl":"/data/a.b.c","uploadUrl":"/data/d.e.f","protocol":"tus","uploadLength":'+bytes.length+'}',{headers:{"Content-Type":"application/json"}})]){
     const f=await setup([list(),r]);
     await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="uncertain");
     assert.equal(f.client.uploadState().phase,"uncertain");
@@ -106,6 +106,16 @@ test("untrusted initiation receipts never cause transfer or repeated POST",async
     await assert.rejects(f.client.startUpload(space,space,file));
     assert.equal(f.calls.length,3);
   }
+});
+test("a lost answer to the initiation leaves nothing behind and needs a new listing",async()=>{
+  const f=await setup([list(),()=>{throw Error("lost");},list(),receipt(),head(0),patch(chunk),patch(bytes.length),list([listed]),result()]);
+  await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="network"&&e.unsent===true);
+  assert.equal(f.client.uploadState(),null);assert.equal(f.calls.filter(c=>c.o.method==="PATCH").length,0);
+  assert.equal(f.client.canUpload(space,space),false);await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="denied");
+  await f.client.listChildren(space,space);assert.equal((await f.client.startUpload(space,space,file)).id,id);
+  // Once content is on its way, a lost answer is never a reason to start again.
+  const g=await setup([list(),receipt(),head(0),()=>{throw Error("lost");}]);
+  await assert.rejects(g.client.startUpload(space,space,file),e=>e.code==="network"&&!e.unsent);assert.equal(g.client.uploadState().phase,"paused");
 });
 test("conflicting initiation does not retain a capability",async()=>{
   const f=await setup([list(),tus(412)]);
@@ -196,7 +206,7 @@ test("a virtual space takes no uploads or folders",async()=>{
   assert.equal(calls.length,2);
 });
 test("an unknown outcome is dismissed only explicitly, and writing needs a new listing",async()=>{
-  const f=await setup([list(),()=>{throw Error("lost");},list([listed])]);
+  const f=await setup([list(),receipt({protocol:"simple"}),list([listed])]);
   assert.equal(f.client.dismissUpload(),false);
   await assert.rejects(f.client.startUpload(space,space,file),e=>e.code==="uncertain");
   assert.equal(f.client.dismissUpload(),true);assert.equal(f.client.uploadState(),null);

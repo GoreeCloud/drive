@@ -369,6 +369,7 @@ addEventListener("popstate",async event=>{
   if(target.view===at.view){
     at=target;
     if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="select-bar")endSelection();else $(open).hidePopover();}
+    if(!open)overlayChanged();
     return;
   }
   const view=views.get(target.view);
@@ -386,6 +387,8 @@ addEventListener("popstate",async event=>{
     else if(view.space){space=view.space===home||view.space.id===home?.id?home:view.space;stack=[...view.stack];await showFolder();}
     else await showSpaces();
   }finally{returning=false;}
+  // The entry of something that is closed by now takes no extra step.
+  overlayChanged();
 });
 async function load(title,fn,render,collectionNext=null) {
   if(!client || busy || pendingUpload()) return;

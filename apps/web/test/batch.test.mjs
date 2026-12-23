@@ -48,6 +48,22 @@ test("a paused file holds the queue and is resumed, not started again",async()=>
   f.log=[];f.controller=new AbortController();assert.equal(await runBatch(b,f.io()),"finished");
   assert.deepEqual(f.log,["resume b","list","start c"]);assert.equal(states(b),"done,done,done");
 });
+test("a start that never reached the server is repeated after a new listing",async()=>{
+  const unsent=()=>({error:Object.assign(err("network","The upload could not be started."),{unsent:true})});
+  const f=fake({a:[unsent(),unsent()]}),b=createBatch([{file:file("a"),folders:["Trip"]},file("b")]);
+  assert.equal(await runBatch(b,f.io()),"finished");assert.equal(states(b),"done,done");
+  assert.deepEqual(f.log,["open Trip","start a","wait 1","open Trip","list","start a","wait 2","open Trip","list","start a","list","start b"]);
+  const g=fake({a:Array.from({length:99},unsent)}),c=createBatch([file("a"),file("b")]);
+  assert.equal(await runBatch(c,g.io()),"held");assert.equal(states(c),"held,waiting");assert.equal(g.log.filter(l=>l.startsWith("start")).length,RETRY_WAITS.length+1);
+  // Continued by the person later on, it starts anew.
+  const h=fake();h.listed=false;assert.equal(await runBatch(c,h.io()),"finished");assert.equal(states(c),"done,done");
+  const p=fake({a:[unsent()]},{waited:x=>x.controller.abort()}),d=createBatch([file("a")]);
+  assert.equal(await runBatch(d,p.io()),"held");assert.equal(states(d),"waiting");
+  // What the new listing says counts: the name may be taken, or the folder closed.
+  const t=fake({a:[unsent(),{error:err("conflict","An item with this name already exists.")}]}),e=createBatch([file("a")]);
+  assert.equal(await runBatch(e,t.io()),"finished");assert.equal(states(e),"failed");
+  const n=fake({a:[unsent()]},{denied:true}),k=createBatch([file("a")]);assert.equal(await runBatch(k,n.io()),"finished");assert.equal(states(k),"failed");
+});
 test("a lost connection is continued by itself, for a limited time",async()=>{
   const lost=received=>({open:"paused",received,error:err("network","Upload paused.")});
   const f=fake({a:[lost(0),lost(0),lost(5),lost(5)]}),b=createBatch([file("a"),file("b")]);
