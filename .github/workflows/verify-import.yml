@@ -334,7 +334,7 @@ jobs:
           GOPROXY: 'off'
           GOSUMDB: 'off'
           GOTOOLCHAIN: local
-        run: go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivedeploy ./opencloud/pkg/command ./services/proxy/...
+        run: go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivedeploy ./opencloud/pkg/command ./services/proxy/... ./services/search/pkg/service/grpc/...
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'

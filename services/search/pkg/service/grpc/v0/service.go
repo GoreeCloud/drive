@@ -51,6 +51,9 @@ func NewHandler(opts ...Option) (searchsvc.SearchProviderHandler, error) {
 		return nil, err
 	}
 
+	// a result which is asked for again and again would never expire otherwise
+	cache.SkipTTLExtensionOnHit(true)
+
 	tokenManager, err := jwt.New(map[string]any{
 		"secret":  options.JWTSecret,
 		"expires": int64(24 * 60 * 60),

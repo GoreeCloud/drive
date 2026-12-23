@@ -21,3 +21,7 @@ Both clients send If-Match and If-Range on resumed ranges; an HTTP 412 invalidat
 ## Rollback
 
 The change is restricted to the named downstream vendor files, tests, CI step and documentation. Revert the reviewed patch through normal source controls if incompatible behavior is found; no storage migration is involved. Do not use the old server behavior as evidence of version safety.
+
+## Search results that never expired
+
+The search service keeps each answer for one second. Upstream, every request for the same answer started that second again, so a page that asked more often than once a second got the first answer for as long as it kept asking, without files added in between. The answer now expires one second after it was made, however often it is asked for. A test in `services/search/pkg/service/grpc/v0` covers this.
