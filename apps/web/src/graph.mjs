@@ -577,8 +577,47 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
         try{folderPath(spaceId,r.id,"probe");return true;}catch{return false;}
       });
       if(matches.length!==1)fail("uncertain","Server acknowledged creation but folder readback did not match.");
+      allowed.get(spaceId)?.add(matches[0].id);
       return matches[0];
     }); },
+    // Opens the folder "names" below an open one and creates what is missing. An
+    // existing folder is used as it is. "known" keeps the results of one upload.
+    // Errors with the code "network" may be tried again.
+    async openPath(spaceId,itemId,names,known,signal){
+      let id=itemId,key="";
+      if(known.get(key)?.error)throw known.get(key).error;
+      for(const name of names){
+        key+="/"+name;
+        let step=known.get(key);
+        if(!step){
+          try{validateFolderName(name);}
+          catch{step={error:new GraphError("invalid","Rename the folder “"+name+"” first: its name does not work on every device.")};}
+        }
+        if(!step){
+          const same=(await this.listChildren(spaceId,id,signal)).filter(r=>nameKey(r.name)===nameKey(name));
+          if(same.length===1&&same[0].kind==="folder")step={id:same[0].id};
+          else if(same.length)step={error:new GraphError("conflict","The folder “"+name+"” cannot be created: a file has this name.")};
+          else{
+            try{step={id:(await this.createFolder(spaceId,id,name,signal)).id};}
+            catch(error){
+              // It may exist now. The next attempt looks first.
+              if(["uncertain","conflict"].includes(error.code))fail("network","The folder “"+name+"” could not be confirmed.");
+              if(error.code==="denied")known.set(key,{error});
+              throw error;
+            }
+          }
+        }
+        known.set(key,step);
+        if(step.error)throw step.error;
+        id=step.id;
+      }
+      // A refusal holds for the rest of the files as well.
+      try{
+        if(!writable(spaceId,id))await this.listChildren(spaceId,id,signal);
+        if(!writable(spaceId,id))fail("denied","This folder does not accept files.");
+      }catch(error){if(error.code==="denied")known.set(key,{error});throw error;}
+      return id;
+    },
     canChange(spaceId,itemId,id){
       if(!writable(spaceId,itemId)||!currentFolder.records.some(r=>r.id===id&&r.kind!=="other"))return false;
       try{folderPath(spaceId,id,"probe");return true;}catch{return false;}
@@ -609,6 +648,10 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
       currentFolder=null;files.clear();clearContinuity();
       return manager.listTrash(spaceId,signal);
+    });},
+    async purgeItems(spaceId,keys,signal,onProgress){return serial(async()=>{
+      if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
+      return manager.purge(spaceId,keys,signal,onProgress);
     });},
     async restoreItem(spaceId,key,signal){return serial(async()=>{
       if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");

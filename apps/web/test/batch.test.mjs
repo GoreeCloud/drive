@@ -6,7 +6,7 @@ const file=(name,size=3)=>new File([new Uint8Array(size)],name);
 const err=(code,message=code)=>Object.assign(Error(message),{code});
 // A stand-in for the signed-in client: a write needs a listing and uses it up.
 function fake(replies={},options={}){
-  const f={log:[],listed:options.listed??true,open:null,controller:new AbortController(),refreshes:[...(options.refreshes??[])]};
+  const f={log:[],targets:[],listed:options.listed??true,open:null,controller:new AbortController(),refreshes:[...(options.refreshes??[])]};
   const act=async(name,resumed)=>{
     f.log.push((resumed?"resume ":"start ")+name);f.listed=false;
     const next=(replies[name]??[]).shift();
@@ -16,9 +16,13 @@ function fake(replies={},options={}){
     if(next.abort)f.controller.abort();
     throw next.error;
   };
-  f.io=()=>({signal:f.controller.signal,pending:()=>f.open,admitted:()=>f.listed,
-    refresh:async()=>{f.log.push("list");const e=f.refreshes.shift();if(e)throw e;f.listed=!options.denied;},
-    start:x=>act(x.name,false),resume:()=>act(f.open.name,true),wait:async()=>{},retryWait:async ms=>{f.log.push("wait "+ms/1000);options.waited?.(f);},onChange(){}});
+  f.io=()=>({signal:f.controller.signal,pending:()=>f.open,
+    open:async folders=>{
+      if(folders.length)f.log.push("open "+folders.join("/"));
+      if(!f.listed){f.log.push("list");const e=f.refreshes.shift();if(e)throw e;if(options.denied)throw err("denied","This folder does not accept files.");f.listed=true;}
+      return "folder:"+folders.join("/");
+    },
+    start:(x,target)=>{f.targets.push(target);return act(x.name,false);},resume:()=>act(f.open.name,true),retryWait:async ms=>{f.log.push("wait "+ms/1000);options.waited?.(f);},onChange(){}});
   return f;
 }
 const states=b=>b.items.map(i=>i.state).join();
@@ -31,11 +35,11 @@ test("every file gets its own fresh listing and one write",async()=>{
   assert.deepEqual(summarize(b),{kind:"positive",text:"3 files uploaded and verified."});
 });
 test("a refused file does not stop the others",async()=>{
-  const f=fake({b:[{error:err("conflict","An item with this name already exists.")}]}),b=createBatch([file("a"),file("b"),file("c")],["Holiday"]);
+  const f=fake({b:[{error:err("conflict","An item with this name already exists.")}]}),b=createBatch([file("a"),file("b"),file("c"),{file:null,folders:["Holiday"]}]);
   assert.equal(await runBatch(b,f.io()),"finished");
-  assert.equal(states(b),"done,failed,done,failed");
-  assert.equal(describe(b.items[1]),"An item with this name already exists.");assert.match(describe(b.items[3]),/Folders cannot/);
-  const s=summarize(b);assert.equal(s.kind,"warning");assert.match(s.text,/^2 of 4 files/);
+  assert.equal(states(b),"done,failed,done,done");
+  assert.equal(describe(b.items[1]),"An item with this name already exists.");assert.equal(describe(b.items[3]),"Folder ready");
+  const s=summarize(b);assert.equal(s.kind,"warning");assert.match(s.text,/^3 of 4 items/);
 });
 test("a paused file holds the queue and is resumed, not started again",async()=>{
   const f=fake({b:[{open:"paused",abort:true,error:err("network","Upload paused.")}]}),b=createBatch([file("a"),file("b"),file("c")]);
@@ -76,12 +80,17 @@ test("a pause between two files keeps the rest waiting",async()=>{
 });
 test("a dropped listing is repeated, and nothing is written without one",async()=>{
   const net=()=>err("network"),f=fake({}, {listed:false,refreshes:[net(),net()]}),b=createBatch([file("a")]);
-  assert.equal(await runBatch(b,f.io()),"finished");assert.deepEqual(f.log,["list","list","list","start a"]);
-  for(const options of [{listed:false,refreshes:[net(),net(),net()]},{listed:false,denied:true}]){
-    const g=fake({},options),c=createBatch([file("a"),file("b")]);
-    assert.equal(await runBatch(c,g.io()),"finished");assert.equal(states(c),"failed,failed");
-    assert.ok(!g.log.some(l=>l.startsWith("start")));assert.equal(summarize(c).kind,"negative");
-  }
+  assert.equal(await runBatch(b,f.io()),"finished");assert.deepEqual(f.log,["list","wait 1","list","wait 2","list","start a"]);
+  const g=fake({}, {listed:false,denied:true}),c=createBatch([file("a"),file("b")]);
+  assert.equal(await runBatch(c,g.io()),"finished");assert.equal(states(c),"failed,failed");
+  assert.ok(!g.log.some(l=>l.startsWith("start")));assert.equal(summarize(c).kind,"negative");assert.match(describe(c.items[0]),/does not accept/);
+  // Offline between two files: nothing is given up, the queue waits for the user.
+  const h=fake({}, {listed:false,refreshes:Array.from({length:99},net)}),d=createBatch([file("a"),file("b")]);
+  assert.equal(await runBatch(d,h.io()),"held");assert.equal(states(d),"waiting,waiting");
+  assert.equal(h.log.filter(l=>l.startsWith("wait")).length,RETRY_WAITS.length);
+  h.refreshes=[];assert.equal(await runBatch(d,h.io()),"finished");assert.equal(states(d),"done,done");
+  const k=fake({}, {listed:false,refreshes:[net()],waited:x=>x.controller.abort()}),e=createBatch([file("a")]);
+  assert.equal(await runBatch(e,k.io()),"held");assert.equal(states(e),"waiting");
 });
 test("the end of the session ends the queue",async()=>{
   const f=fake({a:[{error:err("session")}]});
@@ -95,4 +104,13 @@ test("names are stored in one form and a single file keeps its own message",asyn
   const c=createBatch([file("x")]);await runBatch(c,fake({x:[{error:err("invalid","Choose a nonempty file up to 32 MiB.")}]}).io());
   assert.deepEqual(summarize(c),{kind:"negative",text:"Choose a nonempty file up to 32 MiB."});
   assert.equal(describe({state:"sending"},{total:8,received:3}),"Uploading 37%");
+});
+test("files go to their own folders, and their paths are shown",async()=>{
+  const f=fake(),b=createBatch([{file:file("a.jpg"),folders:["Photos"]},{file:file("e\u0301.jpg"),folders:["Photos","Cafe\u0301"]},file("c")]);
+  assert.deepEqual(b.items.map(i=>i.name),["Photos / a.jpg","Photos / Caf\u00e9 / \u00e9.jpg","c"]);
+  assert.equal(await runBatch(b,f.io()),"finished");
+  assert.deepEqual(f.targets,["folder:Photos","folder:Photos/Caf\u00e9","folder:"]);
+  assert.equal(summarize(b).text,"3 files uploaded and verified.");
+  const only=createBatch([{file:null,folders:["Empty"]}]);await runBatch(only,fake().io());
+  assert.deepEqual(summarize(only),{kind:"positive",text:"Folder ready: Empty"});
 });

@@ -5,7 +5,7 @@
 // Usage: node browser-rehearsal.mjs ADDRESS SPKI_PIN [recovered]
 import {execFile,spawn} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdir,mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {createHash} from "node:crypto";
 import {join} from "node:path";
@@ -253,6 +253,41 @@ try{
   await until("all files came back",`document.getElementById("files-title").textContent==="Many"&&(${entries}).length===9&&${ready}`);
   await click("back");
   await until("back in the space",atRoot);
+  // A real folder from the disk, chosen and then dropped.
+  const trip=join(profile,"Trip");
+  await mkdir(join(trip,"Day 1"),{recursive:true});await mkdir(join(trip,"Nothing"));
+  await writeFile(join(trip,"one.txt"),"one");await writeFile(join(trip,"Day 1",".DS_Store"),"x");await writeFile(join(trip,"Day 1","two.bin"),Buffer.alloc(3*1024*1024+1,7));
+  const {root}=await cdp("DOM.getDocument"),{nodeId}=await cdp("DOM.querySelector",{nodeId:root.nodeId,selector:"#upload-folder"});
+  await cdp("DOM.setFileInputFiles",{nodeId,files:[trip]});
+  await until("a chosen folder is uploaded",says("2 files uploaded and verified.",`(${entries}).includes("Trip")`),40);
+  check("the list shows where each file is",await evaluate('[...document.querySelectorAll("#upload-list li")].map(e=>e.firstChild.textContent).sort().join("|")==="Trip / Day 1 / two.bin|Trip / one.txt"'));
+  await writeFile(join(trip,"three.txt"),"three");
+  const drag=type=>cdp("Input.dispatchDragEvent",{type,x:300,y:300,data:{items:[],files:[trip],dragOperationsMask:1}});
+  for(const type of ["dragEnter","dragOver","drop"])await drag(type);
+  await until("a dropped folder is filled up and replaces nothing",says("2 of 4 items uploaded and verified. The upload list shows what happened to the others."),40);
+  await enter("Trip");
+  await until("the folder has its structure",`document.getElementById("files-title").textContent==="Trip"&&(${entries}).slice().sort().join("|")==="Day 1|Nothing|one.txt|three.txt"&&${ready}`);
+  await click("back");await until("the space is shown again",atRoot);
+  // Deleting for good.
+  await enter("Many");
+  await until("the large file is there",`(${entries}).includes("Large.mp4")&&${ready}`);
+  await manage("Large.mp4","delete-run");await until("the large file goes to the trash",says("Moved to trash: Large.mp4"));
+  await manage("one.txt","delete-run");await until("a small one too",says("Moved to trash: one.txt"));
+  await click("back");await until("the space is open again",atRoot);
+  await manage("Trip","delete-run");await until("and a folder",says("Moved to trash: Trip"));
+  await click("open-trash");await until("three items are in the trash",says("3 items in the trash."));
+  const forever=name=>evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Delete forever: "+name)}).click()`);
+  await forever("Large.mp4");
+  await until("deleting for good is asked first",`${visible("trash-confirm")}&&document.getElementById("trash-question").textContent==="Delete “Large.mp4” forever? This cannot be undone."&&document.activeElement.id==="trash-keep"`);
+  await click("trash-keep");
+  await until("nothing is deleted without a yes",`!${visible("trash-confirm")}&&document.querySelectorAll("#trash-entries .drive-entry").length===3`);
+  await forever("Large.mp4");await click("trash-purge");
+  await until("one item is deleted for good",says("Deleted forever: Large.mp4",'document.querySelectorAll("#trash-entries .drive-entry").length===2'));
+  await click("trash-all");
+  await until("emptying is asked first",`document.getElementById("trash-question").textContent==="Delete all 2 items listed here forever? This cannot be undone."`);
+  await click("trash-purge");
+  await until("the trash is emptied",says("2 items deleted forever.",visible("trash-empty")));
+  await click("trash-close");await until("the files are shown again",`${atRoot}&&!(${entries}).includes("Trip")`);
   await enter(folderName);
   await until("the first folder is open again",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}`);
   // Rename, move, delete and restore, in the folder that holds the uploaded file.

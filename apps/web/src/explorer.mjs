@@ -6,6 +6,7 @@ import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin} from "./workspace.mjs";
 import {MAX_BYTES} from "./integrity.mjs";
 import {formatSize,waitForNetwork} from "./transfer.mjs";
+import {fromEntries,fromPicker} from "./folders.mjs";
 import {MAX_FILES,createBatch,remaining,stopBatch,describe,summarize,runBatch} from "./batch.mjs";
 import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSignInResponse} from "./signin.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
@@ -19,6 +20,7 @@ let inventory=[], renderEntry=null;
 let searchController=null, uploadController=null;
 // Files waiting in the queue lock the folder like an open transfer does.
 let batch=null;
+let trashed=[],doomed=null;
 // A phone suspends the page, and the transfer with it, when the screen turns off.
 let transferring=false,awake=null;
 async function keepAwake(on=transferring){
@@ -47,7 +49,7 @@ function uploadControls(){
   const pending=pendingUpload(),folder=stack.at(-1);
   $("upload-panel").hidden=!pending&&!client?.canUpload(space?.id,folder?.id);
   $("upload-file").disabled=busy||!!pending;
-  $("upload-start").disabled=busy||!!pending;
+  $("upload-folder").disabled=busy||!!pending;$("upload-start").disabled=busy||!!pending;
   $("upload-resume").hidden=busy||!pending||!["paused","verify"].includes(pending.phase);
   $("upload-resume").disabled=busy;
   $("upload-cancel").hidden=busy||pending?.phase!=="paused";
@@ -62,14 +64,14 @@ function uploadControls(){
 }
 let managed=null,trashOpen=false;
 function clearManage(){managed=null;$("manage-panel").hidden=true;$("manage-name").textContent="";$("rename-name").value="";}
-function clearTrash(){trashOpen=false;$("trash-panel").hidden=true;$("trash-entries").replaceChildren();$("trash-empty").hidden=true;}
+function clearTrash(){trashOpen=false;trashed=[];dropPurge();$("trash-all").hidden=true;$("trash-panel").hidden=true;$("trash-entries").replaceChildren();$("trash-empty").hidden=true;}
 function manageControls(locked){
   const picked=client?.pickedItem()??null,folder=stack.at(-1);
   $("move-panel").hidden=!picked;$("move-name").textContent=picked?.name??"";
   $("move-here").disabled=locked||trashOpen||!picked||!folder||picked.space!==space?.id||picked.parent===folder.id||stack.some(s=>s.id===picked.id)||!renderEntry;
   $("move-cancel").disabled=locked;
   $("open-trash").hidden=!space||!client?.canUseTrash(space.id)||trashOpen;$("open-trash").disabled=locked;
-  for(const id of ["rename-name","rename-run","move-start","delete-run","manage-close","trash-close"])$(id).disabled=locked;
+  for(const id of ["rename-name","rename-run","move-start","delete-run","manage-close","trash-close","trash-all","trash-keep","trash-purge"])$(id).disabled=locked;
   $("trash-entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
   for(const id of ["organize-panel","entries"])$(id).hidden=trashOpen;
   if(trashOpen)for(const id of ["refresh-folder","workspace-panel","upload-panel","subtree-panel"])$(id).hidden=true;
@@ -462,28 +464,54 @@ function renderTrash(entries){
     const title=document.createElement("span");title.textContent=entry.name;title.dir="auto";
     const meta=document.createElement("span");meta.className="gc-field__hint";meta.dir="auto";
     meta.textContent=[entry.folder?"Folder":entry.size===null?"File":formatSize(entry.size),"from "+[stack[0]?.name,...entry.parents].join(" / "),"deleted "+new Date(entry.deleted).toLocaleString()].join(" · ");
-    const restore=document.createElement("button");restore.type="button";restore.className="gc-button gc-button--outline";restore.textContent="Restore";
-    restore.setAttribute("aria-label","Restore "+entry.name);restore.addEventListener("click",()=>useTrash("Restoring…",entry));
-    line.append(title,meta,restore);return line;
+    const button=(text,label,style,action)=>{
+      const b=document.createElement("button");b.type="button";b.className="gc-button gc-button--"+style;b.textContent=text;
+      b.setAttribute("aria-label",label);b.addEventListener("click",action);return b;
+    };
+    const actions=document.createElement("div");actions.className="drive-actions";
+    actions.append(
+      button("Restore","Restore "+entry.name,"outline",()=>useTrash("Restoring…",async(c,s)=>{
+        const {entries}=await c.restoreItem(s,entry.key);return {entries,text:"Restored: "+entry.name,kind:"positive"};})),
+      button("Delete forever","Delete forever: "+entry.name,"quiet",()=>askPurge([entry])));
+    line.append(title,meta,actions);return line;
   }));
-  $("trash-empty").hidden=entries.length!==0;
+  trashed=entries;$("trash-empty").hidden=entries.length!==0;$("trash-all").hidden=entries.length<2;
 }
-async function useTrash(progress,entry=null){
+// Deleting for good needs a second, separate step which names what is lost.
+function askPurge(entries){
+  if(busy||!entries.length)return;
+  doomed=entries;
+  const [only]=entries;
+  $("trash-question").textContent=(entries.length===1?"Delete “"+only.name+"”"+(only.folder?" and everything in it":""):"Delete all "+entries.length.toLocaleString()+" items listed here")+" forever? This cannot be undone.";
+  $("trash-confirm").hidden=false;$("trash-confirm").scrollIntoView({block:"nearest"});$("trash-keep").focus();
+}
+function dropPurge(){doomed=null;$("trash-confirm").hidden=true;$("trash-question").textContent="";}
+$("trash-all").addEventListener("click",()=>askPurge(trashed));
+$("trash-keep").addEventListener("click",()=>{if(busy)return;dropPurge();$("trash-title").focus();status("Nothing was deleted.");});
+$("trash-purge").addEventListener("click",()=>{
+  if(busy||!doomed)return;
+  const chosen=doomed,many=chosen.length>1;dropPurge();
+  useTrash("Deleting…",async(c,s,still)=>{
+    const {entries,deleted,left,problem}=await c.purgeItems(s,chosen.map(e=>e.key),undefined,p=>{if(many&&still())status("Deleting "+p.done.toLocaleString()+" of "+p.total.toLocaleString()+"…");});
+    return {entries,text:left?deleted+" of "+chosen.length+" deleted forever. "+problem:many?deleted.toLocaleString()+" items deleted forever.":"Deleted forever: "+chosen[0].name,kind:left?"negative":"positive"};
+  });
+});
+async function useTrash(progress,action=null){
   if(busy||!client||!space||pendingUpload())return;
   const active=client,selected=space,current=++generation;
-  clearDownload();clearSubtree();trashOpen=true;$("trash-panel").hidden=false;busy=true;controls();status(progress);
+  clearDownload();clearSubtree();dropPurge();trashOpen=true;$("trash-panel").hidden=false;busy=true;controls();status(progress);
   const still=()=>current===generation&&client===active;
   try{
-    let entries,outcome;
-    if(entry){({entries}=await active.restoreItem(selected.id,entry.key));outcome="Restored: "+entry.name;}
-    else{entries=await active.listTrash(selected.id);outcome=entries.length===1?"1 item in the trash.":entries.length+" items in the trash.";}
+    let result;
+    if(action)result=await action(active,selected.id,still);
+    else{const entries=await active.listTrash(selected.id);result={entries,text:entries.length===1?"1 item in the trash.":entries.length+" items in the trash.",kind:"info"};}
     if(!still())return;
-    renderTrash(entries);status(outcome,entry?"positive":"info");$("trash-title").focus();
+    renderTrash(result.entries);status(result.text,result.kind);$("trash-title").focus();
   }catch(error){
     if(!still())return;
     if(error.code==="session"){reset(signIn?"Your session ended. Sign in again.":"Session expired or closed. Connect again.");return;}
     status(error.message||"The trash could not be read.","negative");
-    if(error.code==="uncertain")$("trash-entries").replaceChildren();
+    if(error.code==="uncertain"){$("trash-entries").replaceChildren();trashed=[];$("trash-all").hidden=true;}
   }finally{if(still()){busy=false;controls();}}
 }
 $("open-trash").addEventListener("click",()=>useTrash("Reading the trash…"));
@@ -561,7 +589,7 @@ $("subtree-form").addEventListener("submit",async event=>{
 
 function renderBatch(){
   const items=batch?.items??[];
-  $("upload-list").hidden=items.length<2;
+  $("upload-list").hidden=items.length<2&&!items[0]?.folders.length;
   $("upload-list").replaceChildren(...items.map(item=>{
     const line=document.createElement("li"),name=document.createElement("span"),state=document.createElement("span");
     name.textContent=item.name;name.dir="auto";state.className="gc-field__hint";line.append(name,state);
@@ -585,7 +613,7 @@ async function performUpload(mode){
   const progress=p=>{
     if(!still())return;
     uploadControls();if(sending)updateBatch(sending,p);
-    $("upload-status").textContent=(total>1?queue.items.indexOf(sending)+1+" of "+total+" · "+p.name+": ":"")+
+    $("upload-status").textContent=(total>1?queue.items.indexOf(sending)+1+" of "+total+" · "+(sending?.name??p.name)+": ":"")+
       (p.phase==="verify"?"Verifying stored content…":formatSize(p.received)+" of "+formatSize(p.total));
   };
   try{
@@ -593,9 +621,8 @@ async function performUpload(mode){
       if(active.uploadState())await active.cancelUpload(signal);
       stopBatch(queue);
     }else result=await runBatch(queue,{signal,pending:active.uploadState,
-      admitted:()=>active.canUpload(selected.id,folder.id),refresh:()=>active.listChildren(selected.id,folder.id,signal),
-      start:file=>active.startUpload(selected.id,folder.id,file,signal,progress),resume:()=>active.resumeUpload(signal,progress),
-      wait:()=>new Promise(resolve=>setTimeout(resolve,1000)),
+      open:folders=>active.openPath(selected.id,folder.id,folders,queue.known,signal),
+      start:(file,target)=>active.startUpload(selected.id,target,file,signal,progress),resume:()=>active.resumeUpload(signal,progress),
       retryWait:ms=>waitForNetwork(ms,signal),
       onChange(item){
         if(!still())return;
@@ -629,13 +656,18 @@ async function performUpload(mode){
     if(refreshed)status(outcome.text,outcome.kind);
   }
 }
-function startBatch(files,folders=[]){
-  if(busy||pendingUpload()||!(files.length+folders.length)||!client?.canUpload(space?.id,stack.at(-1)?.id))return;
-  $("upload-file").value="";
-  if(files.length+folders.length>MAX_FILES){status("Choose up to "+MAX_FILES+" files at a time.","negative");return;}
-  batch=createBatch(files,folders);renderBatch();performUpload("start");
+function startBatch(found){
+  if(!mayDrop())return;
+  $("upload-file").value="";$("upload-folder").value="";
+  if(!found.length){status("There is nothing to upload in this folder.","negative");return;}
+  if(found.length>MAX_FILES){status("Choose up to "+MAX_FILES.toLocaleString()+" files at a time.","negative");return;}
+  batch=createBatch(found);renderBatch();performUpload("start");
 }
-$("upload-form").addEventListener("submit",e=>{e.preventDefault();startBatch([...$("upload-file").files]);});
+$("upload-form").addEventListener("submit",e=>{e.preventDefault();const files=[...$("upload-file").files];if(files.length)startBatch(files);});
+$("upload-folder").addEventListener("change",()=>{
+  try{if($("upload-folder").files.length)startBatch(fromPicker($("upload-folder").files));}
+  catch(error){$("upload-folder").value="";status(error.message,"negative");}
+});
 // A file dropped beside the page would otherwise replace it and end the session.
 const holdsFiles=event=>[...event.dataTransfer?.types??[]].includes("Files");
 const mayDrop=()=>!busy&&!pendingUpload()&&!!client?.canUpload(space?.id,stack.at(-1)?.id);
@@ -648,14 +680,21 @@ addEventListener("dragleave",event=>{if(!event.relatedTarget)markDrop(false);});
 addEventListener("drop",event=>{
   if(!holdsFiles(event))return;
   event.preventDefault();markDrop(false);if(!mayDrop())return;
-  const files=[],folders=[];
-  for(const item of event.dataTransfer.items){
-    if(item.kind!=="file")continue;
-    const entry=item.webkitGetAsEntry?.(),file=item.getAsFile();
-    if(entry?.isDirectory)folders.push(entry.name);else if(file)files.push(file);
-  }
-  startBatch(files,folders);
+  // The entries are only available during the event, their content later.
+  const dropped=[...event.dataTransfer.items].filter(item=>item.kind==="file").map(item=>item.webkitGetAsEntry?.()??item.getAsFile()).filter(Boolean);
+  takeDropped(dropped);
 });
+async function takeDropped(dropped){
+  const current=++generation,active=client,still=()=>current===generation&&client===active;
+  busy=true;controls();status("Reading what you dropped…");
+  let found=null;
+  try{
+    const entries=dropped.filter(d=>!(d instanceof Blob));
+    found=[...dropped.filter(d=>d instanceof Blob),...await fromEntries(entries,MAX_FILES)];
+  }catch(error){if(still())status(error.message,"negative");}
+  finally{if(still()){busy=false;controls();}}
+  if(still()&&found)startBatch(found);
+}
 $("upload-resume").addEventListener("click",()=>performUpload("resume"));
 $("upload-pause").addEventListener("click",()=>{uploadController?.abort();uploadControls();});
 $("upload-cancel").addEventListener("click",()=>performUpload("cancel"));

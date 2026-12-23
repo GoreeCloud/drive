@@ -161,6 +161,30 @@ test("a restore that would replace something is refused and explained",async()=>
   await kept.client.listTrash(space);
   await assert.rejects(kept.client.restoreItem(space,"k1"),code("uncertain"));
 });
+test("only listed items are deleted for good, one by one, and the result is read back",async()=>{
+  const rows=["k1","k2","k3"].map(k=>row(k,k+".txt")),late=row("late","late.txt");
+  const f=await setup([list(),listing(...rows),status(204),status(404),listing(rows[2],late)]);
+  await f.client.listTrash(space);const seen=[];
+  const result=await f.client.purgeItems(space,["k1","k2"],undefined,p=>seen.push(p.done+"/"+p.total));
+  assert.deepEqual([result.deleted,result.left,result.problem],[2,0,""]);assert.deepEqual(result.entries.map(e=>e.key).sort(),["k3","late"]);assert.deepEqual(seen,["1/2","2/2"]);
+  assert.deepEqual(f.changes().map(c=>[c.method,c.url]),["k1","k2"].map(k=>["DELETE",origin+"/dav/spaces/trash-bin/storage%24space/"+k]));
+  for(const keys of [[],["unknown"],["k1"],["k3","unknown"],[""]])await assert.rejects(f.client.purgeItems(space,keys),code("denied"));
+  assert.equal(f.changes().length,2);
+});
+test("an incomplete deletion is reported as such",async()=>{
+  const rows=["k1","k2","k3"].map(k=>row(k,k+".txt"));
+  const refused=await setup([list(),listing(...rows),status(204),status(403),listing(rows[1],rows[2])]);
+  await refused.client.listTrash(space);
+  const r=await refused.client.purgeItems(space,["k1","k2","k3"]);
+  assert.deepEqual([r.deleted,r.left],[1,2]);assert.match(r.problem,/not allowed/);assert.equal(refused.changes().length,2);
+  // A lost answer is repeated: the item is gone, or goes now.
+  const lost=await setup([list(),listing(rows[0]),()=>{throw Error("network");},status(404),listing()]);
+  await lost.client.listTrash(space);assert.equal((await lost.client.purgeItems(space,["k1"])).deleted,1);
+  const dead=await setup([list(),listing(rows[0]),...Array.from({length:3},()=>()=>{throw Error("network");}),listing(rows[0])]);
+  await dead.client.listTrash(space);const d=await dead.client.purgeItems(space,["k1"]);assert.equal(d.left,1);assert.match(d.problem,/could not be confirmed/);
+  const ended=await setup([list(),listing(rows[0]),status(401)]);
+  await ended.client.listTrash(space);await assert.rejects(ended.client.purgeItems(space,["k1"]),code("session"));
+});
 test("foreign or malformed trash entries are refused",()=>{
   for(const bad of [row("k","../x"),row("k","a//b"),row("k","/a"),row("k",""),row("k",null),row("k","a\u0000"),row("a/b","x"),row("..","x"),row("%2e%2e","x"),row("k","x",{deleted:null}),row("k","x",{size:"-1"}),
     row("k","x",{href:"/dav/spaces/trash-bin/storage$other/k"}),row("k","x",{href:"https://other.invalid/k"}),row("k","x",{href:"%"})])

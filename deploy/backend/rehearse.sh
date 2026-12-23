@@ -88,6 +88,9 @@ compose up -d --no-build --wait backend
 step "browser: sign-in and changes"
 compose up -d --no-build --wait web
 browser
+# The rehearsed 100 MiB file was deleted for good: no copy and no trash entry may be left.
+if [[ -n "$(compose exec -T backend find /var/lib/opencloud/storage/users -size +50M)" ]]; then die "deleted content still uses space"; fi
+echo "ok   space of deleted content is free"
 
 step "restart"
 compose stop backend

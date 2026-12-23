@@ -69,13 +69,13 @@ async function readText(response){
 export function createManager({origin,request,list,parse=parseTrash,readDelay=1000}){
   let picked=null,trash=null;
   // False: the connection broke, so only a later look can tell what happened.
-  async function change(method,path,headers,signal){
+  async function change(method,path,headers,signal,gone=false){
     let response;
     try{response=await request(path,{method,signal,auth:true,headers});}
     catch(error){if(error.code==="session")throw error;return false;}
     try{await response.body?.cancel();}catch{}
     const {status}=response;
-    if(status===201||status===204)return true;
+    if(status===201||status===204||(gone&&status===404))return true;
     if(status===403)fail("denied","You are not allowed to change this item.");
     if(status===404)fail("denied","This item is no longer there, or you are not allowed to change it.");
     if(status===409||status===412)fail("conflict","The name is already taken there, or the folder no longer exists. Nothing was changed.");
@@ -155,6 +155,25 @@ export function createManager({origin,request,list,parse=parseTrash,readDelay=10
       }
       const entries=await confirm(answered,()=>this.listTrash(space,signal),l=>!l.some(e=>e.key===key));
       return {entry,entries};
+    },
+    // Deletes the given items of the last listing for good, one by one. The request
+    // that empties the whole trash is not used: it would also take items which
+    // arrived after the person looked. Repeating a deletion is safe.
+    async purge(space,keys,signal,onProgress=()=>{}){
+      if(trash?.space!==space||!keys.length||keys.some(key=>!trash.entries.has(key)))fail("denied","Open the trash of this space first.");
+      let problem="",done=0;
+      for(const key of keys){
+        try{
+          for(let n=1;!await change("DELETE","/dav/spaces/trash-bin/"+enc(space)+"/"+enc(key),{},signal,true);n++){
+            if(n===READS)uncertain();
+            await new Promise(resolve=>setTimeout(resolve,readDelay));
+          }
+        }catch(error){if(error.code==="session")throw error;problem=error.message;break;}
+        onProgress(Object.freeze({done:++done,total:keys.length}));
+      }
+      const entries=await confirm(true,()=>this.listTrash(space,signal),()=>true);
+      const left=keys.filter(key=>entries.some(e=>e.key===key)).length;
+      return {entries,deleted:keys.length-left,left,problem:left?problem||"The server kept them.":""};
     },
   });
 }
