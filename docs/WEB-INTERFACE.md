@@ -32,6 +32,12 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   hides is not chosen. Each item is changed on its own: one that is refused stays
   where it is and is named with the reason. If the connection breaks, the rest is
   not tried. In Recent and Starred only the stars can be changed.
+- **Download** in the ⋯ menu or for chosen items saves a file as it is, and a
+  folder or several items as one ZIP file. The browser builds it from single
+  downloads, which are checked like any other. The server makes no archive and
+  gets no temporary copy. Together they may have 2 GB, 2,000 files and 2,000
+  folders. If one file cannot be read, nothing is saved. Characters that some
+  systems refuse in names become "_", and names that meet get a number.
 - In the **Trash** several items can be restored or deleted forever together.
   Folders are restored before what was in them. Deleting forever asks first and
   names what is lost.
@@ -48,8 +54,7 @@ download. Text is never treated as markup. SVG and PDF files are not shown.
 
 Each folder is an entry in the browser's history, so Back returns to the folder
 before. When a menu, a photo or a question is open or items are chosen, Back
-ends that first. The
-entries hold only numbers, no names and no identifiers.
+ends that first. The entries hold only numbers, no names and no identifiers.
 
 ## What stays in the browser
 

@@ -35,7 +35,7 @@ function validId(value) {
     fail("invalid", "Unsupported resource identifier.");
   return value;
 }
-const MAX_STARRED=500, MAX_RECENT=100, MAX_PICTURE=2*1024*1024;
+const MAX_BUNDLE=2000, MAX_STARRED=500, MAX_RECENT=100, MAX_PICTURE=2*1024*1024;
 function label(value) {
   if (typeof value !== "string" || !value.length || value.length > 1024 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(value))
     fail("invalid", "Invalid resource name.");
@@ -442,6 +442,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
           total+=value.byteLength;
           if(total>file.size||total>MAX_BYTES) fail("invalid","Download exceeds expected size.");
           buffer.set(value,total-value.byteLength);
+          onProgress(Object.freeze({received:total,total:file.size}));
         }
         if(total!==file.size) fail("invalid","Incomplete download.");
         const blob=new Blob([buffer],{type:"application/octet-stream"});
@@ -804,6 +805,40 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
         throw error;
       }
     }); },
+    canBundle(items){return !closed&&items.length>0&&items.every(({space,id})=>{
+      const kind=listed(id)?.kind;return kind==="folder"?allowed.get(space)?.has(id)===true:kind==="file"&&files.get(id)?.spaceId===space;});},
+    // Lists chosen items with everything below them, folders before their content.
+    // "parent" is the position of the folder in the list. It reads only, and leaves
+    // the open folder as it is.
+    async planBundle(items,signal){return serial(async()=>{
+      if(!this.canBundle(items))fail("denied","Open the folder of these items first.");
+      const found=[],queue=[];let total=0,count=0;
+      const take=(space,record,parent,depth)=>{
+        const {id,name,kind,size,modified}=record;
+        if(!/^[^$!]+\$[^$!]+$/.test(space)||!id.startsWith(space+"!")||/[$!]/.test(id.slice(space.length+1))||id.length===space.length+1||!["file","folder"].includes(kind))
+          fail("invalid","“"+name+"” cannot be downloaded together with others.");
+        if(kind==="folder"){
+          if(depth>=64)fail("invalid","“"+name+"” has too many levels of folders.");
+          queue.push({space,id,name,at:found.length,depth:depth+1});
+        }else{
+          if(size===null)fail("invalid","The size of “"+name+"” is unknown.");
+          total+=size;count++;
+        }
+        if(total>MAX_TRANSFER)fail("invalid","This is more than 2 GB together. Choose fewer items.");
+        if(count>MAX_BUNDLE||found.length-count>=MAX_BUNDLE)fail("invalid","These are more than "+MAX_BUNDLE.toLocaleString()+" files or folders. Choose fewer items.");
+        found.push(Object.freeze({space,id,name,parent,modified,...(kind==="folder"?{folder:true}:{size})}));
+      };
+      for(const {space,id} of items)take(space,listed(id),null,0);
+      for(let next;(next=queue.shift());){
+        let records;
+        try{records=await readChildren(next.space,next.id,signal);}
+        catch(error){if(error.code==="denied")fail("denied","The folder “"+next.name+"” cannot be opened.");throw error;}
+        if(closed)fail("session","Session closed.");
+        for(const record of records)take(next.space,record,next.at,next.depth);
+      }
+      for(const entry of found)if(!entry.folder)files.set(entry.id,{spaceId:entry.space,size:entry.size});
+      return found;
+    });},
     async download(spaceId,itemId,signal,onProgress) { return serial(()=>readFile(spaceId,itemId,null,signal,onProgress)); },
     async downloadVerified(spaceId,itemId,expected,signal) { return serial(()=>readFile(spaceId,itemId,expected??"",signal)); }
   });

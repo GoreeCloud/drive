@@ -12,6 +12,7 @@ import {MAX_FILES,createBatch,remaining,stopBatch,describe,summarize,runBatch} f
 import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSignInResponse,rememberSession,takeSession} from "./signin.mjs";
 import {fileType,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
 import {createPictures,hasPicture} from "./pictures.mjs";
+import {buildBundle,cleanName} from "./bundle.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
 const $=id=>document.getElementById(id);
 fillIcons(document);
@@ -25,6 +26,7 @@ let searchController=null, uploadController=null;
 // Files waiting in the queue lock the folder like an open transfer does. The
 // list of the last upload stays visible in "tray" until it is closed.
 let batch=null, tray=null, trayTimer=null;
+let bundling=null,bundleUrl=null;
 let trashed=[],doomed=null;
 // "starred" or "recent" while the list is not a folder but comes from everywhere.
 let collection=null;
@@ -232,6 +234,7 @@ function clearDownload() {
 }
 function reset(message="Disconnected.",kind="info",quiet=false) {
   const hadUpload=!!pendingUpload();batch=null;closeTray();
+  bundling?.abort();bundling=null;$("bundle-panel").hidden=true;dropBundleUrl();
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-folder").value="";
   if(hadUpload){message+=" An unfinished upload was stopped; check the folder before trying again.";quiet=false;}
 
@@ -520,6 +523,8 @@ function selectionControls(locked){
   $("select-move").hidden=$("select-delete").hidden=!changeable&&!(locked&&!!space);
   for(const id of ["select-end","select-all"])$(id).disabled=locked;
   $("select-star").hidden=trashOpen;
+  $("select-download").hidden=trashOpen;
+  $("select-download").disabled=locked||none||trashOpen||!client?.canBundle(records.map(r=>({space:spaceOf(r),id:r.id})));
   for(const id of ["select-restore","select-purge"]){$(id).hidden=!trashOpen;$(id).disabled=locked||none;}
   if(trashOpen){$("select-move").hidden=$("select-delete").hidden=true;return;}
   $("select-star").disabled=locked||none||!records.every(r=>client?.canStar(spaceOf(r),r.id));
@@ -575,6 +580,46 @@ $("select-delete").addEventListener("click",()=>{
     const result=await c.deleteItems(s,f,ids,undefined,tell);leave(ids.filter(id=>!result.left.some(i=>i.id===id)));return result;
   });
 });
+$("select-download").addEventListener("click",()=>downloadTogether(chosen()));
+function dropBundleUrl(){if(bundleUrl)URL.revokeObjectURL(bundleUrl);bundleUrl=null;}
+// Several items or a folder become one ZIP file; a single file stays as it is.
+async function downloadTogether(records){
+  if(busy||!client||pendingUpload()||!records.length)return;
+  const active=client,current=++generation,still=()=>current===generation&&client===active;
+  const [first]=records,single=records.length===1,plain=single&&first.kind==="file";
+  const name=plain?safeDownloadName(first.name):cleanName(single?first.name:$("files-title").textContent+" - "+count(records.length,"item"))+".zip";
+  const controller=bundling=new AbortController(),{signal}=controller,panel=$("bundle-status"),bar=$("bundle-progress");
+  clearDownload();closeTray();dropBundleUrl();busy=true;
+  $("bundle-panel").hidden=false;$("bundle-name").textContent=name;panel.textContent="Looking what is inside…";bar.removeAttribute("value");
+  keepAwake(true);controls();status("Preparing the download…","info",true);
+  let text="",kind="positive";
+  try{
+    const plan=await active.planBundle(records.map(r=>({space:spaceOf(r),id:r.id})),signal);
+    const files=plan.filter(e=>!e.folder).length;
+    const download=(entry,tell)=>active.download(entry.space,entry.id,signal,tell).then(r=>r.blob);
+    const tell=p=>{
+      if(!still())return;
+      bar.max=Math.max(1,p.total);bar.value=p.total?p.received:0;
+      panel.textContent=p.waiting?"Connection lost. Trying again…":(files>1?p.file.toLocaleString()+" of "+p.files.toLocaleString()+" files · ":"")+formatSize(p.received)+" of "+formatSize(p.total);
+    };
+    const blob=plain?await download(plan[0],p=>tell({file:1,files:1,received:p.received,total:first.size,waiting:p.waiting})):await buildBundle(plan,{download,signal,wait:ms=>waitForNetwork(ms,signal),onProgress:tell});
+    if(!still())return;
+    bundleUrl=URL.createObjectURL(blob);
+    const link=document.createElement("a");link.href=bundleUrl;link.download=name;link.click();
+    // The browser has taken it by then; the memory is needed again.
+    const given=bundleUrl;setTimeout(()=>{if(bundleUrl===given)dropBundleUrl();},60000);
+    text="Downloaded: "+name+" ("+(plain?"":count(files,"file")+", ")+formatSize(blob.size)+").";
+  }catch(error){
+    if(!still())return;
+    if(error.code==="session"){endSession();return;}
+    if(signal.aborted){text="Download cancelled.";kind="info";}else{text=error.message||"The download failed.";kind="negative";}
+  }finally{
+    if(still()){bundling=null;busy=false;$("bundle-panel").hidden=true;if(kind==="positive"&&selecting){dropSelection();repaint();}else controls();}
+    keepAwake(false);
+  }
+  if(still())status(text,kind);
+}
+$("bundle-cancel").addEventListener("click",()=>bundling?.abort());
 $("select-restore").addEventListener("click",()=>{
   const keys=chosen().map(r=>r.id);if(!keys.length||busy)return;
   keepAwake(true);
@@ -606,7 +651,7 @@ function openMenu(button,record,action,event){
   if(busy||pendingUpload()||rowMenu?.button===button)return;
   rowMenu?.menu.dispose();rowMenu=null;
   const changeable=!!space&&!!client?.canChange(space.id,stack.at(-1)?.id,record.id),actions={
-    open:action,rename:changeable&&(()=>openRename(record)),move:changeable&&(()=>startMove(record)),
+    open:action,download:client?.canBundle([{space:spaceOf(record),id:record.id}])&&(()=>downloadTogether([record])),rename:changeable&&(()=>openRename(record)),move:changeable&&(()=>startMove(record)),
     star:client?.canStar(spaceOf(record),record.id)&&(()=>switchStar(record)),color:record.kind==="folder"&&(()=>openColors(record)),
     show:collection&&(()=>openCollected(record,false)),select:maySelect()&&(()=>startSelection(record)),
     delete:changeable&&(()=>runChange("Moving to trash…",async(c,s,f)=>{await c.deleteItem(s,f,record.id);leave([record.id]);return "Moved to trash: "+record.name;})),
@@ -1167,6 +1212,6 @@ $("upload-check").addEventListener("click",async()=>{
 // Ask before leaving while an upload can still be finished.
 addEventListener("beforeunload",event=>{
   const pending=client?.uploadState();
-  if((pending&&pending.phase!=="uncertain")||(batch&&remaining(batch)))event.preventDefault();
+  if((pending&&pending.phase!=="uncertain")||(batch&&remaining(batch))||bundling)event.preventDefault();
 });
 start();

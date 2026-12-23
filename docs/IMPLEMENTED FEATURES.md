@@ -24,6 +24,7 @@ client in Chromium with made-up accounts and files.
 | Folders, list and tiles, sorting, filters, path, Back button | 5,000 items per folder | Rehearsal, Chromium and Firefox |
 | Upload of files and whole folders, with pause and resume | 2 GiB per file, 2,000 files at once. The page has to stay open | Rehearsal, with real interruptions |
 | Download, compared with the server's checksum | 2 GiB per file | Rehearsal |
+| Download of a folder or several items as one ZIP file | 2 GB, 2,000 files and 2,000 folders together. The page has to stay open | Rehearsal, Chromium and Firefox, unpacked with Python |
 | Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
 | Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
 | Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |

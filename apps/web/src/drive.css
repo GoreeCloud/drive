@@ -156,6 +156,7 @@ button.drive-open:disabled { color:inherit; }
 .drive-select .gc-button { flex:none; }
 #select-all { gap:0; white-space:pre; }
 .drive-select__actions { display:flex; flex:none; margin-inline-start:auto; }
+.drive-app .drive-tray__name { margin-block:var(--gc-space-2); font-weight:650; overflow-wrap:anywhere; }
 #select-star[data-on] svg { fill:currentColor; }
 .drive-mark { display:none; }
 [data-selecting] .drive-open { position:relative; user-select:none; -webkit-user-select:none; }
@@ -283,7 +284,7 @@ button.drive-open:disabled { color:inherit; }
   .drive-side > .drive-quota { display:none; }
   .drive-new { position:fixed; inset-block-start:auto; inset-block-end:calc(var(--drive-nav) + 18px + env(safe-area-inset-bottom)); inset-inline-end:var(--gc-space-4); z-index:var(--gc-z-sticky); margin:0; box-shadow:var(--gc-shadow-2); }
   .drive-tray { inset-inline:var(--gc-space-3); inset-block-end:calc(var(--drive-nav) + var(--gc-space-3) + env(safe-area-inset-bottom)); inline-size:auto; }
-  .drive-shell:has(#upload-panel:not([hidden])) .drive-new { display:none; }
+  .drive-shell:has(#upload-panel:not([hidden]),#bundle-panel:not([hidden])) .drive-new { display:none; }
   .drive-toast { inset-block-end:calc(var(--drive-nav) + 90px + env(safe-area-inset-bottom)); }
   .drive-account { inset:64px 12px auto auto; }
   /* Menus rise from the bottom, within reach of the thumb. */
@@ -319,4 +320,5 @@ button.drive-open:disabled { color:inherit; }
 #result { margin-block-start:var(--gc-space-5); }
 @media (max-width:760px) { .drive-main { border-radius:var(--gc-radius-lg) var(--gc-radius-lg) 0 0; margin-block-end:0; } }
 .drive-entry > .drive-actions { padding:0 var(--gc-space-2) var(--gc-space-2); }
-@media (max-width:379px) { #select-count > :last-child { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); } }
+@media (max-width:379px) { .drive-app .drive-select { gap:0; } }
+@media (max-width:439px) { #select-count > :last-child { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); } }

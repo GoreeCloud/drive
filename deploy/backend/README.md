@@ -117,7 +117,8 @@ across a cut connection, is refused existing names and files beyond the space
 limit, renames, moves, deletes and restores items, deletes one item for good and
 empties the trash (which must free the space on the disk),
 downloads what it uploaded, also after the recovery, restores a deleted folder
-from the recovered trash, replays a used response, reloads and signs out. It needs Node 24 and Chrome or Chromium (`GC_CHROME_BIN`).
+from the recovered trash, replays a used response, reloads and signs out. It also downloads a folder and several items as ZIP files,
+which Python unpacks and compares. It needs Node 24, Python 3 and Chrome or Chromium (`GC_CHROME_BIN`).
 
 Not covered: a real provider, your HTTPS proxy, other browsers, storage
 capacity, concurrent load, upgrades, antivirus, vulnerability and license

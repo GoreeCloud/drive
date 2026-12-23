@@ -101,6 +101,7 @@
 <button class="gc-button gc-button--quiet" id="select-all" type="button"><span>Select </span><span id="select-all-text">all</span></button>
 <div class="drive-select__actions">
 <button class="gc-button gc-button--quiet" id="select-star" type="button"><span data-icon="star"></span><span id="select-star-text">Star</span></button>
+<button class="gc-button gc-button--quiet" id="select-download" type="button" aria-label="Download" title="Download"><span data-icon="download"></span><span>Download</span></button>
 <button class="gc-button gc-button--quiet" id="select-move" type="button" aria-label="Move to…" title="Move to…"><span data-icon="move"></span><span>Move</span></button>
 <button class="gc-button gc-button--quiet" id="select-delete" type="button" aria-label="Move to trash" title="Move to trash"><span data-icon="trash"></span><span>Move to trash</span></button>
 <button class="gc-button gc-button--quiet" id="select-restore" type="button" aria-label="Restore" title="Restore" hidden><span data-icon="restore"></span><span>Restore</span></button>
@@ -148,12 +149,21 @@
 <div class="drive-actions"><button class="gc-button" id="upload-resume" type="button" hidden>Resume</button><button class="gc-button gc-button--outline" id="upload-pause" type="button" hidden>Pause</button><button class="gc-button gc-button--quiet" id="upload-cancel" type="button" hidden>Cancel upload</button><button class="gc-button" id="upload-check" type="button" hidden>Check folder</button></div>
 <p class="drive-quiet" id="upload-note" hidden>Keep this page open until it is finished.</p>
 </section>
+<section id="bundle-panel" class="drive-tray" hidden aria-labelledby="bundle-title">
+<div class="drive-tray__head"><h2 id="bundle-title">Downloading</h2></div>
+<p id="bundle-name" class="drive-tray__name" dir="auto"></p>
+<p id="bundle-status" role="status" aria-live="off"></p>
+<progress class="gc-progress" id="bundle-progress" max="1" aria-label="Download progress"></progress>
+<div class="drive-actions"><button class="gc-button gc-button--outline" id="bundle-cancel" type="button">Cancel download</button></div>
+<p class="drive-quiet">Keep this page open until it is finished.</p>
+</section>
 <div class="drive-dropzone" aria-hidden="true"><span data-icon="upload" data-size="56"></span><p>Drop to upload here</p></div>
 </div>
 
 <div id="item-menu" class="gc-menu gc-overlay-motion drive-sheet" role="menu" popover="auto" aria-labelledby="item-menu-name">
 <p id="item-menu-name" class="drive-sheet__name" dir="auto"></p>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="open"><span data-icon="eye"></span>Open</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="download"><span data-icon="download"></span>Download</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="rename"><span data-icon="edit"></span>Rename</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="move"><span data-icon="move"></span>Move to…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="star"><span data-icon="star"></span><span id="item-star">Star</span></button>

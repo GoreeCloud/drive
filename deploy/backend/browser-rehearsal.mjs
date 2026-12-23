@@ -3,9 +3,9 @@
 // the isolated rehearsal. Started by rehearse.sh.
 // With "recovered" it only checks that the uploaded file is still intact.
 // Usage: node browser-rehearsal.mjs ADDRESS SPKI_PIN [recovered]
-import {execFile,spawn} from "node:child_process";
+import {execFile,spawn,spawnSync} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdir,mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {createHash} from "node:crypto";
 import {join} from "node:path";
@@ -416,6 +416,27 @@ try{
   await sendNames(["B.txt"]);await until("a name is taken there",says("Uploaded and verified: B.txt"),40);
   await click("back");await until("back in the folder",`${title}==="Bulk"&&${ready}`);
   await sendNames(["A.txt","B.txt","C.txt"]);await until("three files",says("3 files uploaded and verified.",`(${entries}).length===4`),40);
+  // Together with a folder they arrive as one ZIP file, which Python has to accept.
+  const saved=await mkdtemp(join(tmpdir(),"drive-saved-"));
+  try{
+    const archive=async name=>{
+      for(let i=0;i<150;i++){if((await readdir(saved)).join()===name)break;await delay(100);}
+      const r=spawnSync("python3",["-I","-c",`import sys,json,zipfile,hashlib
+z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None
+print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.infolist()]))`,join(saved,name)],{encoding:"utf8"});
+      await rm(join(saved,name),{force:true});return r.status===0?JSON.parse(r.stdout):r.stderr;
+    };
+    const hash=s=>createHash("sha256").update(s).digest("hex");
+    await cdp("Browser.setDownloadBehavior",{behavior:"allow",downloadPath:saved});
+    await click("select-start");await click("select-all");await click("select-download");
+    await until("four items are downloaded together",`${text}?.startsWith("Downloaded: Bulk - 4 items.zip (4 files, ")&&${ready}`);
+    const first=await archive("Bulk - 4 items.zip");
+    check("the archive has every file with its content",JSON.stringify([...first].sort())===JSON.stringify([["A.txt",hash("A.txt in the test")],["B.txt",hash("B.txt in the test")],["C.txt",hash("C.txt in the test")],["Target/",hash("")],["Target/B.txt",hash("B.txt in the test")]]),first);
+    await click("go-home");await until("home for a folder",atRoot);await manage("folder","download");
+    await until("a folder with a larger file",`${text}?.startsWith("Downloaded: folder.zip (1 file, ")&&${ready}`,60);
+    const second=await archive("folder.zip");check("it is complete as well",second.length===2&&second[0][0]==="folder/"&&second[1][0]==="folder/report.txt",second);
+    await enter("Bulk");await until("back in the folder of the three",`${title}==="Bulk"&&(${entries}).length===4&&${ready}`);
+  }finally{await cdp("Browser.setDownloadBehavior",{behavior:"deny"});await rm(saved,{recursive:true,force:true});}
   await choose(["A.txt","B.txt","C.txt"]);
   await until("three are chosen",'document.getElementById("select-count").textContent==="3 selected"&&!document.getElementById("select-delete").disabled');
   await click("select-star");await until("three stars at once",says("Starred: 3 items",'document.querySelectorAll("#entries .drive-star").length===3'));
