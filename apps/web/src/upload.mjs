@@ -7,6 +7,9 @@ const CHUNK=1024*1024,MAX_CHUNK=4*CHUNK;
 // The folder is asked this many times before the result counts as unknown.
 const LOOKS=5;
 const TUS="1.0.0";
+// Replacing a file uses the session of the WebDAV interface, which knows its version.
+const REPLACE_CAP=/^\/data\/tus\/[0-9a-f-]{36}\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const base64=text=>btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 const CAP=/^\/data\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export class UploadError extends Error {
   constructor(code,message){super(message);this.code=code;}
@@ -42,7 +45,7 @@ async function receipt(response){
 // built locally; the only server-provided URL is a restricted /data JWT path.
 // Files up to MAX_BYTES are read back completely. Larger ones are compared by
 // the checksum which the server calculated from the content it received.
-export function createUploadEngine({request,list,readback,checksum,guard}){
+export function createUploadEngine({origin,request,list,readback,checksum,guard}){
   let active=null;
   const snapshot=()=>active?Object.freeze({name:active.name,total:active.size,received:active.offset,phase:active.phase}):null;
   const discard=()=>{active=null;};
@@ -95,7 +98,7 @@ export function createUploadEngine({request,list,readback,checksum,guard}){
           if(response.status===410)fail("expired","The upload expired. Check the folder before uploading this file again.");
           if(response.status!==204||response.headers.get("Tus-Resumable")!==TUS||offsetHeader(response,"Upload-Offset")!==end)uncertain();
           const id=response.headers.get("OC-FileId");
-          if(!scopedId(a.space,id)||a.previous.has(id)||id===a.parent||(a.id&&a.id!==id))uncertain();
+          if(a.replace?id!==a.id:!scopedId(a.space,id)||a.previous.has(id)||id===a.parent||(a.id&&a.id!==id))uncertain();
           a.id=id;a.offset=end;if(end===a.size)a.phase="verify";
         }finally{try{await response.body?.cancel();}catch{}}
         // Fewer requests on a fast connection, less to repeat on a slow one.
@@ -106,19 +109,20 @@ export function createUploadEngine({request,list,readback,checksum,guard}){
       guard(signal);
       a.phase="verify";emit(progress);
       const records=await list(a.space,a.parent,signal);
-      const matches=records.filter(r=>nameKey(r.name)===nameKey(a.name));
+      // A file that is replaced is known by its identity; it may have a new name by now.
+      const matches=records.filter(r=>a.replace?r.id===a.id:nameKey(r.name)===nameKey(a.name));
       if(!a.id){
         if(!matches.length){if(++a.looks>=LOOKS)uncertain();paused();}
         // New since the listing before the upload; its content is compared below.
         if(a.previous.has(matches[0].id)||!scopedId(a.space,matches[0].id))uncertain();
         a.id=matches[0].id;
       }
-      if(matches.length!==1||matches[0].name!==a.name||matches[0].id!==a.id||matches[0].kind!=="file"||matches[0].size!==a.size)uncertain();
+      if(matches.length!==1||(!a.replace&&matches[0].name!==a.name)||matches[0].id!==a.id||matches[0].kind!=="file"||matches[0].size!==a.size)uncertain();
       if(a.sum){
-        if(await checksum(a.id,a.size,signal)!==a.sum.hex())fail("integrity","The stored file differs from yours. Delete it and upload it again.");
+        if(await checksum(a.id,a.size,signal)!==a.sum.hex())fail("integrity",a.replace?"The stored file differs from yours. Look at it and its earlier versions, then upload it again.":"The stored file differs from yours. Delete it and upload it again.");
       }else await readback(a.id,a.size,a.digest,signal);
       guard(signal);
-      const completed=Object.freeze({id:a.id,name:a.name,bytes:a.size,digest:a.digest});
+      const completed=Object.freeze({id:a.id,name:a.name,bytes:a.size,digest:a.digest,...(a.replace?{replaced:a.replace}:{})});
       discard();return completed;
     }catch(e){
       if(active!==a)throw e;
@@ -132,32 +136,48 @@ export function createUploadEngine({request,list,readback,checksum,guard}){
   }
   return Object.freeze({
     state:snapshot,discard,
-    async start({space,parent,records,file,signal,onProgress=()=>{},invalidate}){
+    async start({space,parent,records,file,replace=null,signal,onProgress=()=>{},invalidate}){
       if(active)fail("busy","Resolve the existing upload first.");
       if(!(file instanceof Blob)||!Number.isSafeInteger(file.size)||file.size<1||file.size>MAX_TRANSFER)fail("invalid",TOO_LARGE);
-      const name=file.name;
-      try{validateFolderName(name);folderPath(space,parent,name);if(/[\p{Cc}\p{Cf}\uFFFD]/u.test(name)||/-chunking-\w+-[0-9]+-[0-9]+$/.test(name))throw Error();}
+      const old=replace?records.find(r=>r.id===replace.id&&r.kind==="file"):null,name=old?.name??file.name;
+      if(replace&&(!old||!scopedId(space,replace.id)))fail("denied","This file is no longer in the folder.");
+      if(!replace)try{validateFolderName(name);folderPath(space,parent,name);if(/[\p{Cc}\p{Cf}\uFFFD]/u.test(name)||/-chunking-\w+-[0-9]+-[0-9]+$/.test(name))throw Error();}
       catch{fail("invalid","Rename this file first: its name is not usable on every device.");}
-      if(records.some(r=>nameKey(r.name)===nameKey(name)))fail("conflict","An item with this name already exists.");
+      if(!replace&&records.some(r=>nameKey(r.name)===nameKey(name)))fail("conflict","An item with this name already exists.");
       const large=file.size>MAX_BYTES,digest=large?null:(await checkIntegrity(file)).digest;
       guard(signal);
       // Invalidate admission before POST. An uncertain POST is never retried.
-      const a={space,parent,name,size:file.size,file,digest,previous:new Set(records.map(r=>r.id)),offset:0,attempted:0,id:null,path:null,phase:"initiating",
+      const a={space,parent,name,size:file.size,file,digest,previous:new Set(records.map(r=>r.id)),offset:0,attempted:0,id:replace?.id??null,replace,path:null,phase:"initiating",
         sum:large?createChecksum():null,summed:0,chunk:CHUNK,looks:0};
       active=a;invalidate();emit(onProgress);
       try{
-        const path="/graph/v1.0/drives/"+encodeURIComponent(space)+"/items/"+encodeURIComponent(parent)+"/createUploadSession";
-        const response=await request(path,{method:"POST",signal,auth:true,headers:{"Content-Type":"application/json","If-None-Match":"*"},body:JSON.stringify({item:{name,fileSize:a.size,"@microsoft.graph.conflictBehavior":"fail"}})});
-        if(response.status!==200){
+        if(replace){
+          // Refused if the file is not the one any more that was on the screen.
+          const response=await request("/dav/spaces/"+encodeURIComponent(parent),{method:"POST",signal,auth:true,
+            headers:{"Tus-Resumable":TUS,"Upload-Length":String(a.size),"Upload-Metadata":"filename "+base64(name),"If-Match":replace.version}});
           try{await response.body?.cancel();}catch{}
-          if([400,403,404,412,501,507].includes(response.status)){discard();
-            fail(response.status===412?"conflict":"denied",response.status===412?"An item with this name already exists.":response.status===507?"There is not enough space left.":"Drive refused this upload. You may not be allowed to add files here.");}
-          uncertain();
+          if([400,403,404,409,412,413,423,425,501,507].includes(response.status)){discard();
+            fail(response.status===412?"conflict":"denied",{412:"This file was changed in the meantime. Look at it first, then try again.",423:"This file is locked by another program. Try again later.",
+              425:"This file is still being processed. Try again shortly.",507:"There is not enough space left.",413:"There is not enough space left."}[response.status]??"Drive refused this upload. You may not be allowed to change this file.");}
+          let target=null;try{target=new URL(response.headers.get("Location"));}catch{}
+          if(response.status!==201||response.headers.get("Tus-Resumable")!==TUS||target?.origin!==origin||target.search||target.hash||!exact(target.pathname,REPLACE_CAP))uncertain();
+          guard(signal);
+          a.path=target.pathname;
+        }else{
+          const path="/graph/v1.0/drives/"+encodeURIComponent(space)+"/items/"+encodeURIComponent(parent)+"/createUploadSession";
+          const response=await request(path,{method:"POST",signal,auth:true,headers:{"Content-Type":"application/json","If-None-Match":"*"},body:JSON.stringify({item:{name,fileSize:a.size,"@microsoft.graph.conflictBehavior":"fail"}})});
+          if(response.status!==200){
+            try{await response.body?.cancel();}catch{}
+            if([400,403,404,412,501,507].includes(response.status)){discard();
+              fail(response.status===412?"conflict":"denied",response.status===412?"An item with this name already exists.":response.status===507?"There is not enough space left.":"Drive refused this upload. You may not be allowed to add files here.");}
+            uncertain();
+          }
+          const r=await receipt(response);
+          guard(signal);
+          if(r.protocol!=="tus"||r.uploadLength!==a.size||typeof r.uploadUrl!=="string"||r.uploadUrl.length>8198||!exact(r.uploadUrl,CAP))uncertain();
+          a.path=r.uploadUrl;
         }
-        const r=await receipt(response);
-        guard(signal);
-        if(r.protocol!=="tus"||r.uploadLength!==a.size||typeof r.uploadUrl!=="string"||r.uploadUrl.length>8198||!exact(r.uploadUrl,CAP))uncertain();
-        a.path=r.uploadUrl;a.phase="paused";
+        a.phase="paused";
       }catch(e){
         if(active===a){a.phase="uncertain";a.file=null;a.path=null;}
         if(e.code==="conflict"||e.code==="denied"||e.code==="session")throw e;

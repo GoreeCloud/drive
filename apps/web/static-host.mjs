@@ -10,7 +10,7 @@ const dist = fileURLToPath(new URL("./dist", import.meta.url));
 const source = fileURLToPath(new URL("../../third_party/gc-ui/SOURCE.json", import.meta.url));
 const localAssets = [
   "index.html", "explorer.html", "drive.css", "app.mjs", "explorer.mjs",
-  "continuity.mjs", "graph.mjs", "integrity.mjs", "manage.mjs","batch.mjs","bundle.mjs","sharing.mjs","transfer.mjs","folders.mjs", "organize.mjs", "icons.mjs", "pictures.mjs", "manifest.json",
+  "continuity.mjs", "graph.mjs", "integrity.mjs", "manage.mjs","batch.mjs","bundle.mjs","sharing.mjs","versions.mjs","transfer.mjs","folders.mjs", "organize.mjs", "icons.mjs", "pictures.mjs", "manifest.json",
   "preview.mjs", "signin.mjs", "upload.mjs", "workspace.mjs", "LICENSE",
 ];
 const oauthSource = fileURLToPath(new URL("../../third_party/oauth4webapi/SOURCE.json", import.meta.url));

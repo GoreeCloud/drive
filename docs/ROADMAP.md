@@ -7,8 +7,8 @@ project's task records are kept outside of this repository.
 | Phase | Result | State on December 23, 2026 |
 | --- | --- | --- |
 | 1. Source | Pinned import with licenses, protected branches, build and tests | Done on the draft branches. Not merged into `main` |
-| 2. Server | Storage, permissions and transfers tested in isolation; backup and restore | Container, uploads, moves, sharing between two people and recovery are tested. Groups and versions are open |
-| 3. Web client | Complete file management with sign-in | In use on a test instance. Versions and content search are open |
+| 2. Server | Storage, permissions and transfers tested in isolation; backup and restore | Container, uploads, moves, sharing between two people, versions and recovery are tested. Groups are open |
+| 3. Web client | Complete file management with sign-in | In use on a test instance. Content search is open |
 | 4. Synchronization | Headless client for Linux servers, then the shared core for the desktop | Planner, journal and single transfers for test servers. No service yet |
 | 5. Android | Sign-in, changes, camera upload and offline files | Read-only development client |
 | 6. Desktop and iOS | Clients on the same core | Not started |

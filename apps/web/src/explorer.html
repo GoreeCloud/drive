@@ -77,6 +77,7 @@
 <button class="gc-menu__item" role="menuitem" type="button" data-act="tree"><span data-icon="folderUp"></span>Upload a folder</button>
 </div>
 <input id="upload-file" type="file" multiple hidden aria-label="Files to upload">
+<input id="replace-file" type="file" hidden aria-label="New version of the file">
 <input id="upload-folder" type="file" webkitdirectory hidden aria-label="Folder to upload">
 
 <nav class="drive-side" aria-label="Drive">
@@ -166,6 +167,8 @@
 <button class="gc-menu__item" role="menuitem" type="button" data-act="open"><span data-icon="eye"></span>Open</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="download"><span data-icon="download"></span>Download</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="share"><span data-icon="users"></span>Share…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="replace"><span data-icon="upload"></span>Upload new version…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="versions"><span data-icon="clock"></span>Earlier versions…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="rename"><span data-icon="edit"></span>Rename</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="move"><span data-icon="move"></span>Move to…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="star"><span data-icon="star"></span><span id="item-star">Star</span></button>
@@ -203,6 +206,13 @@
 <h3>Who can open it</h3>
 <ul id="share-people" class="drive-people" aria-label="Who can open it"></ul>
 <p id="share-note" class="drive-quiet"></p>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--outline" type="button" data-close>Done</button></div>
+</dialog>
+<dialog id="versions-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-share" aria-labelledby="versions-title">
+<h2 id="versions-title" dir="auto" tabindex="-1"></h2>
+<p class="drive-quiet">When a file gets new content, the content before is kept here. Restoring a version keeps the present one as well.</p>
+<p id="versions-status" tabindex="-1" role="status" aria-live="polite"></p>
+<ul id="versions-list" class="drive-people" aria-label="Versions"></ul>
 <div class="gc-dialog__actions"><button class="gc-button gc-button--outline" type="button" data-close>Done</button></div>
 </dialog>
 <dialog id="trash-confirm" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="trash-question">

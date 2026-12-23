@@ -1,6 +1,6 @@
 # Drive Workspace — folders, uploads and changes
 
-The web client creates folders, uploads new files and whole folders, and renames, moves, deletes and restores items. It never replaces an existing item. Deleted items go to the trash of their space, and stay there until someone deletes them forever. Changes are available in sessions whose token the provider issued to this page at sign-in; the server decides what the account may change. A session with a pasted token can change data only on a loopback origin (localhost, 127.0.0.1, or ::1) and after an explicit opt-in. The space that collects what others shared offers no changes.
+The web client creates folders, uploads new files and whole folders, and renames, moves, deletes and restores items. It never replaces an existing item, except when somebody uploads a new version of a file on purpose; the content before is kept. Deleted items go to the trash of their space, and stay there until someone deletes them forever. Changes are available in sessions whose token the provider issued to this page at sign-in; the server decides what the account may change. A session with a pasted token can change data only on a loopback origin (localhost, 127.0.0.1, or ::1) and after an explicit opt-in. The space that collects what others shared offers no changes.
 
 ## Server contract
 
@@ -22,6 +22,14 @@ These use the existing WebDAV interface. The client sends each change once and c
 - **Delete forever** and **Empty trash** ask first, name the item or the number of items, and start on **Keep**. Both send one `DELETE` for each item that was listed and confirmed. The request that empties a whole trash is not used, because it would also take items that arrived after the person looked. Repeating such a request is safe, so it is sent up to three times if the connection breaks. The first refusal stops the rest. The trash is then read again, and the message says how many items are gone. This frees the space; only a backup can bring the content back.
 
 The server had a gap here. The `posix` driver checked that a name was free and then renamed. A file created between the two steps was silently replaced, both for a move and for a restore. Both now use `renameat2` with `RENAME_NOREPLACE`, so the kernel refuses an existing name in the same step. A file system without that call, such as NFS, uses a hard link for files, which also refuses an existing name; there, a folder can still take the place of an empty folder created at the same moment. Tests race a move and a restore against another move to one name. With the original call both tests fail because two items took the same name.
+
+## New versions and earlier ones
+
+- **Upload new version** sends a resumable upload to the WebDAV interface with `If-Match` and the version of the file that was on the screen. The server answers 412 if the file has another one. The address of the transfer is only accepted on the own origin and in the exact form of the server. The answer to each part must name the same file. Afterward the file is found by its identity and its content is compared as after every upload.
+- The server checks the version when the upload starts, not when it ends. A change in between is therefore not refused. It becomes an earlier version as well, and the client recognizes this from the list of versions and says so. No content is lost in either case.
+- **Earlier versions** are read with `PROPFIND` below `/dav/meta/{file}/v`. Only entries of this very file with a valid date, size and version are accepted. **Restore** sends one `COPY`; the list and the size of the file are then read again and decide what is reported.
+
+Two faults of the server were fixed. A version was delivered with the checksum of the present content, so every client that compares the two would have refused an intact version. And the list gave the content that a restore replaced the time of the restore instead of its own.
 
 ## Qualification and limits
 

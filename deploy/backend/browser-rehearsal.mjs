@@ -83,6 +83,15 @@ try{
   const folderName="From the browser",fileName="R\u00e9sum\u00e9.bin";
   // Only a mark that this tab was signed in, no token and no name.
   const stored='localStorage.length===0&&document.cookie===""&&JSON.stringify({...sessionStorage})===\'{"drive-returning":"1"}\'';
+  // Earlier versions of a file: what the dialog lists, and a new version of a file.
+  const versions=async(name,sizes)=>{await manage(name,"versions");await until("versions of "+name,`document.getElementById("versions-dialog").open&&!document.getElementById("versions-dialog").hasAttribute("aria-busy")&&[...document.querySelectorAll("#versions-list .drive-quiet")].map(e=>e.textContent).join()==="Present version · "+${JSON.stringify(sizes)}`);};
+  const versionPress=(n,what)=>evaluate(`document.querySelectorAll("#versions-list li")[${n}].querySelector('button[aria-label^="${what}"]').click()`);
+  const versionSays=start=>`document.getElementById("versions-status").textContent.startsWith(${JSON.stringify(start)})&&!document.getElementById("versions-dialog").hasAttribute("aria-busy")`;
+  const versionsDone=async()=>{await evaluate('document.querySelector("#versions-dialog [data-close]").click()');await delay(300);await until("versions are closed",`!document.getElementById("versions-dialog").open&&${ready}`);};
+  const replaceWith=async(name,length)=>{
+    await evaluate('void(document.getElementById("replace-file").click=()=>{})');await manage(name,"replace");
+    await evaluate(`(()=>{const d=new DataTransfer();d.items.add(new File([${content.replace("SIZE",length)}],"other name"+${JSON.stringify(name)}.slice(${JSON.stringify(name)}.lastIndexOf("."))));const i=document.getElementById("replace-file");i.files=d.files;i.dispatchEvent(new Event("change"));})()`);
+  };
   const downloadAndCompare=async label=>{
     await enter(fileName);
     await click("download-plain");
@@ -100,6 +109,8 @@ try{
     await enter(folderName);
     await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
     await downloadAndCompare("recovered");
+    await versions(fileName,"8.4 MB,5 KB");
+    await versionPress(1,"Download");await until("an earlier version is still there",versionSays("Downloaded: "));await versionsDone();
     await click("open-trash");
     await until("the trash is still there",says("2 items in the trash."));
     await restore("Case");
@@ -555,6 +566,10 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await click("go-shared");await until("bob can edit",`(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can edit"&&${ready}`);
     await enter("For Bob");await until("bob can add",`${title}==="For Bob"&&${ready}&&${visible("new-button")}`);
     await make("From Bob");await upload("bob.txt",3000);await until("bob uploads",`(${entries}).includes("bob.txt")&&${ready}`);
+    await replaceWith("bob.txt",3500);await until("bob uploads a new version",says("New version uploaded: bob.txt."));
+    await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")==="Actions for bob.txt").click()`);
+    check("only the owner is offered earlier versions",await evaluate(`document.querySelector('#item-menu [data-act="versions"]').hidden&&!document.querySelector('#item-menu [data-act="replace"]').hidden`));
+    await evaluate('document.getElementById("item-menu").hidePopover()');await delay(300);
     await rename("bob.txt","bob 2.txt");await until("bob renames",`(${entries}).includes("bob 2.txt")&&!(${entries}).includes("bob.txt")&&${ready}`);
     await manage("note.txt","delete");await until("bob deletes",says("Moved to the trash of Fixture Alice: note.txt",`!(${entries}).includes("note.txt")`));
     await click("open-trash");await until("it is not in his trash",`${ready}&&document.querySelectorAll("#trash-entries .drive-entry").length===0&&!document.getElementById("trash-panel").hidden`);
@@ -564,6 +579,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await restore("note.txt");await until("alice gets it back",says("Restored: note.txt"));
     await click("back");await until("alice is in her files",`${title}==="My files"&&${ready}`);await enter("For Bob");
     await until("alice sees the work of bob",`(${entries}).join()==="From Bob,Inner,bob 2.txt,note.txt"&&${ready}`);
+    await versions("bob 2.txt","3.5 KB,3 KB");await versionsDone();
     await click("back");await until("alice is in her files again",`${title}==="My files"&&${ready}`);
     await share("For Bob",2);await evaluate('document.querySelector("#share-people button").click()');await until("bob is removed",`${shareSays("Fixture Bob can no longer open it.")}&&(${people}).join()==="You: Owner"`);await shareDone();
   });
@@ -576,6 +592,17 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await click("open-trash");await until("it is in the trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="For Bob")`);
     await evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")==="Delete forever: For Bob").click()`);await click("trash-purge");
     await until("and gone",says("Deleted forever: For Bob"));
+    // Earlier versions. The first content is the present one again at the end, and the
+    // backup has to bring back the version as well.
+    await click("back");await until("alice is back once more",`${title}==="My files"&&${ready}`);await enter(folderName);
+    await until("the first folder once more",`${title}==="${folderName}"&&(${entries}).includes("${fileName}")&&${ready}`);
+    await versions(fileName,"8.4 MB");check("there are no versions yet",await evaluate(versionSays("There are no earlier versions yet.")));await versionsDone();
+    await replaceWith(fileName,5000);await until("the content before is kept",says("New version uploaded: "+fileName+". The earlier one is kept."));
+    await versions(fileName,"5 KB,8.4 MB");
+    await versionPress(1,"Download");await until("a version has the content it had",versionSays("Downloaded: "),60);
+    await versionPress(1,"Restore");await until("the first content is restored",versionSays("Restored: the version of "),60);await versionsDone();
+    await downloadAndCompare("restored version");
+    await versions(fileName,"8.4 MB,5 KB");await versionsDone();
   });
   }
   check("no script errors",problems.length===0,problems);

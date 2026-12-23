@@ -13,6 +13,7 @@ import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSign
 import {fileType,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
 import {createPictures,hasPicture} from "./pictures.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
+import {versionName,sameKind} from "./versions.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
 const $=id=>document.getElementById(id);
 fillIcons(document);
@@ -72,7 +73,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["folder-dialog","rename-dialog","color-dialog","trash-confirm","share-dialog","download-panel"];
+const DIALOGS=["folder-dialog","rename-dialog","color-dialog","trash-confirm","share-dialog","versions-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -585,6 +586,11 @@ $("select-delete").addEventListener("click",()=>{
 });
 $("select-download").addEventListener("click",()=>downloadTogether(chosen()));
 function dropBundleUrl(){if(bundleUrl)URL.revokeObjectURL(bundleUrl);bundleUrl=null;}
+function saveBlob(blob,name){
+  dropBundleUrl();bundleUrl=URL.createObjectURL(blob);
+  const link=document.createElement("a");link.href=bundleUrl;link.download=name;link.click();
+  const given=bundleUrl;setTimeout(()=>{if(bundleUrl===given)dropBundleUrl();},60000);
+}
 // Several items or a folder become one ZIP file; a single file stays as it is.
 async function downloadTogether(records){
   if(busy||!client||pendingUpload()||!records.length)return;
@@ -607,10 +613,8 @@ async function downloadTogether(records){
     };
     const blob=plain?await download(plan[0],p=>tell({file:1,files:1,received:p.received,total:first.size,waiting:p.waiting})):await buildBundle(plan,{download,signal,wait:ms=>waitForNetwork(ms,signal),onProgress:tell});
     if(!still())return;
-    bundleUrl=URL.createObjectURL(blob);
-    const link=document.createElement("a");link.href=bundleUrl;link.download=name;link.click();
+    saveBlob(blob,name);
     // The browser has taken it by then; the memory is needed again.
-    const given=bundleUrl;setTimeout(()=>{if(bundleUrl===given)dropBundleUrl();},60000);
     text="Downloaded: "+name+" ("+(plain?"":count(files,"file")+", ")+formatSize(blob.size)+").";
   }catch(error){
     if(!still())return;
@@ -656,6 +660,8 @@ function openMenu(button,record,action,event){
   const changeable=!!space&&!!client?.canChange(space.id,stack.at(-1)?.id,record.id),actions={
     open:action,download:client?.canBundle([{space:spaceOf(record),id:record.id}])&&(()=>downloadTogether([record])),rename:changeable&&(()=>openRename(record)),move:changeable&&(()=>startMove(record)),
     star:client?.canStar(spaceOf(record),record.id)&&(()=>switchStar(record)),color:record.kind==="folder"&&(()=>openColors(record)),
+    replace:changeable&&client.canReplace(space.id,stack.at(-1).id,record.id)&&(()=>pickReplacement(record)),
+    versions:client?.canListVersions(spaceOf(record),record.id)&&(()=>openVersions(record)),
     share:client?.canShare(spaceOf(record),record.id)&&(()=>openShare(record)),
     show:collection&&collection!=="shared"&&(()=>openCollected(record,false)),select:maySelect()&&(()=>startSelection(record)),
     delete:changeable&&(()=>runChange("Moving to trash…",async(c,s,f)=>{await c.deleteItem(s,f,record.id);leave([record.id]);return trashText(record.name);})),
@@ -915,24 +921,28 @@ function openShare(record){
   openDialog("share-dialog");$(matchMedia("(pointer:fine)").matches?"share-search":"share-title").focus();
   shareStep("Loading…",async(c,s)=>{Object.assign(s,await c.readAccess(s.space,s.record.id,s.above??[]));return "";});
 }
-async function shareStep(progress,action){
-  const current=sharing,active=client,run=generation;
+const shareStep=(progress,action)=>dialogStep({dialog:$("share-dialog"),say,current:()=>sharing,show:showPeople,again:async(c,s)=>{s.people=(await c.readAccess(s.space,s.record.id,[])).people;}},progress,action);
+// One request of a dialog that stays open. What it shows afterwards comes from the
+// server. "again" reads it once more if the result of a change is unknown.
+async function dialogStep({dialog,say,current:now,show,again,left=()=>{}},progress,action){
+  const current=now(),active=client,run=generation;
   if(!current||busy||!active)return;
-  const focused=document.activeElement;
-  busy=true;controls();$("share-dialog").setAttribute("aria-busy","true");lockShare(true);say(progress);
+  const focused=document.activeElement,lock=on=>dialog.querySelectorAll("button:not([data-close]),input,select").forEach(e=>e.disabled=on);
+  busy=true;controls();dialog.setAttribute("aria-busy","true");lock(true);say(progress);
   let text="",kind="positive";
   try{text=await action(active,current);}
   catch(error){
     if(error.code==="session"){if(client===active)endSession();return;}
     text=error.message||"This did not work.";kind="negative";
-    if(error.code==="uncertain"&&client===active)try{current.people=(await active.readAccess(current.space,current.record.id,[])).people;}catch{}
+    if(error.code==="uncertain"&&client===active&&now()===current)try{await again(active,current);}catch{}
   }finally{
     if(client===active&&generation===run){busy=false;controls();}
-    if(sharing===current){$("share-dialog").removeAttribute("aria-busy");showPeople();lockShare(false);(focused?.isConnected&&$("share-dialog").contains(focused)?focused:$("share-status")).focus();}
+    if(now()===current){dialog.removeAttribute("aria-busy");show();lock(false);(focused?.isConnected&&dialog.contains(focused)?focused:$(dialog.id.replace("dialog","status"))).focus();}
   }
-  if(sharing===current)say(text,kind);
+  if(now()===current)say(text,kind);
+  // It was closed before the answer came.
+  else if(client===active&&generation===run)left(current);
 }
-function lockShare(on){$("share-dialog").querySelectorAll("button:not([data-close]),input,select").forEach(e=>e.disabled=on);}
 function personLine(p,...tools){
   const line=document.createElement("li"),mark=document.createElement("span"),text=document.createElement("span"),name=document.createElement("span");
   mark.className="gc-avatar drive-person__mark";mark.setAttribute("aria-hidden","true");mark.textContent=[...p.name][0].toUpperCase();
@@ -975,6 +985,43 @@ $("share-dialog").addEventListener("close",()=>{
   const last=sharing;sharing=null;$("share-found").replaceChildren();$("share-people").replaceChildren();$("share-search").value="";
   if(last?.changed&&collection==="sharing"&&!busy)showCollection("sharing");
 });
+// Earlier versions. A download from here has the date of the version in its name.
+let versions=null;
+const versionStep=(progress,action)=>dialogStep({dialog:$("versions-dialog"),current:()=>versions,show:showVersions,
+  say:(text,kind="info")=>{$("versions-status").textContent=text;$("versions-status").dataset.kind=kind;},
+  again:async(c,v)=>{v.entries=await c.listVersions(v.space,v.record.id,v.stop.signal);},left:reloadAfter},progress,action);
+function openVersions(record){
+  if(busy||pendingUpload()||!client?.canListVersions(spaceOf(record),record.id))return;
+  clearDownload();
+  versions={record,space:spaceOf(record),entries:null,present:{at:record.modified,size:record.size},changed:false,stop:new AbortController()};
+  $("versions-title").textContent="Versions of “"+record.name+"”";$("versions-list").replaceChildren();
+  openDialog("versions-dialog");$("versions-title").focus();
+  versionStep("Loading…",async(c,v)=>{v.entries=await c.listVersions(v.space,v.record.id,v.stop.signal);return v.entries.length?"":"There are no earlier versions yet.";});
+}
+function showVersions(){
+  const {record,entries,present}=versions;if(!entries){$("versions-list").replaceChildren();return;}
+  const line=(at,size,note,...tools)=>{
+    const l=document.createElement("li"),text=document.createElement("span"),when=document.createElement("span"),more=document.createElement("span"),end=document.createElement("div");
+    l.className="drive-person drive-version";text.className="drive-person__text";when.textContent=at===undefined?"Now":new Date(at).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"});
+    more.className="drive-quiet";more.textContent=[note,size===null?"":formatSize(size)].filter(Boolean).join(" · ");text.append(when,more);
+    end.className="drive-person__tools";end.append(...tools);l.append(text,...(tools.length?[end]:[]));return l;
+  };
+  $("versions-list").replaceChildren(line(present.at,present.size,"Present version"),...entries.map(e=>{
+    const when=new Date(e.saved).toLocaleString();
+    return line(e.saved,e.size,"",
+      shareButton("Download","Download the version of "+when,()=>versionStep("Downloading…",async(c,v)=>{
+        const {blob}=await c.downloadVersion(record.id,e.key,v.stop.signal,p=>{if(versions===v)$("versions-status").textContent=p.waiting?"Connection lost. Trying again…":"Downloading… "+Math.floor(100*p.received/p.total)+"%";});
+        const name=cleanName(versionName(record.name,e.saved));saveBlob(blob,name);return "Downloaded: "+name;
+      })),
+      ...(client.canRestoreVersions()?[shareButton("Restore","Restore the version of "+when,()=>versionStep("Restoring…",async(c,v)=>{
+        v.changed=true;v.entries=await c.restoreVersion(record.id,e.key);v.present={at:Date.now(),size:e.size};
+        return "Restored: the version of "+when+". What the file had before is kept.";
+      }),"outline")]:[]));
+  }));
+}
+// The list behind the dialog still shows the file as it was.
+function reloadAfter(last){if(last?.changed&&!busy&&client){if(collection)showCollection(collection);else if(space)showFolder();}}
+$("versions-dialog").addEventListener("close",()=>{const last=versions;versions=null;$("versions-list").replaceChildren();last?.stop.abort();reloadAfter(last);});
 function openColors(record){
   const place=spaceOf(record),key=favoriteKey(place,record),selected=folderColor(folderColors,place,record);
   $("color-title").textContent="Color of “"+record.name+"”";
@@ -1197,6 +1244,7 @@ async function performUpload(mode){
   if(mode!=="cancel")uploadController=controller;
   keepAwake(true);controls();$("upload-status").textContent=mode==="cancel"?"Cancelling upload…":"Preparing upload…";
   let sending=null,result="finished",problem="";
+  const tell=done=>{if(done.replaced)queue.text="New version uploaded: "+done.name+"."+({yes:" The earlier one is kept.",changed:" The file was changed in the meantime; that content is kept as an earlier version."}[done.kept]??"");};
   const progress=p=>{
     if(!still())return;
     uploadControls();if(sending)updateBatch(sending,p);
@@ -1209,7 +1257,8 @@ async function performUpload(mode){
       stopBatch(queue);
     }else result=await runBatch(queue,{signal,pending:active.uploadState,
       open:folders=>active.openPath(selected.id,folder.id,folders,queue.known,signal),
-      start:(file,target)=>active.startUpload(selected.id,target,file,signal,progress),resume:()=>active.resumeUpload(signal,progress),
+      start:async(file,target)=>queue.replace?tell(await active.startReplace(selected.id,target,queue.replace,file,signal,progress)):active.startUpload(selected.id,target,file,signal,progress),
+      resume:async()=>tell(await active.resumeUpload(signal,progress)),
       retryWait:ms=>waitForNetwork(ms,signal),
       onChange(item){
         if(!still())return;
@@ -1234,7 +1283,7 @@ async function performUpload(mode){
     const text=problem||item?.note||"Upload paused. Resume to continue where it stopped.";
     renderBatch();$("upload-status").textContent=text;status(text,signal.aborted?"info":"negative");return;
   }
-  const outcome=mode==="cancel"?{kind:"positive",text:"Upload cancelled."+(total>1?" "+summarize(queue).text:"")}:summarize(queue);
+  const outcome=mode==="cancel"?{kind:"positive",text:"Upload cancelled."+(total>1?" "+summarize(queue).text:"")}:queue.text?{kind:"positive",text:queue.text}:summarize(queue);
   batch=null;
   const refreshed=await showFolder();
   if(client===active&&space?.id===selected.id&&stack.at(-1)?.id===folder.id){
@@ -1253,6 +1302,15 @@ function startBatch(found){
   if(found.length>MAX_FILES){status("Choose up to "+MAX_FILES.toLocaleString()+" files at a time.","negative");return;}
   clearTimeout(trayTimer);tray=batch=createBatch(found);renderBatch();performUpload("start");
 }
+// A new version keeps the name of the file, whatever the chosen one is called.
+let replacing=null;
+function pickReplacement(record){replacing=record;$("replace-file").value="";$("replace-file").click();}
+$("replace-file").addEventListener("change",()=>{
+  const [file]=$("replace-file").files,record=replacing;replacing=null;$("replace-file").value="";
+  if(!file||!record||!mayDrop()||!client.canReplace(space.id,stack.at(-1).id,record.id))return;
+  if(!sameKind(record.name,file.name)){status("“"+file.name+"” is another kind of file than “"+record.name+"”. Upload it as a file of its own.","negative");return;}
+  clearTimeout(trayTimer);tray=batch=createBatch([new File([file],record.name,{type:file.type})]);batch.replace={id:record.id,version:record.version};renderBatch();performUpload("start");
+});
 $("upload-file").addEventListener("change",()=>{if($("upload-file").files.length)startBatch($("upload-file").files);});
 $("upload-folder").addEventListener("change",()=>{
   try{if($("upload-folder").files.length)startBatch(fromPicker($("upload-folder").files));}

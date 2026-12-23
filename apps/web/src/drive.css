@@ -177,8 +177,8 @@ button.drive-open:disabled { color:inherit; }
 .drive-share__search { display:flex; gap:var(--gc-space-2); }
 .drive-share__search > input { flex:1; min-inline-size:0; }
 #share-form { display:grid; gap:var(--gc-space-3); }
-#share-status { margin-block:var(--gc-space-2) 0; min-block-size:1.5em; font-weight:600; overflow-wrap:anywhere; }
-#share-status[data-kind="negative"] { color:var(--gc-negative); }
+#share-status,#versions-status { margin-block:var(--gc-space-2) 0; min-block-size:1.5em; font-weight:600; overflow-wrap:anywhere; }
+#share-status[data-kind="negative"],#versions-status[data-kind="negative"] { color:var(--gc-negative); }
 .drive-people { list-style:none; margin:0; padding:0; }
 .drive-person { display:flex; flex-wrap:wrap; align-items:center; gap:var(--gc-space-1) var(--gc-space-3); min-block-size:60px; padding-block:var(--gc-space-2); border-block-end:1px solid var(--gc-outline-soft); }
 .drive-person:last-child { border:0; }
@@ -186,6 +186,7 @@ button.drive-open:disabled { color:inherit; }
 .drive-person__tools { display:flex; align-items:center; gap:var(--gc-space-1); margin-inline-start:auto; }
 .drive-person__text { flex:1 1 140px; min-inline-size:0; display:grid; overflow-wrap:anywhere; font-weight:600; }
 .drive-person__text > .drive-quiet { font-weight:400; }
+.drive-version { padding-inline:0; }
 .drive-person__role { inline-size:auto; max-inline-size:100%; }
 
 /* Trash and search results */

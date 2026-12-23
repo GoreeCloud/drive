@@ -5,6 +5,7 @@ import {MAX_TRANSFER,CHECKSUM_QUERY,createChecksum,createBreather,createCollecto
 import {createContinuity} from "./continuity.mjs";
 import {createManager} from "./manage.mjs";
 import {createSharing} from "./sharing.mjs";
+import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
 const PREFIX = "/graph/v1.0";
 const MAX_BODY = 4 * 1024 * 1024;
@@ -103,6 +104,7 @@ function validateList(body, spaces) {
     if (size !== undefined && (!Number.isSafeInteger(size) || size < 0)) fail("invalid", "Invalid resource size.");
     const modified=typeof entry.lastModifiedDateTime==="string"?Date.parse(entry.lastModifiedDateTime):NaN;
     return Object.freeze({id, name, kind, size:size ?? null, ...(Number.isSafeInteger(modified)?{modified}:{}),
+      ...(kind==="file"&&typeof entry.eTag==="string"&&VERSION_TAG.test(entry.eTag)?{version:entry.eTag}:{}),
       ...(entry["@libre.graph.me.following"]===true?{starred:true}:{})});
   });
   return {records,next};
@@ -135,7 +137,7 @@ async function readJSON(response) {
     reader.releaseLock();
   }
 }
-export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500, parseTrash, authorize=null}) {
+export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500, parseTrash, parseVersions, authorize=null}) {
   let base;
   try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
@@ -365,25 +367,40 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     return Object.assign([...records],{more});
   }
   const sharing=createSharing({request:uploadRequest,json:readJSON});
-  const upload=createUploadEngine({request:uploadRequest,list:readChildren,readback:uploadReadback,checksum:processedChecksum,guard:uploadGuard});
+  const versions=createVersions({request:uploadRequest,readDelay:2*processingDelay,...(parseVersions?{parse:parseVersions}:{})});
+  // The versions of one file which were listed last. Only these can be read or restored.
+  let history=null;
+  // Tells whether the replaced content was kept, and whether it was the one on the screen.
+  async function replaced(space,done,signal){
+    if(!done.replaced)return done;
+    let kept="unknown";
+    if(!spaces.get(space)?.received)try{
+      const list=await versions.list(done.id,signal),place=list.findIndex(e=>e.version===done.replaced.version);
+      kept=place===0?"yes":place>0?"changed":"unknown";
+    }catch(error){if(error.code==="session")throw error;}
+    return Object.freeze({...done,kept});
+  }
+  const upload=createUploadEngine({origin,request:uploadRequest,list:readChildren,readback:uploadReadback,checksum:processedChecksum,guard:uploadGuard});
   // Without a trusted fingerprint only the identity and size are checked, and
   // the calculated fingerprint is returned for the user to compare.
   // Files over MAX_BYTES are taken in pieces, continue after an interruption, and
   // are compared with the server's checksum instead of a fingerprint.
-  async function readLarge(size,itemId,signal,onProgress){
-    const path="/dav/spaces/"+encodeURIComponent(itemId),sum=createChecksum(),content=createCollector(),breathe=createBreather();
-    let total=0,etag=null,failures=0;
+  // Of an earlier version the server states an SHA-1. It is compared for files up to
+  // MAX_BYTES, because the browser can only calculate it over all content at once.
+  async function readLarge(size,itemId,signal,onProgress,version=null){
+    const path=version?versionPath(itemId,version):"/dav/spaces/"+encodeURIComponent(itemId),sum=createChecksum(),content=createCollector(),breathe=createBreather();
+    let total=0,etag=null,failures=0,stated=null;
     while(total<size){
       const before=total;let reader=null;
       try{
         const {response,requestSignal}=await requestResponse(path,signal,true,{start:total,end:size-1,etag},size-total);
-        const h=response.headers,version=h.get("etag"),declared=h.get("content-length");
+        const h=response.headers,tag=h.get("etag"),declared=h.get("content-length");
         const problem=h.get("oc-fileid")!==itemId?"Download resource identity differs.":
           h.get("content-range")!=="bytes "+total+"-"+(size-1)+"/"+size||(declared!==null&&Number(declared)!==size-total)?"Download size differs from inventory.":
-          !version||(etag!==null&&version!==etag)?"The file changed during the download. Start again.":!response.body?"Missing download body.":"";
+          !tag||(etag!==null&&tag!==etag)?"The file changed during the download. Start again.":!response.body?"Missing download body.":"";
         if(problem){try{await response.body?.cancel();}catch{}fail("invalid",problem);}
         // A weak version cannot be continued.
-        etag=version;reader=response.body.getReader();
+        etag=tag;reader=response.body.getReader();stated??=/^SHA1:([0-9a-f]{40})$/.exec(h.get("oc-checksum")??"")?.[1]??null;
         for(;;){
           let part;try{part=await reader.read();}catch{fail(closed?"session":"network","Download interrupted.");}
           if(closed)fail("session","Session closed.");
@@ -406,6 +423,14 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }finally{
         if(reader){try{await reader.cancel();}catch{}reader.releaseLock();}
       }
+    }
+    if(version){
+      const blob=content.finish("application/octet-stream");
+      if(size&&size<=MAX_BYTES&&stated){
+        const found=[...new Uint8Array(await crypto.subtle.digest("SHA-1",await blob.arrayBuffer()))].map(b=>b.toString(16).padStart(2,"0")).join("");
+        if(found!==stated)fail("integrity","The downloaded version is damaged and was not saved. Download it again.");
+      }
+      return {blob,bytes:total};
     }
     // Without a stored checksum there is nothing to compare with.
     let stored=null;
@@ -468,7 +493,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }
   }
   function close() {
-    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; collected=[]; starTouched.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear(); rights.clear(); sharing.clear();
+    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; collected=[]; starTouched.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear(); rights.clear(); sharing.clear(); history=null;
   }
   return Object.freeze({
     close,
@@ -593,10 +618,35 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(!writable(spaceId,itemId))fail("denied","Open the destination folder first.");
       return upload.start({space:spaceId,parent:itemId,records:currentFolder.records,file,signal,onProgress,invalidate(){currentFolder=null;files.clear();clearContinuity();}});
     });},
-    async resumeUpload(signal,onProgress){return serial(()=>upload.resume(signal,onProgress));},
+    // A new version of a listed file. What it had before stays as an earlier version.
+    canReplace(spaceId,itemId,id){return this.canChange(spaceId,itemId,id)&&!!currentFolder.records.find(r=>r.id===id)?.version;},
+    async startReplace(spaceId,itemId,{id,version},file,signal,onProgress){return serial(async()=>{
+      if(!this.canReplace(spaceId,itemId,id))fail("denied","Open the folder of this file first.");
+      const done=await upload.start({space:spaceId,parent:itemId,records:currentFolder.records,file,replace:Object.freeze({id,version,space:spaceId}),signal,onProgress,invalidate(){currentFolder=null;files.clear();clearContinuity();}});
+      return replaced(spaceId,done,signal);
+    });},
+    async resumeUpload(signal,onProgress){return serial(async()=>{const done=await upload.resume(signal,onProgress);return done.replaced?replaced(done.replaced.space,done,signal):done;});},
+    canListVersions(spaceId,itemId){const s=spaces.get(spaceId);return !closed&&!!s&&!s.virtual&&!s.received&&itemId.startsWith(spaceId+"!")&&(listed(itemId)?.kind==="file"||history?.id===itemId);},
+    canRestoreVersions(){return writesEnabled&&!closed&&!upload.state();},
+    async listVersions(spaceId,itemId,signal){return serial(async()=>{
+      if(!this.canListVersions(spaceId,itemId))fail("denied","Open the folder of this file first.");
+      const entries=await versions.list(itemId,signal);history={id:itemId,space:spaceId,entries};return entries;
+    });},
+    async downloadVersion(itemId,key,signal,onProgress=()=>{}){return serial(async()=>{
+      const entry=history?.id===itemId?history.entries.find(e=>e.key===key):null;
+      if(!entry)fail("denied","Open the list of versions first.");
+      if(entry.size>MAX_TRANSFER)fail("invalid","This version is larger than 2 GB.");
+      return readLarge(entry.size,itemId,signal,onProgress,key);
+    });},
+    async restoreVersion(itemId,key,signal){return serial(async()=>{
+      const entry=history?.id===itemId?history.entries.find(e=>e.key===key):null;
+      if(!entry||!this.canRestoreVersions())fail("denied","Open the list of versions first.");
+      currentFolder=null;files.clear();clearContinuity();
+      const entries=await versions.restore(itemId,entry,signal);history={...history,entries};return entries;
+    });},
     async cancelUpload(signal){return serial(()=>upload.cancel(signal));},
-    // Forget an upload whose outcome is unknown. Uploads never replace anything,
-    // so a fresh listing is enough to see what happened.
+    // Forget an upload whose outcome is unknown. Uploads never lose anything that was
+    // there, so a fresh listing is enough to see what happened.
     dismissUpload(){
       if(busy||upload.state()?.phase!=="uncertain")return false;
       upload.discard();return true;

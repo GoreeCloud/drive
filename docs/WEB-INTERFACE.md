@@ -42,6 +42,9 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   folder. They "can view" or "can edit"; both can be changed or taken back at any
   time. Nothing is shared unless somebody does this, and there are no links.
   Details are [below](#sharing).
+- **Upload new version…** gives a file new content. It keeps its name, place,
+  shares and stars. **Earlier versions…** lists what it had before, to download or
+  to restore. Details are [below](#earlier-versions).
 - **Shared** lists what others share **with me**, with their name and what one may
   do, and what is shared **by me**, with whom.
 - In the **Trash** several items can be restored or deleted forever together.
@@ -72,6 +75,22 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   checks every request by itself.
 - Not offered yet: an end date, groups, leaving a share, and messages about new
   shares. An end date or a right that was set elsewhere is shown.
+
+## Earlier versions
+
+- The server keeps the content that a new version, a restore or another program
+  replaces. It is kept until the file itself is deleted forever.
+- Restoring a version keeps the present content as an earlier version, so it can be
+  undone. Nothing in this page deletes a version.
+- A new version must be the same kind of file. If the file was changed since it
+  appeared on the screen, the upload is refused. If it changes during the upload,
+  both contents are kept and the page says so.
+- A downloaded version has its date in the name. Up to 32 MiB it is compared with
+  the checksum of the server.
+- Only people who own the file or manage its space see its versions. Someone who
+  can edit a shared file can upload a new one, and the owner can bring back the old.
+- Versions take up space on the server, but do not count toward the space of the
+  person. The server can thin them out by a rule of the operator; none is set.
 
 Common images, audio and video of up to 32 MiB and plain text of up to 64 KiB
 are shown when they are opened. They are downloaded for this and checked like a
