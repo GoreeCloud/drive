@@ -1,18 +1,44 @@
 # Roadmap
 
-1. Establish the pinned source import, protected repository, attribution, dependency inventory, backend build and tests.
-2. Qualify storage invariants, authorization and file transfer APIs in isolated synthetic environments.
-3. Implement GoreeCloud-native clients, design language, signature capabilities and scoped platform integrations.
-4. Qualify recovery, synchronization, migrations, accessibility, security, and cross-platform behavior.
-5. Pass release and operational readiness gates before any replacement or production migration.
+The order of the work and what has to be true before the next step. There are no
+dates, because each step depends on evidence. This is not a second task list; the
+project's task records are kept outside of this repository.
 
-This is a sequencing document, not a second task tracker or delivery commitment.
+| Phase | Result | State on December 23, 2026 |
+| --- | --- | --- |
+| 1. Source | Pinned import with licenses, protected branches, build and tests | Done on the draft branches. Not merged into `main` |
+| 2. Server | Storage, permissions and transfers tested in isolation; backup and restore | Container, uploads, moves and recovery are tested. Sharing and versions are open |
+| 3. Web client | Complete file management with sign-in | In use on a test instance. Sharing, versions and content search are open |
+| 4. Synchronization | Headless client for Linux servers, then the shared core for the desktop | Planner, journal and single transfers for test servers. No service yet |
+| 5. Android | Sign-in, changes, camera upload and offline files | Read-only development client |
+| 6. Desktop and iOS | Clients on the same core | Not started |
+| 7. Working together | Comments, editors, notifications | Not started |
+| 8. Platform systems | All six [integrations](INTEGRATIONS.md) verified | GoreeCloud UI in use, Identity partly, others not started |
+| 9. Replacement | Migration, trial run, way back, acceptance | Tools for comparison and a recovery drill exist |
 
-The founder requires a first-party headless server sync client in addition
-to GUI clients. Share the synchronization core with the Linux desktop
-client; include durable recovery, selective sync, conflict protection,
-unattended service lifecycle and advanced/intelligent/AI capabilities.
-See [Headless sync](HEADLESS-SYNC.md) for the development checkpoint and
-acceptance matrix; OpenCloud Task Projects is the interim task authority.
+## Before a release
 
-Founder-required [folder colors, advanced search, secure sharing and collaboration](ORGANIZE-SEARCH-SHARE-COLLABORATE.md) are explicit product workstreams.
+- The pull requests for the import and the backend are merged into `main` with all
+  required checks.
+- Every feature of the release is tested on the platforms it names, including
+  accessibility with a real screen reader and Safari for the web client.
+- Dependencies, licenses and known vulnerabilities are reviewed for the exact
+  revision.
+- A backup of that revision was restored somewhere else and compared.
+- All six files that every GoreeCloud repository keeps in `docs/` are correct.
+
+## Before Drive replaces another service
+
+All steps in [Replacement](REPLACEMENT.md#required-cutover-gates-not-yet-satisfied),
+all platform systems, and the founder's explicit acceptance. Until then the
+existing service stays in charge of the files.
+
+## Fixed requirements
+
+- A [headless client](HEADLESS-SYNC.md) for servers in addition to the graphical
+  clients. It shares its core with the Linux desktop client and includes durable
+  recovery, selective synchronization, protection against conflicts, operation as a
+  service, and advanced, intelligent and optional AI features.
+- [Folder colors, advanced search, secure sharing and collaboration](ORGANIZE-SEARCH-SHARE-COLLABORATE.md).
+
+What each step contains is in [Planned features](PLANNED%20FEATURES.md).

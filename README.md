@@ -4,14 +4,16 @@ Independent, self-hosted file storage, sharing and synchronization for personal 
 
 **Classification:** Rebranded Import. **Status:** development import candidate; not a release or a production deployment.
 
-GoreeCloud Drive is maintained independently by GoreeCloud, based on the Apache-2.0 OpenCloud server v9.3.0. It is not an official OpenCloud release. The original backend architecture, Go module path, configuration names and protocol interfaces are retained initially to avoid breaking clients, data or vendored dependencies. Independent web and native Android development clients now support local integrity checks, read-only Graph browsing, bounded nested-folder name search and integrity-verified downloads. Production sign-in, sharing, durable synchronization and release qualification remain incomplete; the retained Go web and identity-provider services are backend compatibility components, not bundled user interfaces.
+GoreeCloud Drive is maintained independently by GoreeCloud, based on the Apache-2.0 OpenCloud server v9.3.0. It is not an official OpenCloud release. The original backend architecture, Go module path, configuration names and protocol interfaces are retained initially to avoid breaking clients, data or vendored dependencies. The independent web client signs in at the operator's identity provider and manages files of up to 2 GiB in one's own space. The native Android client is a read-only development version. Sharing, automatic synchronization and release qualification remain incomplete; the retained Go web and identity-provider services are backend compatibility components, not bundled user interfaces.
 
 ## Source and development
 
 - [Import provenance and licensing](docs/IMPORT.md)
 - [Architecture and component boundaries](docs/ARCHITECTURE.md)
 - [Backend-only import boundary](docs/BACKEND-BOUNDARY.md)
-- [Objectives](docs/OBJECTIVES.md) · [Features](docs/FEATURES.md) · [Roadmap](docs/ROADMAP.md)
+- [Implemented features](docs/IMPLEMENTED%20FEATURES.md) · [Planned features](docs/PLANNED%20FEATURES.md) · [Roadmap](docs/ROADMAP.md)
+- [Changelog](docs/CHANGELOGS.md) · [Integrations](docs/INTEGRATIONS.md) · [Objectives and alternatives](docs/COMPETITIVE-OBJECTIVES.md)
+- [Run the backend and the web client in containers](deploy/backend/README.md)
 - [Build and development](docs/BUILD.md) — includes reduced-profile executable measurement and native compatibility qualification
 - [Offline integrity CLI](docs/INTEGRITY.md)
 - [Security](SECURITY.md)

@@ -1,46 +1,86 @@
-# Features
+# Implemented features
 
-## Imported source capabilities (not independently verified)
-The upstream source includes filesystem-backed storage, file sharing, WebDAV and graph APIs, revisions, search, previews, identity services and audit logging. Their presence does not establish operational readiness in GoreeCloud Drive.
+What works today, how it was shown to work, and where it ends. Plans are in
+[Planned features](PLANNED%20FEATURES.md).
 
-## Independently implemented development candidate
-Offline SHA-256 stream digest and verification CLI with bounded reads, failure handling and JSON output; see [Integrity](INTEGRITY.md). Hosted runtime verification is required before admission.
+Everything here is a development version. There is no release, and nothing is
+qualified for production. "Rehearsal" means the
+[full test](../deploy/backend/README.md#rehearse) of the real backend and the web
+client in Chromium with made-up accounts and files.
 
-Web and Android local file integrity clients, immutable GC UI source integration, and a read-only content-only migration comparator. See [Clients](CLIENTS.md) and [Replacement qualification](REPLACEMENT.md). These are development capabilities, not complete cloud clients or migration certification.
+| Platform | State |
+| --- | --- |
+| Server | Runs as a container without the upstream user interfaces and office services |
+| Web client | Complete for daily work with files in one's own space. Chromium and Firefox; not checked in Safari |
+| Android | Read-only development client, version 0.1.0-dev. Not tested on a device with a real account |
+| Linux command line | Checks and synchronization commands for test servers only |
+| Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 
-Authenticated read-only web and Android Graph explorers for development tokens, discovered spaces and nested folder metadata; see [Graph explorer](GRAPH-EXPLORER.md). Synthetic HTTP/browser and JVM transport/unit qualification are distinct from production identity and server integration.
+## Web client
 
-Plain web downloads of up to 2 GiB. Verified web and Android downloads of eligible files (up to 32 MiB on web and 16 MiB on Android), with explicit trusted SHA-256 comparison, identity and length checks, no save on mismatch, and session-scoped save link. See [Graph explorer](GRAPH-EXPLORER.md). Android explicit document-provider saving is implemented; real-server and physical-device qualification remain pending.
+| Feature | Limits | Evidence |
+| --- | --- | --- |
+| Sign-in at the operator's identity provider; tokens stay in memory | Needs a provider with OpenID Connect discovery | Rehearsal, unit tests |
+| Folders, list and tiles, sorting, filters, path, Back button | 5,000 items per folder | Rehearsal, Chromium and Firefox |
+| Upload of files and whole folders, with pause and resume | 2 GiB per file, 2,000 files at once. The page has to stay open | Rehearsal, with real interruptions |
+| Download, compared with the server's checksum | 2 GiB per file | Rehearsal |
+| Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
+| Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
+| Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |
+| Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
+| Stars kept for each person, **Starred** and **Recent** pages | 500 starred items, 100 recent files | Rehearsal |
+| Search in the open folder and below it | File names only; 32 folders, 100 matches | Rehearsal, unit tests |
+| Folder colors | Until sign-out | Unit and browser tests |
 
-## Planned GoreeCloud implementation
-Native front-end, resilient synchronization, resumable transfers, conflict resolution, private family spaces, independent backup and recovery, privacy controls, signature storage and integrity capabilities, platform integrations and accessibility. No claim of completion is made for these features.
+See [Web interface](WEB-INTERFACE.md), [Workspace](WORKSPACE.md),
+[Clients](CLIENTS.md) and [Organization](ORGANIZATION.md).
 
-### Drive Continuity (development)
-Session-only web and Android range resume, explicit pause/retry, exact range and strong ETag validation, and mandatory whole-file integrity verification are implemented. See [Continuity](CONTINUITY.md). Durable checkpoints, large streaming transfers and real-server/device qualification remain pending.
+## Server
 
-### File organization and verified previews (development)
-Both first-party clients support folder-scoped filename search, category filters, deterministic sorting, session favorites and literal verified UTF-8 previews (64 KiB maximum). See [Organization](ORGANIZATION.md). These are local views of authorized listings; no persistent favorites, global indexing, rich media viewer or end-to-end encryption is claimed.
+| Feature | Limits | Evidence |
+| --- | --- | --- |
+| Backend-only container that checks its configuration before it starts | One server, local storage | Rehearsal with refused configurations |
+| Space limit for each person, also for spaces that exist already | The trash is not counted | Rehearsal |
+| Uploads, moves and restores never replace a file that appeared meanwhile | `posix` storage driver | Tests with simultaneous writers |
+| Invitation of another person to a folder, read-only access and its end | Through the server's interface only; the clients do not offer it | Rehearsal |
+| Removal of expired unfinished uploads | At intervals set by the operator | Rehearsal |
+| Backup, destruction and restore of all data | Offline copy of the volumes | Rehearsal |
 
-### Drive Workspace (development)
-The web client implements explicitly enabled loopback-only create-only folder management with current-folder scope, name validation, collision refusal and authenticated readback. See [Workspace](WORKSPACE.md). Uploads, other mutations and Android folder creation remain pending.
+The upstream source also contains links, revisions, app tokens, notifications and
+audit logging. They are part of the import, but the clients do not offer them and
+they were not verified here.
 
-### Verified Android destination readback (development)
+## Android: verified destination readback (development)
 After explicit document-provider saving, the native client reopens the selected URI and streams its exact expected bytes through SHA-256 before reporting verified success. A missing, unreadable, truncated, extended or altered destination is not a verified save. No automatic deletion or retry; the user can inspect the destination and select another. This is point-in-time provider readback, not proof of atomic publication, physical disk persistence or real-device behavior.
+
+Android also browses spaces and folders, searches names, previews plain text and
+downloads files of up to 16 MiB with a trusted fingerprint. See
+[Graph explorer](GRAPH-EXPLORER.md) and [Continuity](CONTINUITY.md).
+
+## Tools without an interface
+
+- [Offline integrity check](INTEGRITY.md) with SHA-256.
+- [Comparison of two file inventories](REPLACEMENT.md#migration-evidence) for a
+  migration, and a recovery drill with made-up data.
+
+## Server transfer rules in detail
 
 ### Conditional server downloads (development)
 The downstream WebDAV/data-transfer path now forwards explicit version preconditions and evaluates returned storage metadata before responding; stale If-Match is rejected and stale If-Range does not produce partial content. This is not atomic-snapshot qualification. See [Server consistency](SERVER-CONSISTENCY.md).
 
 ### Exclusive upload admission (development)
-The downstream backend carries explicit create-only WebDAV upload conditions through CS3 and the coordinator, restricts admission to the separate-blob exclusive-creation path, and refuses occupied placeholders before cleanup registration. See [Exclusive upload](EXCLUSIVE-UPLOAD.md). Real disposable local-driver concurrent creation, rejected-node/blob cleanup, quota refusal and truncated-source rejection have passed. Client upload remains disabled pending full authenticated network/session and configured storage qualification.
+The downstream backend carries explicit create-only WebDAV upload conditions through CS3 and the coordinator, restricts admission to the separate-blob exclusive-creation path, and refuses occupied placeholders before cleanup registration. See [Exclusive upload](EXCLUSIVE-UPLOAD.md). Real disposable local-driver concurrent creation, rejected-node/blob cleanup, quota refusal and truncated-source rejection have passed. Uploads of the web client use this path since December 22, 2026.
 
 ### Persisted exclusive upload sessions (development)
-Actual coordinator and local disk-store tests cover competing preinitiated uploads, checksum and permission denial, bounded simple upload lengths, and resumable adapter offset recovery after store reconstruction. The common finish path now checks staged byte length before exclusive publication. Full authenticated HTTP lifecycle and client uploads are not qualified.
+Actual coordinator and local disk-store tests cover competing preinitiated uploads, checksum and permission denial, bounded simple upload lengths, and resumable adapter offset recovery after store reconstruction. The common finish path now checks staged byte length before exclusive publication. Uploads of the web client use this path since December 22, 2026.
 
 ### Transfer gateway admission (development)
 The gateway requires the existing HS256 transfer-token algorithm, audience, expiry and issued-at contract, rejects duplicate token headers, and omits raw rejected tokens from its explicit rejection log. Actual loopback HTTP tests cover request-size refusal and exclusive concurrent upload completion. See [Exclusive upload](EXCLUSIVE-UPLOAD.md); production Identity and full WebDAV/TUS lifecycle remain unqualified.
 
 ### HTTP TUS resume qualification (development)
-Real loopback TUS HEAD/PATCH tests verify persisted offset recovery after receiver reconstruction, invalid-token refusal, stale-offset and excess-chunk rejection, final resource identity and SHA-256 readback, session cleanup and completed-session replay refusal. Production user authentication and client upload remain unqualified.
+Real loopback TUS HEAD/PATCH tests verify persisted offset recovery after receiver reconstruction, invalid-token refusal, stale-offset and excess-chunk rejection, final resource identity and SHA-256 readback, session cleanup and completed-session replay refusal. Production user authentication remains unqualified.
+
+## Headless synchronization in detail
 
 ### Headless server synchronization (development)
 
