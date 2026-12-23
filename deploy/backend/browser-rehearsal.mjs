@@ -109,7 +109,8 @@ try{
     await enter(folderName);
     await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
     await downloadAndCompare("recovered");
-    await versions(fileName,"8.4 MB,5 KB");
+    // The other one was deleted by age. This one is what the restore replaced.
+    await versions(fileName,"8.4 MB,6 KB");
     await versionPress(1,"Download");await until("an earlier version is still there",versionSays("Downloaded: "));await versionsDone();
     await click("open-trash");
     await until("the trash is still there",says("2 items in the trash."));
@@ -620,11 +621,13 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await until("the first folder once more",`${title}==="${folderName}"&&(${entries}).includes("${fileName}")&&${ready}`);
     await versions(fileName,"8.4 MB");check("there are no versions yet",await evaluate(versionSays("There are no earlier versions yet.")));await versionsDone();
     await replaceWith(fileName,5000);await until("the content before is kept",says("New version uploaded: "+fileName+". The earlier one is kept."));
-    await versions(fileName,"5 KB,8.4 MB");
-    await versionPress(1,"Download");await until("a version has the content it had",versionSays("Downloaded: "),60);
-    await versionPress(1,"Restore");await until("the first content is restored",versionSays("Restored: the version of "),60);await versionsDone();
+    await replaceWith(fileName,6000);await until("and once more",says("New version uploaded: "+fileName+". The earlier one is kept.",`document.querySelector("#entries .drive-size").textContent==="6 KB"`));
+    await versions(fileName,"6 KB,5 KB,8.4 MB");
+    await until("the page says how long",'document.getElementById("versions-days").textContent===" for 90 days"');
+    await versionPress(2,"Download");await until("a version has the content it had",versionSays("Downloaded: "),60);
+    await versionPress(2,"Restore");await until("the first content is restored",versionSays("Restored: the version of "),60);await versionsDone();
     await downloadAndCompare("restored version");
-    await versions(fileName,"8.4 MB,5 KB");await versionsDone();
+    await versions(fileName,"8.4 MB,6 KB,5 KB");await versionsDone();
   });
   }
   check("no script errors",problems.length===0,problems);

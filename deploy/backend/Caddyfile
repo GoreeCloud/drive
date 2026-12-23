@@ -27,6 +27,14 @@
 		reverse_proxy backend:9200
 	}
 
+	handle /settings.json {
+		header Content-Type application/json
+		header Cache-Control no-cache
+		header X-Content-Type-Options nosniff
+		header -Server
+		respond `{"versionDays":{$DRIVE_VERSION_DAYS}}`
+	}
+
 	handle / {
 		redir * /explorer.html 302
 	}

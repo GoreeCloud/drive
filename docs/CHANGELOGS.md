@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 23, 2026 | Earlier versions can be deleted after a number of days that the operator sets (`DRIVE_VERSION_DAYS`). The page says how long they are kept. |
 | December 23, 2026 | An upload starts again by itself if the connection breaks before anything was sent. Back no longer needs a second press after something was closed. |
 | December 23, 2026 | A file can get a new version; earlier versions can be downloaded and restored. Fixed in the server: earlier versions had the checksum of the present content, and a wrong date after a restore. |
 | December 23, 2026 | Files and folders can be shared with other people, to view or to edit. The Shared page lists both directions. Fixed: the page did not open for a person with whom something was shared. |

@@ -28,6 +28,9 @@ check | server)
 		# Abandoned uploads expire after a day but keep their space until removed.
 		while sleep "${DRIVE_TIDY_SECONDS:-21600}"; do
 			opencloud storage-users uploads sessions --expired --processing=false --clean --json > /dev/null || true
+			# Also for files which do not change any more. The present content is never touched.
+			[ -z "${STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY:-}" ] ||
+				opencloud storage-users revisions cleanup --all --shuffle --timeout 1h --allow-local-cache --json > /dev/null || true
 		done &
 		exec opencloud server
 	}

@@ -49,6 +49,16 @@ export function sameKind(name,other){
   const one=x=>x==="jpeg"?"jpg":x==="tiff"?"tif":x==="htm"?"html":x;
   return one(end(name))===one(end(other));
 }
+// After how many days the server deletes an earlier version. Null if this is not known
+// or it keeps all of them.
+export async function versionDays(fetcher=globalThis.fetch){
+  try{
+    const r=await fetcher("/settings.json",{credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});
+    if(r.status!==200){await r.body?.cancel();return null;}
+    const text=await r.text(),days=text.length<=1024?JSON.parse(text)?.versionDays:null;
+    return Number.isSafeInteger(days)&&days>0&&days<=9999?days:null;
+  }catch{return null;}
+}
 export const versionPath=(id,key)=>"/dav/meta/"+enc(id)+"/v/"+enc(key);
 export function createVersions({request,parse=parseVersions,readDelay=1000}){
   const drop=async r=>{try{await r.body?.cancel();}catch{}};

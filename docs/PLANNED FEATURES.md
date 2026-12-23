@@ -11,7 +11,7 @@ daily use better. Priority 3 comes later.
 | Priority | Feature | Depends on | Done when |
 | --- | --- | --- | --- |
 | 1 | Sharing on Android. In the web client: end dates, groups, leaving a share, messages about new shares; links stay off by default | Identity, server permissions, Notify | Access ends on the day it should; a member who leaves the group loses it at once; nobody learns more than was shared |
-| 2 | Rule for how long earlier versions are kept, and the space they take shown to the person | Server revisions | Old versions are thinned out as announced; none that is still promised is lost |
+| 2 | The space that earlier versions take, shown to the person | Server revisions | The numbers equal the space on the disk |
 | 1 | Synchronization that runs by itself on Linux servers and desktops | [Headless synchronization](HEADLESS-SYNC.md) | It survives restarts, outages and full disks; both sides of a conflict are kept; nothing is deleted without a rule |
 | 1 | Android: sign-in, uploads, changes, camera upload, offline files | Identity, device tests | Tested on a real device with interrupted transfers and a changed account |
 | 1 | Migration from an existing installation, with a way back | [Replacement](REPLACEMENT.md) | Content, metadata, trash and permissions are equal in an independent comparison |

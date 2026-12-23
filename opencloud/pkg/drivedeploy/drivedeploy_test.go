@@ -46,6 +46,16 @@ func TestCheckAcceptsReviewedConfiguration(t *testing.T) {
 	}
 }
 
+func TestCheckAcceptsTimesForVersions(t *testing.T) {
+	for _, keep := range []string{"", "disabled", "1d", "90d", "9999d"} {
+		run, proxy := valid()
+		run.StorageUsers.RevisionsCleanup.Strategy = keep
+		if problems := Check(run, proxy); len(problems) != 0 {
+			t.Fatalf("%q: %v", keep, problems)
+		}
+	}
+}
+
 func TestCheckRefusesUpstreamDefaults(t *testing.T) {
 	problems := strings.Join(Check(occfg.DefaultConfig(), defaults.FullDefaultConfig()), "\n")
 	for _, want := range []string{
@@ -108,6 +118,11 @@ func TestCheckRefusesEachWeakening(t *testing.T) {
 		"animations":         {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxAnimationFrames = 0 }, "ANIMATION_FRAMES"},
 		"files of any size":  {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxInputImageFileSize = "" }, "FILE_SIZE"},
 		"no preview service": {func(r run, _ proxy) { r.Thumbnails = nil }, "previews"},
+		"versions at once":   {func(r run, _ proxy) { r.StorageUsers.RevisionsCleanup.Strategy = "0d" }, "REVISIONS_CLEANUP_STRATEGY"},
+		"versions by number": {func(r run, _ proxy) { r.StorageUsers.RevisionsCleanup.Strategy = "3" }, "REVISIONS_CLEANUP_STRATEGY"},
+		"versions in hours":  {func(r run, _ proxy) { r.StorageUsers.RevisionsCleanup.Strategy = "5h" }, "REVISIONS_CLEANUP_STRATEGY"},
+		"versions by space":  {func(r run, _ proxy) { r.StorageUsers.RevisionsCleanup.StrategyPersonal = "1d" }, "one rule applies"},
+		"no storage":         {func(r run, _ proxy) { r.StorageUsers = nil }, "storage-users"},
 		"no routes":          {func(_ run, p proxy) { p.Policies = nil }, "reviewed routes"},
 		"public graph": {func(_ run, p proxy) {
 			p.Policies[0].Routes = append(p.Policies[0].Routes, config.Route{Endpoint: "/graph/x", Service: "eu.opencloud.web.graph", Unprotected: true})

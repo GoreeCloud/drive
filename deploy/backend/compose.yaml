@@ -53,6 +53,9 @@ services:
       PROXY_HTTP_ADDR: 0.0.0.0:9200
       # Bytes each space may hold, trash not included. 0 means no limit but the disk.
       OC_SPACES_MAX_QUOTA: ${DRIVE_SPACE_BYTES:-0}
+      # Days until an earlier version of a file is deleted, counted from the day on
+      # which its content was replaced. Empty keeps all of them.
+      STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY: ${DRIVE_VERSION_DAYS:+${DRIVE_VERSION_DAYS}d}
       # Small previews of pictures. They are kept in memory only, at most 128 MiB.
       WEBDAV_THUMBNAILS_CACHE_BACKEND: memory
       THUMBNAILS_MAX_CONCURRENT_REQUESTS: "2"
@@ -87,6 +90,7 @@ services:
     pids_limit: 128
     environment:
       DRIVE_OIDC_ISSUER: ${DRIVE_OIDC_ISSUER}
+      DRIVE_VERSION_DAYS: ${DRIVE_VERSION_DAYS:-}
       XDG_DATA_HOME: /tmp
       XDG_CONFIG_HOME: /tmp
     networks: [edge, private]

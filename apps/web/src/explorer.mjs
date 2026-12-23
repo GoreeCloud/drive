@@ -13,7 +13,7 @@ import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSign
 import {fileType,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
 import {createPictures,hasPicture} from "./pictures.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
-import {versionName,sameKind} from "./versions.mjs";
+import {versionName,sameKind,versionDays} from "./versions.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
 const $=id=>document.getElementById(id);
 fillIcons(document);
@@ -999,6 +999,7 @@ function openVersions(record){
   versions={record,space:spaceOf(record),entries:null,present:{at:record.modified,size:record.size},changed:false,stop:new AbortController()};
   $("versions-title").textContent="Versions of “"+record.name+"”";$("versions-list").replaceChildren();
   openDialog("versions-dialog");$("versions-title").focus();
+  versionDays().then(days=>{$("versions-days").textContent=days?" for "+count(days,"day"):"";});
   versionStep("Loading…",async(c,v)=>{v.entries=await c.listVersions(v.space,v.record.id,v.stop.signal);return v.entries.length?"":"There are no earlier versions yet.";});
 }
 function showVersions(){

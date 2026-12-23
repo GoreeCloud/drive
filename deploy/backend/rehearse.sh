@@ -77,6 +77,8 @@ refused "unverified provider certificate" -e OC_INSECURE=true
 refused "password sign-in" -e PROXY_ENABLE_BASIC_AUTH=true
 refused "previews on the disk" -e WEBDAV_THUMBNAILS_CACHE_BACKEND=file
 refused "unlimited previews" -e THUMBNAILS_MAX_CONCURRENT_REQUESTS=0
+refused "versions deleted at once" -e STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY=0d
+refused "a rule by number of versions" -e STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY=3
 refused "public links" -e OC_DISABLE_NEW_PUBLIC_LINKS=false
 
 step "start and seed"
@@ -84,7 +86,7 @@ compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase seed
 
 step "a limit for spaces which already exist"
-export DRIVE_SPACE_BYTES=300000000
+export DRIVE_SPACE_BYTES=300000000 DRIVE_VERSION_DAYS=90
 compose up -d --no-build --wait backend
 
 step "browser: sign-in and changes"
@@ -95,6 +97,22 @@ if [[ -n "$(compose exec -T backend find /var/lib/opencloud/storage/users -size 
 echo "ok   space of deleted content is free"
 if compose exec -T backend test -e /var/lib/opencloud/thumbnails; then die "previews were written to the disk"; fi
 echo "ok   previews are kept in memory only"
+
+step "earlier versions are deleted by age"
+versions() { compose exec -T backend find /var/lib/opencloud/storage/users -type f -name '*.REV.*' -not -name '*.mpk' -not -name '*.mlock' | wc -l; }
+present() { compose exec -T backend sh -c 'find /var/lib/opencloud/storage/users/users -type f -not -path "*/.oc-*" -print0 | sort -z | xargs -0 sha256sum' | sha256sum; }
+kept="$(versions)" content="$(present)"
+(( kept >= 2 )) || die "expected earlier versions, found $kept"
+# As the container does it by itself, with the rule of this deployment.
+compose exec -T backend opencloud storage-users revisions cleanup --all --allow-local-cache --json >/dev/null
+[[ "$(versions)" == "$kept" ]] || die "a version was deleted before its time"
+echo "ok   $kept earlier versions stay for $DRIVE_VERSION_DAYS days"
+# The same command with a rule whose time is over. A version which a restore replaced stays.
+compose exec -T backend opencloud storage-users revisions cleanup --all --allow-local-cache --strategy 1s --json >/dev/null
+left="$(versions)"
+(( left < kept && left >= 1 )) || die "$left of $kept versions are left"
+[[ "$(present)" == "$content" ]] || die "the present content of a file changed"
+echo "ok   versions whose time is over are gone ($left of $kept left), all files are unchanged"
 
 step "restart"
 compose stop backend

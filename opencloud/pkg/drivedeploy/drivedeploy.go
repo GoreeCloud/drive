@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -48,6 +49,9 @@ var services = []string{
 	"webdav",
 	"webfinger",
 }
+
+// versionDays is the only admitted rule for deleting earlier versions of files.
+var versionDays = regexp.MustCompile(`^[1-9][0-9]{0,3}d$`)
 
 // unprotected lists the only routes that may be reached without authentication.
 var unprotected = []string{
@@ -161,6 +165,15 @@ func Check(run *occfg.Config, proxy *config.Config) []string {
 	refuse(run.Commons != nil && run.Commons.EnableGuestLinks, "OC_ENABLE_GUEST_LINKS: must be false, the auth-guest service is not selected")
 
 	refuse(run.Sharing == nil || !run.Sharing.DisableNewPublicLinks, "OC_DISABLE_NEW_PUBLIC_LINKS: must be true, the storage-publiclink service is not selected")
+
+	if run.StorageUsers == nil {
+		refuse(true, "versions: the configuration of the storage-users service is missing")
+	} else {
+		keep := run.StorageUsers.RevisionsCleanup
+		refuse(keep.Strategy != "" && keep.Strategy != "disabled" && !versionDays.MatchString(keep.Strategy),
+			"STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY: must be empty or a number of days from 1d to 9999d; other rules can delete new versions at once")
+		refuse(keep.StrategyPersonal != "" || keep.StrategyProject != "", "STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY_PERSONAL and _PROJECT: must be empty, one rule applies to all spaces")
+	}
 
 	if run.Thumbnails == nil || run.WebDAV == nil {
 		refuse(true, "previews: the configuration of the thumbnails or webdav service is missing")

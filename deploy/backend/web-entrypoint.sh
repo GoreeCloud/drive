@@ -8,4 +8,12 @@ if [ -z "$DRIVE_OIDC_ORIGIN" ]; then
 	exit 1
 fi
 export DRIVE_OIDC_ORIGIN
+# The page tells people how long earlier versions are kept. 0 stands for "always".
+case "${DRIVE_VERSION_DAYS:=0}" in
+*[!0-9]* | ?????*)
+	echo "refused: DRIVE_VERSION_DAYS must be a number of days up to 9999" >&2
+	exit 1
+	;;
+esac
+export DRIVE_VERSION_DAYS
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

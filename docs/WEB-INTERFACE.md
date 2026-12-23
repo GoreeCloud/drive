@@ -79,7 +79,8 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 ## Earlier versions
 
 - The server keeps the content that a new version, a restore or another program
-  replaces. It is kept until the file itself is deleted forever.
+  replaces. The operator sets for how many days; the page says so. The days count from
+  the moment the content was replaced. After that the version is deleted for good.
 - Restoring a version keeps the present content as an earlier version, so it can be
   undone. Nothing in this page deletes a version.
 - A new version must be the same kind of file. If the file was changed since it
@@ -90,7 +91,9 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 - Only people who own the file or manage its space see its versions. Someone who
   can edit a shared file can upload a new one, and the owner can bring back the old.
 - Versions take up space on the server, but do not count toward the space of the
-  person. The server can thin them out by a rule of the operator; none is set.
+  person.
+- One version stays longer: the content that a restore replaced is kept as long as the
+  file still has the restored content.
 
 Common images, audio and video of up to 32 MiB and plain text of up to 64 KiB
 are shown when they are opened. They are downloaded for this and checked like a

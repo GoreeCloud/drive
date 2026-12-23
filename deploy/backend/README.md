@@ -78,6 +78,22 @@ pictures checks no permissions itself, so it listens only inside the container.
   cores; two of 12 megapixels took 155 MB and 0.7 seconds.
 - Larger pictures, animations and other formats such as HEIC have no preview.
 
+## Earlier versions
+
+`DRIVE_VERSION_DAYS` sets after how many days an earlier version of a file is deleted
+for good, counted from the moment its content was replaced. Empty keeps all of them;
+they take up space which is not part of `DRIVE_SPACE_BYTES`.
+
+- A version is deleted when its file changes again, or by the regular run
+  (`DRIVE_TIDY_SECONDS`, every six hours), which also reaches files that no longer change.
+- The present content is never touched. The content that a restore replaced stays as
+  long as the file has the restored content.
+- To see what would be deleted, without deleting it:
+
+      docker compose exec backend opencloud storage-users revisions cleanup --all --dry-run
+
+- A backup made before still has the version.
+
 ## Upgrade
 
 Routes belong to the version. After building a newer image, create them again

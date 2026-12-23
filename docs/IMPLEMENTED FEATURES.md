@@ -28,7 +28,7 @@ client in Chromium with made-up accounts and files.
 | Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
 | Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
 | Sharing with single people who can view or edit; **Shared** page with both directions | People who signed in once. No end date, groups or links | Rehearsal with two people, unit tests, Chromium and Firefox |
-| New versions of a file; list, download and restore of earlier ones | Same kind of file. Only owners and managers see versions. All are kept; no rule thins them out | Rehearsal, also after a backup was restored; driver and unit tests; Chromium and Firefox |
+| New versions of a file; list, download and restore of earlier ones | Same kind of file. Only owners and managers see versions. Deleted after the number of days that the operator sets, or kept | Rehearsal, also after a backup was restored; driver and unit tests; Chromium and Firefox |
 | Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
 | Stars kept for each person, **Starred** and **Recent** pages | 500 starred items, 100 recent files | Rehearsal |
