@@ -17,7 +17,7 @@ const oauthSource = fileURLToPath(new URL("../../third_party/oauth4webapi/SOURCE
 const brandSource = fileURLToPath(new URL("../../third_party/brand-assets/SOURCE.json", import.meta.url));
 const types = {".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8",
   ".js":"text/javascript; charset=utf-8", ".mjs":"text/javascript; charset=utf-8",
-  ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml"};
+  ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml", ".png":"image/png"};
 const maxBytes = 2 * 1024 * 1024;
 
 // Snapshot an explicit asset inventory from a trusted local build directory.

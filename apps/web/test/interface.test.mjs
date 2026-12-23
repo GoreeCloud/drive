@@ -59,3 +59,16 @@ test("the page refers only to parts that exist, and every button has a name",asy
   for(const [,name] of html.matchAll(/data-icon="([^"]+)"/g))assert.match(glyph(name),/^<svg /,name);
   assert.doesNotMatch(html,/\sstyle=|\son[a-z]+=/);
 });
+test("the pages and the installed app show Drive's own icon, from files that exist",async()=>{
+  const read=name=>readFile(new URL("../dist/"+name,import.meta.url));
+  const {icons}=JSON.parse(await read("manifest.json"));
+  const pages=(await Promise.all(["index.html","explorer.html"].map(read))).join("");
+  const used=[...pages.matchAll(/"\.\/(brand\/[^"]+)"/g)].map(m=>m[1]);
+  assert.ok(used.length>=5);assert.deepEqual([...new Set(used)],["brand/app-icon.svg"]);
+  assert.deepEqual(icons.map(i=>i.sizes),["192x192","512x512","any"]);
+  for(const {src,sizes,type} of icons){
+    const bytes=await read(src);
+    if(type==="image/png")assert.equal(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`,sizes);
+    else assert.match(String(bytes),/^<svg /);
+  }
+});
