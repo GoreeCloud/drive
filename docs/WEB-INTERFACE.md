@@ -7,9 +7,9 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 ## Screens
 
 - **Sign-in** has one button. It leads to the operator's own sign-in page.
-- **My files** opens right after sign-in. **Starred**, **Shared** and **Trash** are next to it:
-  at the bottom on phones, at the side on wider screens. **Spaces** appears only
-  if there are other spaces.
+- **My files** opens right after sign-in. **Recent**, **Starred**, **Shared** and
+  **Trash** are next to it: at the bottom on phones, at the side on wider
+  screens. **Spaces** appears only if there are other spaces.
 - **New** creates a folder and uploads files or a folder. Files can also be
   dropped on the page.
 - **⋯** (or a right click) holds what can be done with one item. On phones it
@@ -23,6 +23,15 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   Stars are kept on the server for each person; nobody else sees them in this
   client. The list holds up to 500 items. It comes from the server's search, which
   learns about a change a moment later; changes made on the page show at once.
+- **Recent** lists the 100 files that were changed last, newest first, with the
+  folder they are in. It comes from the same search. What counts is the date of
+  the last change, not when somebody opened a file; Drive does not record that.
+- **Several items** can be starred, moved or moved to the trash together. The
+  button at the top, a long press on a touch screen, or a click with Control
+  begins to choose; a click with Shift takes everything in between. What a filter
+  hides is not chosen. Each item is changed on its own: one that is refused stays
+  where it is and is named with the reason. If the connection breaks, the rest is
+  not tried. In Recent and Starred only the stars can be changed.
 - The search field filters the open folder while typing. Enter also searches the
   folders inside it.
 - Uploads have a panel of their own. It closes by itself when everything arrived.
@@ -35,7 +44,8 @@ download. Text is never treated as markup. SVG and PDF files are not shown.
 ## Browser history
 
 Each folder is an entry in the browser's history, so Back returns to the folder
-before. When a menu, a photo or a question is open, Back closes that first. The
+before. When a menu, a photo or a question is open or items are chosen, Back
+ends that first. The
 entries hold only numbers, no names and no identifiers.
 
 ## What stays in the browser

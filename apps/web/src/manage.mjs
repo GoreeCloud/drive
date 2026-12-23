@@ -104,11 +104,41 @@ export function createManager({origin,request,list,parse=parseTrash,readDelay=10
       const found=same(l);return found.length===1&&found[0].name===name&&found[0].kind===item.kind;});
     return same(listing)[0];
   }
+  // Sends one change for each item, one after another. A refusal concerns only its
+  // item. After a broken connection the rest is not tried.
+  async function changeEach(items,send,onProgress){
+    const problems=new Map();let broken=false,done=0;
+    for(const item of items){
+      try{broken=!await send(item);}
+      catch(error){
+        if(error.code==="session")throw error;
+        problems.set(item.id,error.message);broken=error.code==="uncertain";
+      }
+      if(broken)break;
+      onProgress(Object.freeze({done:++done,total:items.length}));
+    }
+    return {problems,broken};
+  }
+  // What counts is the folder afterwards, not the answers to the single changes.
+  async function report(items,{problems,broken},read,arrived){
+    let listing;
+    for(let n=1;;n++){
+      listing=await confirm(false,read,()=>true);
+      if(!broken||n===READS||items.every(item=>arrived(listing,item)))break;
+      await new Promise(resolve=>setTimeout(resolve,readDelay));
+    }
+    const left=items.filter(item=>!arrived(listing,item)).map(item=>Object.freeze({id:item.id,name:item.name,
+      problem:problems.get(item.id)??(broken?"The connection was interrupted.":"The server kept it.")}));
+    return Object.freeze({done:items.length-left.length,left:Object.freeze(left)});
+  }
   return Object.freeze({
     clear(){picked=null;trash=null;},
     picked:()=>picked,
     drop(){picked=null;},
     pick(space,parent,item){picked=Object.freeze({space,parent,id:item.id,name:item.name,kind:item.kind});return picked;},
+    pickMany(space,parent,items){
+      picked=Object.freeze({space,parent,items:Object.freeze(items.map(({id,name,kind})=>Object.freeze({id,name,kind})))});return picked;
+    },
     async rename(space,parent,item,name,records,signal){
       try{validateFolderName(name);}catch{fail("invalid","This name does not work on every device. Avoid \\ / : * ? \" < > | % and a dot or space at the end.");}
       if(name===item.name)fail("invalid","This is already the name.");
@@ -127,6 +157,25 @@ export function createManager({origin,request,list,parse=parseTrash,readDelay=10
       const answered=await change("DELETE","/dav/spaces/"+enc(item.id),{},signal);
       await confirm(answered,()=>list(space,parent,signal),l=>!l.some(r=>r.id===item.id));
       if(picked?.id===item.id)picked=null;
+    },
+    // Both answer with the number of items done and a list of those left, with reasons.
+    async removeMany(space,parent,items,signal,onProgress=()=>{}){
+      const sent=await changeEach(items,item=>change("DELETE","/dav/spaces/"+enc(item.id),{},signal),onProgress);
+      if(picked)picked=null;
+      return report(items,sent,()=>list(space,parent,signal),(l,item)=>!l.some(r=>r.id===item.id));
+    },
+    async placeMany(space,parent,ancestors,records,signal,onProgress=()=>{}){
+      if(!picked?.items||picked.space!==space)fail("denied","Items can only be moved within their space.");
+      if(picked.parent===parent)fail("conflict","The items are already in this folder.");
+      const {items}=picked,taken=new Set(records.map(r=>nameKey(r.name)));picked=null;
+      const sent=await changeEach(items,async item=>{
+        if(ancestors.includes(item.id))fail("conflict","A folder cannot be moved into itself.");
+        try{validateFolderName(item.name);}catch{fail("invalid","Its name does not work on every device. Rename it first.");}
+        if(taken.has(nameKey(item.name)))fail("conflict","An item with this name is already there.");
+        const answered=await change("MOVE","/dav/spaces/"+enc(item.id),destination(space,parent,item.name),signal);
+        taken.add(nameKey(item.name));return answered;
+      },onProgress);
+      return report(items,sent,()=>list(space,parent,signal),(l,item)=>l.some(r=>r.id===item.id&&r.name===item.name&&r.kind===item.kind));
     },
     async listTrash(space,signal){
       trash=null;

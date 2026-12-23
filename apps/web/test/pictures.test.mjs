@@ -108,3 +108,10 @@ test("a strange list of starred items is refused",async()=>{
   }
   const {c}=await client([json({value:[{hitsContainers:[{total:0}]}]})]);assert.deepEqual([...await c.listStarred()],[]);
 });
+test("recent files are asked for newest first, without folders",async()=>{
+  const no={"@libre.graph.me.following":false},{c,calls}=await client([found([hit("new.jpg","/Trips",no),hit("Trips","/",{...no,file:undefined,folder:{}}),hit("old.txt","/")],true)]);
+  const list=await c.listRecent(),[{requests:[request]}]=[JSON.parse(calls[0][2])];
+  assert.deepEqual(list.map(r=>[r.name,r.path.join("/"),r.starred===true]),[["new.jpg","Trips",false],["old.txt","",true]]);
+  assert.deepEqual(request,{entityTypes:["driveItem"],from:0,query:{queryString:"type:file"},size:100,sortProperties:[{name:"lastModifiedDateTime",isDescending:true}]});
+  assert.equal(c.canDownload(space,space+"!new.jpg"),true);assert.equal(c.canStar(space,space+"!new.jpg"),true);assert.equal(c.canChange(space,space,space+"!new.jpg"),false);
+});

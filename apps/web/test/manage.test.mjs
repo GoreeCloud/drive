@@ -192,3 +192,67 @@ test("foreign or malformed trash entries are refused",()=>{
   assert.throws(()=>trashEntries(space,[row("k","x"),row("k","y")]),code("invalid"));
   assert.throws(()=>trashEntries(space,Array(5002).fill(row("k","x"))),code("incomplete"));
 });
+const C=file("c","Third.txt"),D=file("d","other.TXT");
+test("several items are deleted one by one, and the folder afterwards decides",async()=>{
+  const steps=[],f=await setup([list(A,B,F),status(204),status(204),list(F)]);
+  const result=await f.client.deleteItems(space,space,[A.id,B.id],undefined,p=>steps.push(p.done+"/"+p.total));
+  assert.deepEqual([result.done,result.left.length,steps],[2,0,["1/2","2/2"]]);
+  assert.deepEqual(f.changes().map(c=>[c.method,c.url]),[["DELETE",origin+"/dav/spaces/storage%24space!a"],["DELETE",origin+"/dav/spaces/storage%24space!b"]]);
+  // As after any change, a new listing is needed first.
+  await assert.rejects(f.client.deleteItems(space,space,[F.id]),code("denied"));assert.equal(f.changes().length,2);
+});
+test("a refusal concerns only its item",async()=>{
+  // The second is not allowed, the third is gone already, the server lies about the fourth.
+  const f=await setup([list(A,B,C,D),status(204),status(403),status(404),status(204),list(B,D)]);
+  const result=await f.client.deleteItems(space,space,[A.id,B.id,C.id,D.id]);
+  assert.equal(result.done,2);assert.equal(f.changes().length,4);
+  assert.deepEqual(result.left.map(i=>[i.name,i.problem]),[["Other.txt","You are not allowed to change this item."],["other.TXT","The server kept it."]]);
+});
+test("after a broken connection the rest is not tried, and nothing is sent twice",async()=>{
+  const lost=()=>{throw Error("network");};
+  for(const after of [[list(B,C)],[lost,list(A,B,C),list(A,B,C),list(B,C)]]){
+    const f=await setup([list(A,B,C),lost,...after,list(B,C),list(B,C)]);
+    const result=await f.client.deleteItems(space,space,[A.id,B.id,C.id]);
+    assert.equal(f.changes().length,1);assert.equal(result.done,1);assert.deepEqual(result.left.map(i=>i.problem),Array(2).fill("The connection was interrupted."));
+  }
+  const blind=await setup([list(A,B),lost,lost,lost,lost]);
+  await assert.rejects(blind.client.deleteItems(space,space,[A.id,B.id]),code("uncertain"));
+  const ended=await setup([list(A,B),status(204),status(401)]);
+  await assert.rejects(ended.client.deleteItems(space,space,[A.id,B.id]),code("session"));
+});
+test("only different, listed items can be chosen",async()=>{
+  const f=await setup([list(A,B)]);
+  for(const ids of [[],null,[A.id,A.id],[A.id,space+"!gone"],[A.id,space]]){
+    await assert.rejects(f.client.deleteItems(space,space,ids),code("denied"));
+    assert.throws(()=>f.client.pickItems(space,space,ids),code("denied"));
+  }
+  assert.equal(f.changes().length,0);assert.equal(f.client.canChange(space,space,A.id),true);
+});
+test("several items are moved to another folder without replacing anything",async()=>{
+  const taken=file("t","OTHER.txt"),f=await setup([list(A,B,D,F),list(taken),status(201),list(taken,A)]);
+  const picked=f.client.pickItems(space,space,[A.id,B.id,D.id]);
+  assert.equal(picked.items.length,3);assert.equal(picked.id,undefined);
+  await f.client.listChildren(space,F.id);
+  const result=await f.client.placeItems(space,F.id,[space,F.id]);
+  assert.equal(result.done,1);assert.deepEqual(result.left.map(i=>i.problem),Array(2).fill("An item with this name is already there."));
+  const [move]=f.changes();assert.equal(f.changes().length,1);assert.equal(move.headers.Overwrite,"F");
+  assert.equal(move.headers.Destination,origin+"/dav/spaces/storage%24space!f/Report.txt");
+  assert.equal(f.client.pickedItem(),null);
+});
+test("two chosen items whose names differ only in case do not meet",async()=>{
+  const f=await setup([list(B,D,F),list(),status(201),list(B)]);
+  f.client.pickItems(space,space,[B.id,D.id]);await f.client.listChildren(space,F.id);
+  const result=await f.client.placeItems(space,F.id,[space,F.id]);
+  assert.equal(f.changes().length,1);assert.deepEqual([result.done,result.left[0].name],[1,"other.TXT"]);
+});
+test("a chosen folder stays out of itself, and spaces are not left",async()=>{
+  const f=await setup([list(A,F),list(),status(201),list(A)]);
+  f.client.pickItems(space,space,[A.id,F.id]);await f.client.listChildren(space,F.id);
+  const result=await f.client.placeItems(space,F.id,[space,F.id]);
+  assert.equal(f.changes().length,1);assert.deepEqual(result.left.map(i=>i.problem),["A folder cannot be moved into itself."]);
+  const g=await setup([list(A,B),list(),list(A,B)]);g.client.pickItems(space,space,[A.id,B.id]);
+  await g.client.listChildren(other,other);await assert.rejects(g.client.placeItems(other,other,[other]),code("denied"));
+  await g.client.listChildren(space,space);await assert.rejects(g.client.placeItems(space,space,[space]),code("conflict"));
+  assert.equal(g.changes().length,0);g.client.dropPicked();
+  await g.client.listChildren(space,space).catch(()=>{});await assert.rejects(g.client.placeItems(space,space,[space]),code("denied"));
+});

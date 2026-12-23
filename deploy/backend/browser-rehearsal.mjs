@@ -406,6 +406,35 @@ try{
   await click("go-starred");await until("starred again",`${title}==="Starred"&&(${entries}).length===2&&${ready}`);
   await manage("Photo.png","star");
   await until("a star is removed",says("Star removed: Photo.png",`(${entries}).join()==="folder"`));
+  // Several items at once. One of them cannot go to the other folder.
+  const sendNames=names=>evaluate(`(()=>{const d=new DataTransfer();for(const n of ${JSON.stringify(names)})d.items.add(new File([n+" in the test"],n));
+    const input=document.getElementById("upload-file");input.files=d.files;input.dispatchEvent(new Event("change"));})()`);
+  const choose=async names=>{await click("select-start");for(const name of names)await enter(name);};
+  await click("go-home");await until("home before several items",atRoot);
+  await create("Bulk");await until("a folder for them",says("Folder created: Bulk"));await enter("Bulk");await until("it is open",`${title}==="Bulk"&&${ready}`);
+  await create("Target");await until("a folder inside",says("Folder created: Target"));await enter("Target");await until("that is open",`${title}==="Target"&&${ready}`);
+  await sendNames(["B.txt"]);await until("a name is taken there",says("Uploaded and verified: B.txt"),40);
+  await click("back");await until("back in the folder",`${title}==="Bulk"&&${ready}`);
+  await sendNames(["A.txt","B.txt","C.txt"]);await until("three files",says("3 files uploaded and verified.",`(${entries}).length===4`),40);
+  await choose(["A.txt","B.txt","C.txt"]);
+  await until("three are chosen",'document.getElementById("select-count").textContent==="3 selected"&&!document.getElementById("select-delete").disabled');
+  await click("select-star");await until("three stars at once",says("Starred: 3 items",'document.querySelectorAll("#entries .drive-star").length===3'));
+  await choose(["A.txt","B.txt","C.txt"]);await click("select-move");await enter("Target");
+  await until("the target is open",`${title}==="Target"&&!document.getElementById("move-here").disabled&&${ready}`);await click("move-here");
+  await until("two are moved, one is left",says("2 of 3 items moved here. Left: “B.txt”. An item with this name is already there.",`(${entries}).join()==="A.txt,B.txt,C.txt"`));
+  // The search of the server follows a moment later.
+  const place=name=>`[...document.querySelectorAll("#entries .drive-entry")].find(e=>e.querySelector(".drive-name").textContent==="${name}")?.querySelector(".drive-when").textContent`;
+  for(let i=0;i<40&&!await evaluate(`${title}==="Recent"&&(${entries}).slice(0,4).sort().join()==="A.txt,B.txt,B.txt,C.txt"&&!!${place("A.txt")}?.endsWith("My files / Bulk / Target")`);i++){await click("go-recent");await delay(700);}
+  await until("recent files come first, with their place",`${title}==="Recent"&&(${entries}).slice(0,4).sort().join()==="A.txt,B.txt,B.txt,C.txt"&&${place("A.txt")}.endsWith("My files / Bulk / Target")&&${ready}`);
+  await manage("A.txt","show");await until("a recent file leads to its folder",`${title}==="Target"&&(${entries}).length===3&&${ready}`);
+  await click("back");await until("the folder of the rest",`${title}==="Bulk"&&(${entries}).join()==="Target,B.txt"&&${ready}`);
+  await click("select-start");await click("select-all");await click("select-delete");
+  await until("a folder and a file are deleted at once",says("2 items moved to trash.",`(${entries}).length===0`));
+  for(let i=0;i<40&&!await evaluate(`${title}==="Recent"&&!(${entries}).includes("A.txt")`);i++){await click("go-recent");await delay(700);}
+  await until("deleted files are not recent",`${title}==="Recent"&&!(${entries}).some(n=>["A.txt","B.txt","C.txt"].includes(n))&&${ready}`);
+  await click("go-home");await until("home after several items",atRoot);await manage("Bulk","delete");await until("the folder goes too",says("Moved to trash: Bulk"));
+  await click("open-trash");await until("the trash has them",`${text}?.endsWith("items in the trash.")&&${ready}`);
+  for(const name of ["B.txt","Target","Bulk"]){await forever(name);await click("trash-purge");await until("for good: "+name,says("Deleted forever: "+name));}
   // Refused to everyone else, and to nobody at all.
   asked=null;
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");

@@ -81,6 +81,7 @@
 
 <nav class="drive-side" aria-label="Drive">
 <button id="go-home" type="button" hidden><span data-icon="folder"></span><span>My files</span></button>
+<button id="go-recent" type="button" hidden><span data-icon="clock"></span><span>Recent</span></button>
 <button id="go-starred" type="button" hidden><span data-icon="star"></span><span>Starred</span></button>
 <button id="go-shared" type="button" hidden><span data-icon="users"></span><span>Shared</span></button>
 <button id="spaces" type="button"><span data-icon="grid"></span><span>Spaces</span></button>
@@ -89,15 +90,26 @@
 </nav>
 
 <main class="drive-content" aria-labelledby="files-title">
-<section id="move-panel" class="drive-move" hidden aria-label="Move item">
-<p>Moving <strong id="move-name" dir="auto"></strong>. Open the folder it should go to.</p>
+<section id="move-panel" class="drive-move" hidden aria-label="Move">
+<p>Moving <strong id="move-name" dir="auto"></strong>. Open the folder <span id="move-it">it</span> should go to.</p>
 <div class="drive-actions"><button class="gc-button" id="move-here" type="button">Move here</button><button class="gc-button gc-button--quiet" id="move-cancel" type="button">Cancel</button></div>
 </section>
 <nav id="folder-path" aria-label="Folder path" hidden><ol id="folder-crumbs" class="drive-crumbs"></ol></nav>
-<div class="drive-bar">
+<section id="select-bar" class="drive-select" hidden aria-label="Selected items">
+<button class="gc-button gc-button--quiet gc-button--icon" id="select-end" type="button" aria-label="End selection"><span data-icon="close"></span></button>
+<p id="select-count" role="status" aria-live="polite"><span id="select-number"></span><span> selected</span></p>
+<button class="gc-button gc-button--quiet" id="select-all" type="button"><span>Select </span><span id="select-all-text">all</span></button>
+<div class="drive-select__actions">
+<button class="gc-button gc-button--quiet" id="select-star" type="button"><span data-icon="star"></span><span id="select-star-text">Star</span></button>
+<button class="gc-button gc-button--quiet" id="select-move" type="button" aria-label="Move to…" title="Move to…"><span data-icon="move"></span><span>Move</span></button>
+<button class="gc-button gc-button--quiet" id="select-delete" type="button" aria-label="Move to trash" title="Move to trash"><span data-icon="trash"></span><span>Move to trash</span></button>
+</div>
+</section>
+<div class="drive-bar" id="title-bar">
 <button class="gc-button gc-button--quiet gc-button--icon" id="back" type="button" aria-label="Back" hidden disabled><span data-icon="arrowLeft"></span></button>
 <h1 id="files-title" tabindex="-1" dir="auto">My files</h1>
 <div class="drive-tools">
+<button class="gc-button gc-button--quiet gc-button--icon" id="select-start" type="button" aria-label="Select items" title="Select items" hidden><span data-icon="select"></span></button>
 <button class="gc-button gc-button--quiet gc-button--icon" id="view-toggle" type="button"></button>
 <button class="gc-button gc-button--quiet gc-button--icon" type="button" id="refresh-folder" aria-label="Refresh" title="Refresh" hidden><span data-icon="sync"></span></button>
 </div>
@@ -144,6 +156,7 @@
 <button class="gc-menu__item" role="menuitem" type="button" data-act="move"><span data-icon="move"></span>Move to…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="star"><span data-icon="star"></span><span id="item-star">Star</span></button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="show"><span data-icon="folder"></span>Show in its folder</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="select"><span data-icon="select"></span>Select</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="color"><span data-icon="palette"></span>Folder color…</button>
 <hr class="gc-menu__divider">
 <button class="gc-menu__item gc-menu__item--danger" role="menuitem" type="button" data-act="delete"><span data-icon="trash"></span>Move to trash</button>
