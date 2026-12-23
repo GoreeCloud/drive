@@ -53,6 +53,12 @@ services:
       PROXY_HTTP_ADDR: 0.0.0.0:9200
       # Bytes each space may hold, trash not included. 0 means no limit but the disk.
       OC_SPACES_MAX_QUOTA: ${DRIVE_SPACE_BYTES:-0}
+      # Small previews of pictures. They are kept in memory only, at most 128 MiB.
+      WEBDAV_THUMBNAILS_CACHE_BACKEND: memory
+      THUMBNAILS_MAX_CONCURRENT_REQUESTS: "2"
+      THUMBNAILS_MAX_INPUT_WIDTH: "8200"
+      THUMBNAILS_MAX_INPUT_HEIGHT: "8200"
+      THUMBNAILS_MAX_ANIMATION_FRAMES: "1"
       DRIVE_TIDY_SECONDS: ${DRIVE_TIDY_SECONDS:-21600}
       OC_LOG_LEVEL: ${DRIVE_LOG_LEVEL:-warn}
     volumes:

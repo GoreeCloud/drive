@@ -59,7 +59,24 @@ no way to skip it. It refuses, among others:
 - routes to services that are not selected, static backends, and any
   unauthenticated route besides status, client capabilities, the app list and
   signed transfer links;
-- a route table without the transfer route, as versions before it created.
+- a route table without the transfer route, as versions before it created;
+- previews that are written to the disk, made outside of this Drive, or made
+  without the limits below.
+
+## Previews of pictures
+
+The backend makes small previews of JPEG, PNG, GIF, WebP, BMP and TIFF pictures.
+Who may not download a picture gets no preview of it. The service which reads the
+pictures checks no permissions itself, so it listens only inside the container.
+
+- Previews are kept in memory, at most 128 MiB, and never on the disk. So they do
+  not outlive a deleted picture for longer than the next restart, and do not get
+  into backups.
+- A picture is decoded completely before it is made smaller. At most two are
+  worked on at once, up to 8200 pixels on each side and 50 MB. Two pictures of 50
+  megapixels at once took 560 MB of memory and 3 seconds each on two processor
+  cores; two of 12 megapixels took 155 MB and 0.7 seconds.
+- Larger pictures, animations and other formats such as HEIC have no preview.
 
 ## Upgrade
 
@@ -70,7 +87,7 @@ before the start; this keeps the internal secrets and replaces `proxy.yaml`:
     docker compose up -d web
 
 Not selected and therefore unavailable: public links, guests, federation,
-app tokens, thumbnails, notifications by mail, activity feeds and server-sent
+app tokens, notifications by mail, activity feeds and server-sent
 events. Selecting more services requires a reviewed change of
 `opencloud/pkg/drivedeploy`, not an environment variable.
 

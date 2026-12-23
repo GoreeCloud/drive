@@ -7,6 +7,7 @@ package drivedeploy
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"reflect"
 	"slices"
@@ -41,6 +42,7 @@ var services = []string{
 	"storage-shares",
 	"storage-system",
 	"storage-users",
+	"thumbnails",
 	"userlog",
 	"users",
 	"webdav",
@@ -75,6 +77,14 @@ func isTransfer(r config.Route) bool { return reflect.DeepEqual(r, transfer) }
 
 // Services returns the reviewed service selection in a stable order.
 func Services() []string { return slices.Clone(services) }
+
+// Limits for previews. A picture is decoded completely before it is made
+// smaller, so these three bound the memory that pictures can take together.
+const (
+	maxPreviewEdge    = 8200
+	maxPreviewsAtOnce = 2
+	maxPreviewFrames  = 1
+)
 
 // serviceOf returns the runtime service name of a registry name such as
 // eu.opencloud.web.graph.
@@ -152,6 +162,21 @@ func Check(run *occfg.Config, proxy *config.Config) []string {
 
 	refuse(run.Sharing == nil || !run.Sharing.DisableNewPublicLinks, "OC_DISABLE_NEW_PUBLIC_LINKS: must be true, the storage-publiclink service is not selected")
 
+	if run.Thumbnails == nil || run.WebDAV == nil {
+		refuse(true, "previews: the configuration of the thumbnails or webdav service is missing")
+	} else {
+		generator, limits, previews := run.Thumbnails.HTTP.Addr, run.Thumbnails.Thumbnail, run.WebDAV.Thumbnails
+		refuse(!isLoopback(generator), "THUMBNAILS_HTTP_ADDR: must stay on the loopback address, the service checks no permissions")
+		refuse(previews.GeneratorURL != "http://"+generator, "WEBDAV_THUMBNAILS_GENERATOR_URL: must be the thumbnails service of this Drive, pictures must not leave it")
+		refuse(run.WebDAV.TikaURL != "", "OC_TIKA_URL / WEBDAV_TIKA_URL: must be empty, an external converter is not reviewed")
+		refuse(previews.CacheBackend != "memory", "WEBDAV_THUMBNAILS_CACHE_BACKEND: must be memory; previews on the disk would outlive deleted pictures and end up in backups")
+		refuse(limits.MaxConcurrentRequests < 1 || limits.MaxConcurrentRequests > maxPreviewsAtOnce, "THUMBNAILS_MAX_CONCURRENT_REQUESTS: must be between 1 and %d", maxPreviewsAtOnce)
+		refuse(limits.MaxInputWidth < 1 || limits.MaxInputWidth > maxPreviewEdge || limits.MaxInputHeight < 1 || limits.MaxInputHeight > maxPreviewEdge, "THUMBNAILS_MAX_INPUT_WIDTH / THUMBNAILS_MAX_INPUT_HEIGHT: must be between 1 and %d", maxPreviewEdge)
+		refuse(limits.MaxAnimationFrames < 1 || limits.MaxAnimationFrames > maxPreviewFrames, "THUMBNAILS_MAX_ANIMATION_FRAMES: must be %d", maxPreviewFrames)
+		size, err := limits.MaxInputBytes()
+		refuse(err != nil || size == 0, "OC_THUMBNAILS_MAX_INPUT_IMAGE_FILE_SIZE: a limit is required")
+	}
+
 	refuse(proxy.UserOIDCClaim != "sub" || proxy.UserCS3Claim != "username" || proxy.AutoProvisionClaims.Username != "sub",
 		"accounts must be bound to the immutable subject: PROXY_USER_OIDC_CLAIM=sub, PROXY_USER_CS3_CLAIM=username, PROXY_AUTOPROVISION_CLAIM_USERNAME=sub")
 	refuse(proxy.RoleAssignment.Driver != "oidc", "PROXY_ROLE_ASSIGNMENT_DRIVER: must be oidc; the default driver admits every identity of the provider")
@@ -175,6 +200,11 @@ func Check(run *occfg.Config, proxy *config.Config) []string {
 		}
 	}
 	return problems
+}
+
+func isLoopback(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	return err == nil && net.ParseIP(host).IsLoopback()
 }
 
 func isHTTPS(raw string) bool {

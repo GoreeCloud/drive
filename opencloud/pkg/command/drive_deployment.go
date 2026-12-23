@@ -14,6 +14,8 @@ import (
 	"github.com/opencloud-eu/opencloud/pkg/config/parser"
 	proxyparser "github.com/opencloud-eu/opencloud/services/proxy/pkg/config/parser"
 	sharingparser "github.com/opencloud-eu/opencloud/services/sharing/pkg/config/parser"
+	thumbnailsparser "github.com/opencloud-eu/opencloud/services/thumbnails/pkg/config/parser"
+	webdavparser "github.com/opencloud-eu/opencloud/services/webdav/pkg/config/parser"
 	"github.com/spf13/cobra"
 )
 
@@ -59,6 +61,14 @@ func DriveDeploymentCommand(cfg *config.Config) *cobra.Command {
 				}
 				cfg.Sharing.Commons = cfg.Commons
 				if err := sharingparser.ParseConfig(cfg.Sharing); err != nil {
+					return configlog.ReturnError(err)
+				}
+				cfg.Thumbnails.Commons = cfg.Commons
+				if err := thumbnailsparser.ParseConfig(cfg.Thumbnails); err != nil {
+					return configlog.ReturnError(err)
+				}
+				cfg.WebDAV.Commons = cfg.Commons
+				if err := webdavparser.ParseConfig(cfg.WebDAV); err != nil {
 					return configlog.ReturnError(err)
 				}
 				cfg.Proxy.Commons = cfg.Commons

@@ -75,6 +75,8 @@ refused "everyone is a user" -e PROXY_ROLE_ASSIGNMENT_DRIVER=default
 refused "reassignable account name" -e PROXY_USER_OIDC_CLAIM=preferred_username
 refused "unverified provider certificate" -e OC_INSECURE=true
 refused "password sign-in" -e PROXY_ENABLE_BASIC_AUTH=true
+refused "previews on the disk" -e WEBDAV_THUMBNAILS_CACHE_BACKEND=file
+refused "unlimited previews" -e THUMBNAILS_MAX_CONCURRENT_REQUESTS=0
 refused "public links" -e OC_DISABLE_NEW_PUBLIC_LINKS=false
 
 step "start and seed"
@@ -91,6 +93,8 @@ browser
 # The rehearsed 100 MiB file was deleted for good: no copy and no trash entry may be left.
 if [[ -n "$(compose exec -T backend find /var/lib/opencloud/storage/users -size +50M)" ]]; then die "deleted content still uses space"; fi
 echo "ok   space of deleted content is free"
+if compose exec -T backend test -e /var/lib/opencloud/thumbnails; then die "previews were written to the disk"; fi
+echo "ok   previews are kept in memory only"
 
 step "restart"
 compose stop backend

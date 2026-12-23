@@ -24,6 +24,9 @@ func valid() (*occfg.Config, *config.Config) {
 	run.OpenCloudURL = "https://drive.example.test"
 	run.Runtime.Services = Services()
 	run.Sharing.DisableNewPublicLinks = true
+	run.WebDAV.Thumbnails.CacheBackend = "memory"
+	run.Thumbnails.Thumbnail.MaxConcurrentRequests = 2
+	run.Thumbnails.Thumbnail.MaxAnimationFrames = 1
 
 	proxy := defaults.FullDefaultConfig()
 	proxy.Policies = Policies()
@@ -72,25 +75,40 @@ func TestCheckRefusesEachWeakening(t *testing.T) {
 		"other idp route": {func(_ run, p proxy) {
 			p.Policies[0].Routes = append(p.Policies[0].Routes, config.Route{Endpoint: "/konnect/", Service: "eu.opencloud.web.idp", Unprotected: true})
 		}, "is not selected"},
-		"cleartext url":       {func(r run, _ proxy) { r.OpenCloudURL = "http://drive.example.test" }, "OC_URL"},
-		"url with path":       {func(r run, _ proxy) { r.OpenCloudURL += "/drive" }, "OC_URL"},
-		"cleartext issuer":    {func(_ run, p proxy) { p.OIDC.Issuer = "http://id.example.test" }, "https issuer"},
-		"issuer credentials":  {func(_ run, p proxy) { p.OIDC.Issuer = "https://a:b@id.example.test" }, "https issuer"},
-		"self issued":         {func(r run, p proxy) { p.OIDC.Issuer = r.OpenCloudURL }, "external provider"},
-		"insecure provider":   {func(_ run, p proxy) { p.OIDC.Insecure = true }, "PROXY_OIDC_INSECURE"},
-		"insecure backends":   {func(_ run, p proxy) { p.InsecureBackends = true }, "PROXY_INSECURE_BACKENDS"},
-		"unverified token":    {func(_ run, p proxy) { p.OIDC.AccessTokenVerifyMethod = "none" }, "VERIFY_METHOD"},
-		"any audience":        {func(_ run, p proxy) { p.OIDC.Audiences = nil }, "PROXY_OIDC_AUDIENCES"},
-		"no discovery":        {func(_ run, p proxy) { p.OIDC.RewriteWellKnown = false }, "REWRITE_WELLKNOWN"},
-		"basic auth":          {func(_ run, p proxy) { p.EnableBasicAuth = true }, "PROXY_ENABLE_BASIC_AUTH"},
-		"app auth":            {func(_ run, p proxy) { p.AuthMiddleware.AllowAppAuth = true }, "PROXY_ENABLE_APP_AUTH"},
-		"reassignable name":   {func(_ run, p proxy) { p.UserOIDCClaim = "preferred_username" }, "immutable subject"},
-		"provisioned by name": {func(_ run, p proxy) { p.AutoProvisionClaims.Username = "email" }, "immutable subject"},
-		"everyone is a user":  {func(_ run, p proxy) { p.RoleAssignment.Driver = "default" }, "admits every identity"},
-		"no role claim":       {func(_ run, p proxy) { p.RoleAssignment.OIDCRoleMapper.RoleClaim = "" }, "role claim is required"},
-		"no role mapping":     {func(_ run, p proxy) { p.RoleAssignment.OIDCRoleMapper.RolesMap = nil }, "at least one mapping"},
-		"empty mapping":       {func(_ run, p proxy) { p.RoleAssignment.OIDCRoleMapper.RolesMap[0].ClaimValue = " " }, "empty role name"},
-		"no routes":           {func(_ run, p proxy) { p.Policies = nil }, "reviewed routes"},
+		"cleartext url":        {func(r run, _ proxy) { r.OpenCloudURL = "http://drive.example.test" }, "OC_URL"},
+		"url with path":        {func(r run, _ proxy) { r.OpenCloudURL += "/drive" }, "OC_URL"},
+		"cleartext issuer":     {func(_ run, p proxy) { p.OIDC.Issuer = "http://id.example.test" }, "https issuer"},
+		"issuer credentials":   {func(_ run, p proxy) { p.OIDC.Issuer = "https://a:b@id.example.test" }, "https issuer"},
+		"self issued":          {func(r run, p proxy) { p.OIDC.Issuer = r.OpenCloudURL }, "external provider"},
+		"insecure provider":    {func(_ run, p proxy) { p.OIDC.Insecure = true }, "PROXY_OIDC_INSECURE"},
+		"insecure backends":    {func(_ run, p proxy) { p.InsecureBackends = true }, "PROXY_INSECURE_BACKENDS"},
+		"unverified token":     {func(_ run, p proxy) { p.OIDC.AccessTokenVerifyMethod = "none" }, "VERIFY_METHOD"},
+		"any audience":         {func(_ run, p proxy) { p.OIDC.Audiences = nil }, "PROXY_OIDC_AUDIENCES"},
+		"no discovery":         {func(_ run, p proxy) { p.OIDC.RewriteWellKnown = false }, "REWRITE_WELLKNOWN"},
+		"basic auth":           {func(_ run, p proxy) { p.EnableBasicAuth = true }, "PROXY_ENABLE_BASIC_AUTH"},
+		"app auth":             {func(_ run, p proxy) { p.AuthMiddleware.AllowAppAuth = true }, "PROXY_ENABLE_APP_AUTH"},
+		"reassignable name":    {func(_ run, p proxy) { p.UserOIDCClaim = "preferred_username" }, "immutable subject"},
+		"provisioned by name":  {func(_ run, p proxy) { p.AutoProvisionClaims.Username = "email" }, "immutable subject"},
+		"everyone is a user":   {func(_ run, p proxy) { p.RoleAssignment.Driver = "default" }, "admits every identity"},
+		"no role claim":        {func(_ run, p proxy) { p.RoleAssignment.OIDCRoleMapper.RoleClaim = "" }, "role claim is required"},
+		"no role mapping":      {func(_ run, p proxy) { p.RoleAssignment.OIDCRoleMapper.RolesMap = nil }, "at least one mapping"},
+		"empty mapping":        {func(_ run, p proxy) { p.RoleAssignment.OIDCRoleMapper.RolesMap[0].ClaimValue = " " }, "empty role name"},
+		"previews on the disk": {func(r run, _ proxy) { r.WebDAV.Thumbnails.CacheBackend = "file" }, "WEBDAV_THUMBNAILS_CACHE_BACKEND"},
+		"pictures elsewhere":   {func(r run, _ proxy) { r.WebDAV.Thumbnails.GeneratorURL = "http://imagor.example.test" }, "must not leave"},
+		"pictures to tika":     {func(r run, _ proxy) { r.WebDAV.TikaURL = "http://127.0.0.1:9998" }, "OC_TIKA_URL"},
+		"open generator": {func(r run, _ proxy) {
+			r.Thumbnails.HTTP.Addr = "0.0.0.0:9186"
+			r.WebDAV.Thumbnails.GeneratorURL = "http://0.0.0.0:9186"
+		}, "THUMBNAILS_HTTP_ADDR"},
+		"generator by name":  {func(r run, _ proxy) { r.Thumbnails.HTTP.Addr = "localhost:9186" }, "THUMBNAILS_HTTP_ADDR"},
+		"unlimited previews": {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxConcurrentRequests = 0 }, "MAX_CONCURRENT"},
+		"many previews":      {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxConcurrentRequests = 3 }, "MAX_CONCURRENT"},
+		"wide pictures":      {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxInputWidth = 8201 }, "MAX_INPUT_WIDTH"},
+		"high pictures":      {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxInputHeight = 0 }, "MAX_INPUT_WIDTH"},
+		"animations":         {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxAnimationFrames = 0 }, "ANIMATION_FRAMES"},
+		"files of any size":  {func(r run, _ proxy) { r.Thumbnails.Thumbnail.MaxInputImageFileSize = "" }, "FILE_SIZE"},
+		"no preview service": {func(r run, _ proxy) { r.Thumbnails = nil }, "previews"},
+		"no routes":          {func(_ run, p proxy) { p.Policies = nil }, "reviewed routes"},
 		"public graph": {func(_ run, p proxy) {
 			p.Policies[0].Routes = append(p.Policies[0].Routes, config.Route{Endpoint: "/graph/x", Service: "eu.opencloud.web.graph", Unprotected: true})
 		}, "must require authentication"},
