@@ -129,10 +129,17 @@ try{
   // Observe the response address to replay it later.
   await cdp("Page.setLifecycleEventsEnabled",{enabled:true});
   let answer=null;
+  let asked=null,bearer=null;
   const earlier=socket.onmessage;
   socket.onmessage=event=>{
     const m=JSON.parse(event.data);
     if(m.method==="Network.requestWillBeSent"&&m.params.request.url.startsWith(app+"?"))answer=m.params.request.url;
+    // Kept in this process only: the address of a preview, and who asks at the moment.
+    if(m.method==="Network.requestWillBeSent"){
+      const {url,headers}=m.params.request;
+      if(url.includes("preview=1"))asked=url;
+      if(headers.Authorization)bearer=headers.Authorization;
+    }
     earlier(event);
   };
   // Without copies of the content, which would fill the memory of the browser.
@@ -251,6 +258,27 @@ try{
     const d=new DataTransfer();d.items.add(new File([b],"Photo.png"));d.items.add(new File(["<b>Milk</b> and bread"],"List.txt"));
     document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));})()`);
   await until("a photo and a text are uploaded",says("2 files uploaded and verified."),40);
+  // The server makes a small preview, which shows up in the list and in the tiles.
+  const small='document.querySelector("#entries .drive-icon img")?.naturalWidth';
+  const look=()=>evaluate(`[...document.querySelectorAll("#entries .drive-entry")].find(e=>e.querySelector(".drive-name").textContent==="Photo.png").scrollIntoView({block:"center"})`);
+  await delay(500);
+  check("what is not on the screen is not loaded",await evaluate('document.querySelectorAll("#entries .drive-icon img").length')===0);
+  await look();
+  await until("the list shows a small preview",`${small}===128`);
+  await click("view-toggle");await look();
+  await until("tiles show a larger preview",`${small}===448`);
+  await click("view-toggle");
+  await until("the list is back",`document.getElementById("entries").dataset.view==="list"&&${ready}`);
+  // Stars are kept on the server, for this person.
+  await manage("Photo.png","star");
+  await until("a photo is starred",says("Starred: Photo.png",'document.querySelectorAll("#entries .drive-star").length===1'));
+  await click("go-starred");
+  await until("it is among the starred items",`${title}==="Starred"&&(${entries}).join()==="Photo.png"&&document.querySelector("#entries .drive-when").textContent==="in My files / Many"&&${ready}`);
+  await until("with its preview",`${small}===128`);
+  // The search of the server learns about it by itself: forget what this page knows.
+  await click("go-home");await until("home again",atRoot);
+  await manage("folder","star");await until("a folder is starred",says("Starred: folder"));
+  await enter("Many");await until("back among the files",`${title}==="Many"&&${ready}`);
   await enter("Photo.png");
   await until("a photo is shown",'document.querySelector("#viewer img")?.naturalWidth===40');
   await evaluate("history.back()");
@@ -363,6 +391,32 @@ try{
   await until("the folder with content is deleted",says("Moved to trash: Case",`(${entries}).join()==="${fileName}"`));
   check("nothing is stored in the browser after changes",await evaluate(stored));
 
+  // Sign in again: the stars must come from the server.
+  await click("disconnect");
+  await until("alice signs out",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
+  await signIn("alice","alice");
+  await until("alice is back",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}&&document.querySelectorAll("#entries .drive-star").length===1`);
+  for(let i=0;i<30&&!await evaluate(`${title}==="Starred"&&(${entries}).join()==="folder,Photo.png"`);i++){await click("go-starred");await delay(700);}
+  await until("the stars are still there after signing out",`${title}==="Starred"&&(${entries}).join()==="folder,Photo.png"&&${ready}`);
+  await enter("folder");
+  await until("a starred folder opens with its path",`${title}==="folder"&&(${entries}).join()==="report.txt"&&!document.getElementById("back").hidden&&${ready}`);
+  await click("go-starred");await until("the starred items are listed again",`${title}==="Starred"&&(${entries}).length===2&&${ready}`);
+  await manage("Photo.png","show");
+  await until("a starred photo leads to its folder",`${title}==="Many"&&(${entries}).includes("Photo.png")&&${ready}`);
+  await click("go-starred");await until("starred again",`${title}==="Starred"&&(${entries}).length===2&&${ready}`);
+  await manage("Photo.png","star");
+  await until("a star is removed",says("Star removed: Photo.png",`(${entries}).join()==="folder"`));
+  // Refused to everyone else, and to nobody at all.
+  asked=null;
+  await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");
+  await until("the tiles are open",`${title}==="Many"&&(${entries}).length===9&&${ready}`);await look();
+  for(let n=0;n<100&&!asked;n++)await new Promise(r=>setTimeout(r,100));
+  check("a preview was asked for",!!asked);
+  const photo=asked;
+  check("a preview needs a sign-in",await evaluate(`fetch(${JSON.stringify(photo)}).then(r=>r.status)`)===401);
+  check("alice gets the preview",await evaluate(`fetch(${JSON.stringify(photo)},{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)===200);
+  await click("view-toggle");await until("the list again",ready);
+
   check("sign-in response was observed",!!answer,answer);
   await open(answer??app);
   await until("replayed response is refused",`location.href==="${app}"&&${text}?.includes("not started here")&&${visible("signin")}`);
@@ -374,11 +428,16 @@ try{
   await until("a reload leads back to the provider",`location.origin==="${provider}"&&!!document.querySelector('button[value="bob"]')`);
   await evaluate(`document.querySelector('button[value="bob"]').click()`);
   await until("bob is back in his files",`${title}==="My files"&&${ready}`);
+  await click("go-starred");
+  await until("bob has no stars",`${title}==="Starred"&&(${entries}).length===0&&${visible("folder-empty")}&&${ready}`);
+  bearer=null;
   await click("spaces");
   await until("bob opens the list of spaces",`${title}==="Spaces"&&(${entries}).length>0&&${ready}`);
   // The backend adds a virtual space that collects what others shared.
   const spaces=await evaluate(entries);
   check("bob sees no space of another user",spaces.every(name=>["My files","Shared with me"].includes(name)),spaces);
+  const refused=!!bearer&&await evaluate(`fetch(${JSON.stringify(photo)},{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`);
+  check("bob gets no preview of a photo of alice",[403,404].includes(refused),refused);
   if(spaces.includes("Shared with me")){
     await click("go-shared");
     await until("nothing can be added to the collection of shares",`${title}==="Shared with me"&&${ready}&&!${visible("new-button")}`);

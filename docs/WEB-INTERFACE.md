@@ -7,7 +7,7 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 ## Screens
 
 - **Sign-in** has one button. It leads to the operator's own sign-in page.
-- **My files** opens right after sign-in. **Shared** and **Trash** are next to it:
+- **My files** opens right after sign-in. **Starred**, **Shared** and **Trash** are next to it:
   at the bottom on phones, at the side on wider screens. **Spaces** appears only
   if there are other spaces.
 - **New** creates a folder and uploads files or a folder. Files can also be
@@ -16,6 +16,13 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   opens from the bottom.
 - Files are shown as a list or as tiles, with a symbol for each kind, the date of
   the last change and the size.
+- Pictures have a small preview, in the list and larger in the tiles. The server
+  makes it ([limits](../deploy/backend/README.md#previews-of-pictures)). Only what
+  is on the screen is loaded, two at a time, and kept in memory until sign-out.
+- **Starred** lists the starred items of all spaces with the folder they are in.
+  Stars are kept on the server for each person; nobody else sees them in this
+  client. The list holds up to 500 items. It comes from the server's search, which
+  learns about a change a moment later; changes made on the page show at once.
 - The search field filters the open folder while typing. Enter also searches the
   folders inside it.
 - Uploads have a panel of their own. It closes by itself when everything arrived.
@@ -24,7 +31,6 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 Common images, audio and video of up to 32 MiB and plain text of up to 64 KiB
 are shown when they are opened. They are downloaded for this and checked like a
 download. Text is never treated as markup. SVG and PDF files are not shown.
-There are no small previews in the list yet.
 
 ## Browser history
 
@@ -42,7 +48,7 @@ entries hold only numbers, no names and no identifiers.
 
 Tokens and files are never stored. After a reload the mark makes Drive open the
 provider's page by itself; if the provider still knows the person, the files are
-back without a tap. Stars and folder colors last until sign-out.
+back without a tap. Folder colors last until sign-out.
 
 ## Logo
 

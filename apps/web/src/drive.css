@@ -110,8 +110,10 @@ button.drive-open:disabled { color:inherit; }
 .drive-entry-tools > .gc-button { inline-size:44px; padding:0; }
 .drive-star { color:var(--gc-warning) !important; }
 .drive-star svg { fill:currentColor; }
-.drive-icon { display:grid; place-items:center; inline-size:36px; block-size:36px; color:var(--drive-type,var(--gc-text-soft)); }
+.drive-icon { display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); place-items:center; inline-size:36px; block-size:36px; color:var(--drive-type,var(--gc-text-soft)); }
 .drive-icon svg { inline-size:100%; block-size:100%; }
+.drive-icon > img { grid-area:1/1; inline-size:100%; block-size:100%; object-fit:cover; border-radius:8px; }
+.drive-icon > svg { grid-area:1/1; }
 .drive-symbol-ink { fill:var(--drive-ink,#fff); }
 .drive-symbol-line { fill:none; stroke:var(--drive-ink,#fff); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
 .drive-icon[data-type="folder"],.drive-icon[data-type="space"] { --drive-type:var(--gc-brand); --drive-ink:var(--gc-on-brand); }
@@ -141,6 +143,11 @@ button.drive-open:disabled { color:inherit; }
 [data-view="grid"] .drive-icon svg { inline-size:58px; block-size:58px; }
 [data-view="grid"] .drive-size { display:none; }
 [data-view="grid"] .drive-entry-tools { position:absolute; inset-block-start:var(--gc-space-3); inset-inline-end:var(--gc-space-3); inline-size:auto; }
+
+[data-view="grid"] .drive-icon > img { border-radius:inherit; }
+[data-view="grid"] .drive-manage,[data-view="grid"] .drive-star { background:color-mix(in srgb,var(--gc-surface) 88%,transparent); border-radius:var(--gc-radius-full); }
+/* Starred items come from many places, so the place takes the column of the date. */
+@media (min-width:761px) { [data-place="starred"]:not([data-view="grid"]) .drive-open { grid-template-columns:40px minmax(0,1.4fr) minmax(0,1fr) 100px; } }
 
 /* Trash and search results */
 .drive-trashbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--gc-space-3); margin-block:var(--gc-space-2) var(--gc-space-4); }

@@ -35,6 +35,7 @@ function validId(value) {
     fail("invalid", "Unsupported resource identifier.");
   return value;
 }
+const MAX_STARRED=500, MAX_PICTURE=2*1024*1024;
 function label(value) {
   if (typeof value !== "string" || !value.length || value.length > 1024 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(value))
     fail("invalid", "Invalid resource name.");
@@ -45,6 +46,22 @@ function object(value) { return value !== null && typeof value === "object" && !
 function spaceQuota(value) {
   if (!object(value) || !Number.isSafeInteger(value.used) || value.used < 0) return null;
   return Object.freeze({used:value.used, total:Number.isSafeInteger(value.total) && value.total > 0 ? value.total : null});
+}
+// Starred items come from the search of the server. Only items of spaces which
+// were discovered are taken; "path" are the names of the folders they are in.
+function starredHits(body, spaces) {
+  const containers=object(body)&&Array.isArray(body.value)&&body.value.length===1&&object(body.value[0])?body.value[0].hitsContainers:null;
+  if (!Array.isArray(containers) || containers.length!==1 || !object(containers[0])) fail("invalid","Invalid list of starred items.");
+  const hits=containers[0].hits ?? [];
+  if (!Array.isArray(hits) || hits.length>MAX_STARRED) fail("invalid","Invalid list of starred items.");
+  const own=hits.map(h=>object(h)?h.resource:null).filter(r=>object(r)&&!r.remoteItem&&r["@libre.graph.me.following"]===true&&
+    spaces.has(r.parentReference?.driveId)&&typeof r.id==="string"&&r.id.startsWith(r.parentReference.driveId+"!"));
+  const records=validateList({value:own},false).records.map((record,i)=>{
+    const {driveId,path}=own[i].parentReference,names=typeof path==="string"?path.split("/").filter(Boolean):null;
+    if (!names || names.length>64) fail("invalid","Invalid list of starred items.");
+    return Object.freeze({...record, space:driveId, path:Object.freeze(names.map(label))});
+  });
+  return {records:records.filter(r=>r.kind!=="other"), more:containers[0].moreResultsAvailable===true};
 }
 function validateList(body, spaces) {
   // OpenCloud v1 GetDrivesV1 can emit null; ListResponse omits empty value.
@@ -81,7 +98,8 @@ function validateList(body, spaces) {
     const size = entry.size;
     if (size !== undefined && (!Number.isSafeInteger(size) || size < 0)) fail("invalid", "Invalid resource size.");
     const modified=typeof entry.lastModifiedDateTime==="string"?Date.parse(entry.lastModifiedDateTime):NaN;
-    return Object.freeze({id, name, kind, size:size ?? null, ...(Number.isSafeInteger(modified)?{modified}:{})});
+    return Object.freeze({id, name, kind, size:size ?? null, ...(Number.isSafeInteger(modified)?{modified}:{}),
+      ...(entry["@libre.graph.me.following"]===true?{starred:true}:{})});
   });
   return {records,next};
 }
@@ -128,7 +146,8 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   let secret=token;
   token=null;
   let closed=false, busy=false, session=new AbortController(), spaces=new Map(), allowed=new Map(), files=new Map();
-  let continuity=null, currentFolder=null;
+  let continuity=null, currentFolder=null, starred=[];
+  const listed=id=>currentFolder?.records.find(r=>r.id===id)??starred.find(r=>r.id===id);
   function clearContinuity(){continuity?.transfer.discard();continuity=null;}
   async function serial(action) {
     if (closed) fail("session", "Session is closed.");
@@ -171,6 +190,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
         const error=new GraphError("network","The file is still being processed; try again shortly.");
         error.processing=true;throw error;
       }
+      if(binary && response.status===429) fail("busy","The server is making other previews.");
       if(!binary && response.status===409) fail("stale","Folder changed during enumeration; refresh and try again.");
       if(range && (response.status===200||response.status===412||response.status===416)) fail("stale","Server did not honor the range or version; restart transfer.");
       fail(range && ![408,429,500,502,503,504].includes(response.status)?"invalid":"network","Graph request failed (HTTP "+response.status+").");
@@ -418,7 +438,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }
   }
   function close() {
-    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
+    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; starred=[]; session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
   }
   return Object.freeze({
     close,
@@ -432,7 +452,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     canDownload(spaceId,itemId) { return !closed && files.get(itemId)?.spaceId===spaceId; },
     async listSpaces(signal) { return serial(async()=>{
       // Reset all traversal permissions before starting a new discovery.
-      clearContinuity(); currentFolder=null; spaces.clear(); allowed.clear(); files.clear();
+      clearContinuity(); currentFolder=null; starred=[]; spaces.clear(); allowed.clear(); files.clear();
       const {body}=await request("/me/drives",signal);
       const {records}=validateList(body,true);
       if(closed||signal?.aborted)fail("session","Request was cancelled.");
@@ -452,7 +472,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       validId(spaceId); validId(itemId);
       if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))
         fail("denied","Choose a discovered space and folder.");
-      clearContinuity(); currentFolder=null; files.clear();
+      clearContinuity(); currentFolder=null; starred=[]; files.clear();
       const records=await readChildren(spaceId,itemId,signal);
       if(closed)fail("session","Session closed.");
       if(signal?.aborted)fail("network","Folder enumeration cancelled.");
@@ -631,6 +651,58 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
         if(!writable(spaceId,id))fail("denied","This folder does not accept files.");
       }catch(error){if(error.code==="denied")known.set(key,{error});throw error;}
       return id;
+    },
+    // A small preview, cut to the given size. The server refuses it to everyone who
+    // may not download the file. It gets in the way of no other request.
+    async picture(spaceId,itemId,[width,height],signal){
+      if(files.get(itemId)?.spaceId!==spaceId)fail("stale","Open the folder first.");
+      const {response,requestSignal}=await requestResponse("/dav/spaces/"+encodeURIComponent(itemId)+"?preview=1&x="+Number(width)+"&y="+Number(height)+"&processor=thumbnail",signal,true);
+      const type=/^image\/(jpeg|png|gif)$/.exec(response.headers.get("content-type")||""),reader=response.body?.getReader();
+      if(!type||!reader){try{await response.body?.cancel();}catch{}fail("denied","There is no preview.");}
+      const parts=[];let size=0;
+      try{
+        for(;;){
+          const {done,value}=await reader.read();if(done)break;
+          size+=value.byteLength;if(size>MAX_PICTURE)fail("denied","The preview is too large.");
+          parts.push(value);
+        }
+      }catch(error){if(error instanceof GraphError)throw error;fail("network","The preview was interrupted.");}
+      finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+      if(closed||requestSignal.aborted)fail("network","The preview was interrupted.");
+      return new Blob(parts,{type:type[0]});
+    },
+    canStar(spaceId,itemId){return writesEnabled&&!closed&&spaces.has(spaceId)&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(listed(itemId)?.kind);},
+    // Stars belong to the person, not to the item, and need no right to change it.
+    // Setting or removing one twice does no harm.
+    async setStar(spaceId,itemId,on,signal){return serial(async()=>{
+      if(!this.canStar(spaceId,itemId))fail("denied","Open the folder of this item first.");
+      const id=encodeURIComponent(itemId),r=await uploadRequest("/graph/v1.0/me/drive/"+(on?"items/"+id+"/follow":"following/"+id),{method:on?"POST":"DELETE",signal,auth:true});
+      try{await r.body?.cancel();}catch{}
+      if(on?r.status!==201:![204,400,404].includes(r.status))fail(r.status===403?"denied":"network",on?"The star could not be set.":"The star could not be removed.");
+    });},
+    async listStarred(signal){return serial(async()=>{
+      clearContinuity();currentFolder=null;starred=[];files.clear();
+      const r=await uploadRequest("/graph/v1beta1/search/query",{method:"POST",signal,auth:true,headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({requests:[{entityTypes:["driveItem"],query:{queryString:"is:favorite"},from:0,size:MAX_STARRED}]})});
+      if(r.status!==200){try{await r.body?.cancel();}catch{}fail("network","The starred items could not be loaded.");}
+      const {records,more}=starredHits((await readJSON(r)).body,spaces);
+      if(closed)fail("session","Session closed.");
+      starred=records;
+      for(const record of records){
+        if(record.kind==="folder")allowed.get(record.space).add(record.id);
+        else if(record.size!==null&&record.size<=MAX_TRANSFER)files.set(record.id,{spaceId:record.space,size:record.size});
+      }
+      return Object.assign([...records],{more});
+    });},
+    // Finds the folders with these names, one inside the other, from the root of a space.
+    async findPath(spaceId,names,signal){
+      let id=spaces.get(spaceId)?.root;const found=[];
+      for(const name of names){
+        const next=(await this.listChildren(spaceId,id,signal)).find(r=>r.kind==="folder"&&r.name===name);
+        if(!next)fail("conflict","This was moved or renamed. Refresh the list of starred items.");
+        id=next.id;found.push({id,name});
+      }
+      return found;
     },
     canChange(spaceId,itemId,id){
       if(!writable(spaceId,itemId)||!currentFolder.records.some(r=>r.id===id&&r.kind!=="other"))return false;

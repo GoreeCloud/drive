@@ -15,6 +15,7 @@ const resumeRequests=[];
 const folderWrites=[];
 const folderPages=[];
 let newFolder=false,denyProjects=false;
+const starred=new Set(["storage$space!resume"]),starCalls=[];
 const uploadRequests=[],uploadData=Buffer.alloc(1048579,98),uploadId="storage$space!uploaded";
 let uploadOffset=0,uploadAttempted=false,uploaded=false,uploadInitiations=0;
 const uploadCapability="/data/upload.fixture.signature";
@@ -48,6 +49,10 @@ const server = createServer(async (req,res)=>{
       if(item.name!=="Uploaded test.txt"||item.fileSize!==uploadData.length||item["@microsoft.graph.conflictBehavior"]!=="fail"||uploadInitiations++){res.writeHead(412);res.end();return;}
       res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify({uploadUrl:uploadCapability,protocol:"tus",uploadLength:uploadData.length}));return;
     }
+    const star=/^\/graph\/v1\.0\/me\/drive\/(?:items\/([^/]+)\/follow|following\/([^/]+))$/.exec(decodeURIComponent(req.url));
+    if(star&&req.headers.authorization==="Bearer fixture.test-token"&&req.method===(star[1]?"POST":"DELETE")){
+      starCalls.push(req.method);star[1]?starred.add(star[1]):starred.delete(star[2]);res.writeHead(star[1]?201:204);res.end();return;
+    }
     if (req.method !== "GET") throw Error("method");
     if (req.url.startsWith("/dav/spaces/")) {
       if(req.headers.authorization!=="Bearer fixture.test-token"){res.writeHead(401);res.end();return;}
@@ -79,6 +84,7 @@ const server = createServer(async (req,res)=>{
       if(decodeURIComponent(path)==="/graph/v1.0/drives/storage$space/items/storage$space/children"){
         // Small synthetic pages exercise the real browser continuation path.
         const records=[{id:"storage$space!file",name:"<img src=x>",file:{},size:3},{id:"storage$space!folder",name:"Projects",folder:{}},...(newFolder?[{id:"storage$space!new",name:"Test folder",folder:{}}]:[]),{id:"storage$space!resume",name:"Resume fixture",file:{},size:resumeData.length},...(uploaded?[{id:uploadId,name:"Uploaded test.txt",file:{},size:uploadData.length}]:[])];
+        for(const r of records)if(starred.has(r.id))r["@libre.graph.me.following"]=true;
         const digest=createHash("sha256").update(JSON.stringify(records)).digest("hex");
         const next="?gc-page-size=200&gc-page-token=2."+digest;
         folderPages.push(requestURL.search);
@@ -227,9 +233,9 @@ try {
     type.value="unknown-size";type.dispatchEvent(new Event("change"));
     const unknownSizeOK=$("entries").children.length===0&&$("folder-empty-text").textContent==="Nothing here matches";
     type.value="all";type.dispatchEvent(new Event("change"));
-    act("Resume fixture","star");
+    const starShown=$("entries").querySelectorAll(".drive-star").length===1&&!$("favorites-pill").hidden;
     filter.checked=true;filter.dispatchEvent(new Event("change"));
-    const favoritesOK=$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&$("entries").querySelector(".drive-star").getAttribute("aria-label")==="Remove star: Resume fixture";
+    const favoritesOK=starShown&&$("folder-count").textContent==="1 of 3 items"&&$("entries").textContent.includes("Resume fixture")&&$("entries").querySelector(".drive-star").getAttribute("aria-label")==="Remove star: Resume fixture";
     filter.checked=false;filter.dispatchEvent(new Event("change"));
     sort.value="size";sort.dispatchEvent(new Event("change"));
     const sorted=names();
@@ -302,6 +308,12 @@ try {
     $("folder-create-form").requestSubmit();
     await wait(()=>$("graph-status").textContent.includes("Folder created: Test folder")&&!$("create-folder").disabled);
     const created=$("entries").textContent.includes("Test folder");
+    act("Projects","star");
+    await wait(()=>$("graph-status").textContent==="Starred: Projects"&&!$("spaces").disabled);
+    const starSet=$("entries").querySelectorAll(".drive-star").length===2&&document.activeElement.getAttribute("aria-label")==="Actions for Projects";
+    [...$("entries").querySelectorAll(".drive-star")].find(b=>b.getAttribute("aria-label")==="Remove star: Resume fixture").click();
+    await wait(()=>$("graph-status").textContent==="Star removed: Resume fixture"&&!$("spaces").disabled);
+    const starsOK=starSet&&$("entries").querySelectorAll(".drive-star").length===1;
     $("new-folder-name").value="Test folder";
     $("folder-create-form").requestSubmit();
     await wait(()=>$("graph-status").textContent.includes("already listed"));
@@ -322,9 +334,9 @@ try {
     const actualEmpty=$("folder-count").textContent===""&&!$("folder-empty").hidden&&$("folder-empty-text").textContent==="This folder is empty"&&$("clear-filters").hidden;
     $("disconnect").click();
     const writeCleared=!$("test-writes").checked&&$("new-button").hidden&&$("folder-path").hidden&&$("folder-crumbs").children.length===0;
-    return {rejected,plainOK,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,sizeRangeOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,layout:document.documentElement.scrollWidth<=innerWidth};
+    return {rejected,plainOK,memoryOnly,safeName,paletteOK,colorApplied,colorRetained,colorSearchOK,colorRefreshOK,colorUpdatedOK,searchOK,advancedSearchOK,sizeRangeOK,summaryOK,emptyOK,resetOK,typeOK,emptySizeOK,unknownSizeOK,favoritesOK,sortOK,smallestOK,subtreeOK,jumpOK,pathOK,ancestorOK,mismatch,verified,previewOK,interrupted,resumed,downloadCleared,cleared,defaultOff,created,collision,uploadDefaultGate,uploadPaused,uploadNavigationLocked,uploadVerified,actualEmpty,writeCleared,starsOK,layout:document.documentElement.scrollWidth<=innerWidth};
   })()`.replace("RESUME_DIGEST",resumeHash));
-  assert.deepEqual(connected,{rejected:true,plainOK:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,sizeRangeOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,layout:true});
+  assert.deepEqual(connected,{rejected:true,plainOK:true,memoryOnly:true,safeName:true,paletteOK:true,colorApplied:true,colorRetained:true,colorSearchOK:true,colorRefreshOK:true,colorUpdatedOK:true,searchOK:true,advancedSearchOK:true,sizeRangeOK:true,summaryOK:true,emptyOK:true,resetOK:true,typeOK:true,emptySizeOK:true,unknownSizeOK:true,favoritesOK:true,sortOK:true,smallestOK:true,subtreeOK:true,jumpOK:true,pathOK:true,ancestorOK:true,mismatch:true,verified:true,previewOK:true,interrupted:true,resumed:true,downloadCleared:true,cleared:true,defaultOff:true,created:true,collision:true,uploadDefaultGate:true,uploadPaused:true,uploadNavigationLocked:true,uploadVerified:true,actualEmpty:true,writeCleared:true,starsOK:true,layout:true});
   denyProjects=true;
   const failedPath=await evaluate(String.raw`(async()=>{
     const $=id=>document.getElementById(id);
@@ -347,6 +359,7 @@ try {
   })()`);
   assert.deepEqual(failedPath,{refused:true,recovered:true,rediscovered:true});
   console.log("Chromium breadcrumb navigation: direct ancestor, stale control, upload lock, denied listing, recovery, space discovery and teardown PASS");
+  assert.deepEqual(starCalls,["POST","DELETE"]);assert.deepEqual([...starred],["storage$space!folder"]);
   assert.equal(uploadInitiations,1);
   assert.deepEqual(uploadRequests,[["HEAD",null],["PATCH","0"],["PATCH","1048576"],["HEAD",null],["PATCH","1048577"]]);
   console.log("Chromium synthetic upload: exclusive POST, interrupted PATCH, offset recovery, and independent readback PASS");

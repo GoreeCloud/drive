@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-const MAX_FAVORITES=5000;
 export const FOLDER_COLORS=Object.freeze(["red","coral","orange","amber","yellow","lime","green","mint","teal","cyan","sky","blue","indigo","purple","pink","slate"]);
 export function setFolderColor(colors,space,record,color){
   if(!space||record.kind!=="folder"||typeof record.id!=="string"||!record.id)return false;
@@ -28,11 +27,6 @@ export function classify(record) {
   return Object.keys(extensions).find(key=>extensions[key].has(extension))||"other";
 }
 export function favoriteKey(space,record){return JSON.stringify([space,record.id]);}
-export function toggleFavorite(favorites,key){
-  if(favorites.has(key)){favorites.delete(key);return true;}
-  if(favorites.size>=MAX_FAVORITES)return false;
-  favorites.add(key);return true;
-}
 const knownSize=r=>r.kind==="file"&&Number.isSafeInteger(r.size)&&r.size>=0?r.size:null;
 function matchesType(r,type){
   if(type==="all")return true;

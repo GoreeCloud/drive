@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {organize,classify,favoriteKey,toggleFavorite,summarizeListing,FOLDER_COLORS,setFolderColor,folderColor} from "../src/organize.mjs";
+import {organize,classify,favoriteKey,summarizeListing,FOLDER_COLORS,setFolderColor,folderColor} from "../src/organize.mjs";
 const rows=[{id:"a",name:"Café Report.PDF",kind:"file",size:8},{id:"b",name:"Photos",kind:"folder"},
  {id:"c",name:"PHOTO.jpg",kind:"file",size:12},{id:"d",name:"report archive.ZIP",kind:"file",size:2},
  {id:"e",name:"unknown",kind:"file",size:null},{id:"f",name:"archive.zip",kind:"other"}];
@@ -22,14 +22,6 @@ test("favorites are scoped and only select current records",()=>{
  assert.deepEqual(ids(organize(rows,{onlyFavorites:true,favorites,space:"space"})),["a"]);
  assert.equal(organize([],{onlyFavorites:true,favorites,space:"space"}).length,0);
 });
-test("favorite cap and removal",()=>{
- const favorites=new Set(Array.from({length:5000},(_,i)=>String(i)));
- assert.equal(toggleFavorite(favorites,"new"),false);
- assert.equal(toggleFavorite(favorites,"0"),true);
- assert.equal(toggleFavorite(favorites,"new"),true);
- assert.equal(favorites.size,5000);
-});
-
 test("listing summary includes only visible direct files",()=>{
  assert.deepEqual(summarizeListing(rows),{spaces:0,folders:1,files:4,other:1,emptyFiles:0,unknownSizes:1,knownBytes:22n});
  assert.deepEqual(summarizeListing(organize(rows,{type:"images"})),{spaces:0,folders:0,files:1,other:0,emptyFiles:0,unknownSizes:0,knownBytes:12n});
