@@ -577,3 +577,12 @@ The first run of the web upload against the container with its default configura
 3. The reduced route table had no route for `/data/`, because upstream such requests match the browser UI. The route is added, and a configuration without it is refused at start.
 
 The web container also logged the signed link when a client interrupted an upload; it is now redacted. The rehearsal covers the complete path, including eight simultaneous uploads of one name through the proxy. Not covered: a killed backend during delivery, quota, several backend processes on one storage, network file systems, antivirus and large numbers of files. The Go race detector was not used for the storage tests.
+
+## Large files — 2026-12-22
+
+`createUploadSession` accepts up to 2 GiB instead of 32 MiB. The content goes to the data server directly, so the limit only bounds one transfer. The 32 MiB limits of the WebDAV PUT path, session recovery and the headless client are unchanged.
+
+Two things matter more with large files:
+
+- **Space.** `OC_SPACES_MAX_QUOTA` limited only spaces created after it was set. A space without its own quota, or with a higher one, now uses it as well. The trash and unfinished uploads are not counted, and uploads that run at the same moment can exceed the limit slightly.
+- **Abandoned uploads.** They expire after 24 hours, but upstream leaves their removal to the operator. The container entry point now removes expired ones every six hours.

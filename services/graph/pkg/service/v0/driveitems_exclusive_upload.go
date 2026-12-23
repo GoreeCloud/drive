@@ -30,7 +30,8 @@ import (
 	"github.com/opencloud-eu/opencloud/services/graph/pkg/errorcode"
 )
 
-const maxExclusiveSessionBytes = 32 * 1024 * 1024
+// The content never passes through this service, so this only bounds one transfer.
+const maxExclusiveSessionBytes = 2 * 1024 * 1024 * 1024
 const maxExclusiveSessionBody = 4096
 
 // As long as the links the proxy signs for other uploads.

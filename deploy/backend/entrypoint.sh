@@ -24,7 +24,13 @@ check | server)
 	OC_RUN_SERVICES="${OC_RUN_SERVICES:-$(opencloud deployment services)}"
 	export OC_RUN_SERVICES
 	opencloud deployment check
-	[ "$1" = check ] || exec opencloud server
+	[ "$1" = check ] || {
+		# Abandoned uploads expire after a day but keep their space until removed.
+		while sleep "${DRIVE_TIDY_SECONDS:-21600}"; do
+			opencloud storage-users uploads sessions --expired --processing=false --clean --json > /dev/null || true
+		done &
+		exec opencloud server
+	}
 	;;
 healthy)
 	# The proxy answers before the services behind it do.

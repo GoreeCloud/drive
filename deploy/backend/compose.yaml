@@ -51,6 +51,9 @@ services:
       # TLS ends at the HTTPS proxy in front of the web service.
       PROXY_TLS: "false"
       PROXY_HTTP_ADDR: 0.0.0.0:9200
+      # Bytes each space may hold, trash not included. 0 means no limit but the disk.
+      OC_SPACES_MAX_QUOTA: ${DRIVE_SPACE_BYTES:-0}
+      DRIVE_TIDY_SECONDS: ${DRIVE_TIDY_SECONDS:-21600}
       OC_LOG_LEVEL: ${DRIVE_LOG_LEVEL:-warn}
     volumes:
       - config:/etc/opencloud:ro

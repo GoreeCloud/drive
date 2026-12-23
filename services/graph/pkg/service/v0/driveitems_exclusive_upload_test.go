@@ -44,7 +44,7 @@ func TestExclusiveSessionBodyAdmission(t *testing.T) {
 	for _, body := range []string{
 		exclusiveFixtureBody,
 		strings.Replace(exclusiveFixtureBody, "Café.txt", "Report 2026.txt", 1),
-		strings.Replace(exclusiveFixtureBody, "fileSize\":3", "fileSize\":33554432", 1),
+		strings.Replace(exclusiveFixtureBody, "fileSize\":3", "fileSize\":2147483648", 1),
 	} {
 		r := httptest.NewRequest(http.MethodPost, "/createUploadSession", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -62,7 +62,7 @@ func TestExclusiveSessionBodyAdmission(t *testing.T) {
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":null`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":0`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":-1`, 1),
-		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":33554433`, 1),
+		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":2147483649`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":3e0`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":9223372036854775808`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fail"`, `"replace"`, 1),
