@@ -18,7 +18,7 @@ const $=id=>document.getElementById(id);
 fillIcons(document);
 $("test-writes-label").hidden=!isLocalWriteOrigin(location.origin);
 let signIn=null, account=null, renewal=null;
-let client=null, generation=0, stack=[], space=null, home=null, shared=null, busy=false;
+let client=null, generation=0, stack=[], space=null, home=null, busy=false;
 let selectedFile=null, downloadUrl=null, transferController=null, verifiedBlob=null, previewUrl=null;
 function clearPreview(){verifiedBlob=null;$("preview-open").hidden=true;$("preview-panel").hidden=true;$("preview-text").textContent="";}
 let inventory=[], renderEntry=null;
@@ -28,7 +28,7 @@ let searchController=null, uploadController=null;
 let batch=null, tray=null, trayTimer=null;
 let bundling=null,bundleUrl=null;
 let trashed=[],doomed=null;
-// "starred" or "recent" while the list is not a folder but comes from everywhere.
+// A key of COLLECTIONS while the list is not a folder but comes from everywhere.
 let collection=null;
 // The search of the server learns about a new star a moment later than the item
 // does, so changes made here are added to its list.
@@ -51,7 +51,7 @@ async function keepAwake(on=transferring){
   }catch{}
 }
 document.addEventListener("visibilitychange",()=>{if(transferring)keepAwake();});
-const spaceLabel=s=>s.personal?"My files":s.virtual?"Shared with me":s.name;
+const spaceLabel=s=>s.personal?"My files":s.virtual?"Shared with me":s.received?"Shared by "+s.name:s.name;
 const pendingUpload=()=>client?.uploadState()??(batch?{phase:"paused",total:1,received:0}:null);
 
 // Messages. Routine ones ("quiet") are only announced to screen readers.
@@ -72,7 +72,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["folder-dialog","rename-dialog","color-dialog","trash-confirm","download-panel"];
+const DIALOGS=["folder-dialog","rename-dialog","color-dialog","trash-confirm","share-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -152,15 +152,16 @@ function workspaceControls(){
   if(selecting)$("new-button").disabled=true;
 }
 function navigationControls(locked){
-  const place=trashOpen?"open-trash":collection?"go-"+collection:!space?"spaces":space===home?"go-home":space===shared?"go-shared":"spaces";
-  $("go-home").hidden=!home;$("go-recent").hidden=!home;$("go-starred").hidden=!home;$("go-shared").hidden=!shared;$("open-trash").hidden=!trashSpace();
+  const place=trashOpen?"open-trash":collection?COLLECTIONS[collection].nav:!space?"spaces":space===home?"go-home":space.received?"go-shared":"spaces";
+  $("go-home").hidden=!home;$("go-recent").hidden=!home;$("go-starred").hidden=!home;$("go-shared").hidden=!home;$("open-trash").hidden=!trashSpace();
   // Only useful when there is more than the own files and those of others.
   $("spaces").hidden=!!home&&!others;
   for(const id of ["go-home","go-recent","go-starred","go-shared","spaces","open-trash"]){
     $(id).disabled=locked;
     if(id===place)$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current");
   }
-  $("back").disabled=locked||(!trashOpen&&stack.length<2);$("back").hidden=!trashOpen&&stack.length<2;
+  const top=!trashOpen&&stack.length<2&&!space?.received;
+  $("back").disabled=locked||top;$("back").hidden=top;
 }
 let others=0;
 function showQuota(){
@@ -187,7 +188,8 @@ function clearListingSummary(){
 let gridView=false;
 try{gridView=localStorage.getItem("drive-view")==="grid";}catch{}
 function showView(){
-  $("entries").dataset.view=gridView?"grid":"list";$("entries").dataset.place=collection??"";$("entries").toggleAttribute("data-selecting",selecting);
+  $("entries").dataset.view=gridView?"grid":"list";$("entries").dataset.place=collection??"";$("shared-tabs").hidden=!["shared","sharing"].includes(collection);
+  $("shared-with").setAttribute("aria-pressed",String(collection==="shared"));$("shared-by").setAttribute("aria-pressed",String(collection==="sharing"));$("entries").toggleAttribute("data-selecting",selecting);
   $("view-toggle").innerHTML=glyph(gridView?"list":"grid");
   const label=gridView?"Show as list":"Show as tiles";
   $("view-toggle").setAttribute("aria-label",label);$("view-toggle").title=label;
@@ -199,7 +201,6 @@ $("view-toggle").addEventListener("click",()=>{
 });
 showView();
 const count=(n,one,many=one+"s")=>n.toLocaleString()+" "+(n===1?one:many);
-const EMPTY={starred:["Nothing is starred yet","Choose Star in the ⋯ menu of a file or folder to find it here."],recent:["No files yet","Files you add or change show up here a moment later."]};
 function repaint(){
   if(!renderEntry)return;
   pictures.restart();$("entries").replaceChildren();lines.clear();
@@ -213,8 +214,8 @@ function repaint(){
   const parts=place?[...(summary.folders?[count(summary.folders,"folder")]:[]),...(summary.files?[count(summary.files,"file")+(summary.knownBytes?" ("+formatSize(Number(summary.knownBytes))+")":"")]:[]),...(summary.other?[count(summary.other,"unsupported item")]:[])]:[count(summary.spaces,"space")];
   $("folder-count").textContent=filtered?visible.length+" of "+inventory.length+" items":inventory.length?parts.join(", "):"";
   $("folder-empty").hidden=visible.length!==0;
-  $("folder-empty-text").textContent=visible.length?"":filtered?"Nothing here matches":collection?EMPTY[collection][0]:space?"This folder is empty":"No spaces available";
-  $("folder-empty-hint").textContent=collection&&!inventory.length?EMPTY[collection][1]:visible.length||filtered||!client?.canUpload(space?.id,stack.at(-1)?.id)?"":"Use New to add files, or drop them here.";
+  $("folder-empty-text").textContent=visible.length?"":filtered?"Nothing here matches":collection?COLLECTIONS[collection].empty:space?"This folder is empty":"No spaces available";
+  $("folder-empty-hint").textContent=collection&&!inventory.length?COLLECTIONS[collection].hint:visible.length||filtered||!client?.canUpload(space?.id,stack.at(-1)?.id)?"":"Use New to add files, or drop them here.";
   $("clear-filters").hidden=!($("folder-search").value||$("folder-type").value!=="all"||$("folder-sort").value!==usualSort()||$("folder-favorites").checked);
   $("favorites-pill").hidden=collection==="starred"||!favorites.size&&!$("folder-favorites").checked;
   showView();controls();
@@ -241,7 +242,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   clearDownload();clearSubtree();folderColors.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;clearTrash();closeDialog("folder-dialog");
   for(const id of ["account-menu","new-menu","item-menu"])if($(id).matches(":popover-open"))$(id).hidePopover();
-  generation++; client?.close(); client=null; stack=[];space=home=shared=null;others=0;busy=false;views=new Map();at=null;
+  generation++; client?.close(); client=null; stack=[];space=home=null;others=0;busy=false;views=new Map();at=null;
   $("entries").replaceChildren(); $("files-title").textContent="My files";renderPath();showQuota();showAccount();
   $("file-panel").hidden=true; showEntrance();
   $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";controls();status(message,kind,quiet);
@@ -379,6 +380,8 @@ addEventListener("popstate",async event=>{
   try{
     if(view.trash){space=view.space;stack=[...view.stack];await useTrash("Opening the trash…");}
     else if(view.collection)await showCollection(view.collection);
+    // The list of spaces forgets what others share; it is read again.
+    else if(view.space?.received&&!client.knowsFolder(view.space.id,view.stack.at(-1).id))await showCollection("shared");
     else if(view.space){space=view.space===home||view.space.id===home?.id?home:view.space;stack=[...view.stack];await showFolder();}
     else await showSpaces();
   }finally{returning=false;}
@@ -416,7 +419,7 @@ function entryLine(...parts){const line=document.createElement("div");line.class
 function row(record,action) {
   const picking=selecting&&record.kind!=="space",where=collection?[spaceLabel(spaceNamed(record.space)),...record.path].join(" / "):"";
   const open=openPart(record,picking?event=>pickLine(record,event):action&&(event=>{if(record.kind!=="space"&&(event.ctrlKey||event.metaKey||event.shiftKey)&&maySelect())startSelection(record);else action();}),
-    record.kind==="space"?"":collection==="starred"?"in "+where:collection?[shortDate(record.modified),where].filter(Boolean).join(" · "):shortDate(record.modified),record.kind==="file"&&record.size!==null?formatSize(record.size):"");
+    record.kind==="space"?"":COLLECTIONS[collection]?.about?COLLECTIONS[collection].about(record):collection==="starred"?"in "+where:collection?[shortDate(record.modified),where].filter(Boolean).join(" · "):shortDate(record.modified),record.kind==="file"&&record.size!==null?formatSize(record.size):"");
   if(record.modified)open.querySelector(".drive-when").title=new Date(record.modified).toLocaleString();
   const line=entryLine(open);
   if(collection)open.querySelector(".drive-when").dir="auto";
@@ -475,7 +478,7 @@ async function changeStars(records,on){
 }
 
 // Choosing several items
-const selectable=()=>!!client&&!client.pickedItem()&&(trashOpen?trashed.length>0:!!renderEntry&&shown.some(r=>client.canStar(spaceOf(r),r.id)));
+const selectable=()=>!!client&&!client.pickedItem()&&(trashOpen?trashed.length>0:!!renderEntry&&shown.some(r=>client.canStar(spaceOf(r),r.id)||client.canBundle([{space:spaceOf(r),id:r.id}])));
 const maySelect=()=>!busy&&!pendingUpload()&&selectable();
 const redraw=()=>{if(trashOpen){renderTrash(trashed);controls();}else repaint();};
 const chosen=()=>shown.filter(r=>marked.has(r.id));
@@ -522,7 +525,7 @@ function selectionControls(locked){
   $("select-star").toggleAttribute("data-on",remove);
   $("select-move").hidden=$("select-delete").hidden=!changeable&&!(locked&&!!space);
   for(const id of ["select-end","select-all"])$(id).disabled=locked;
-  $("select-star").hidden=trashOpen;
+  $("select-star").hidden=trashOpen||!!space?.received||collection==="shared";
   $("select-download").hidden=trashOpen;
   $("select-download").disabled=locked||none||trashOpen||!client?.canBundle(records.map(r=>({space:spaceOf(r),id:r.id})));
   for(const id of ["select-restore","select-purge"]){$(id).hidden=!trashOpen;$(id).disabled=locked||none;}
@@ -576,7 +579,7 @@ $("select-move").addEventListener("click",()=>{
 });
 $("select-delete").addEventListener("click",()=>{
   const ids=chosen().map(r=>r.id);if(!ids.length)return;
-  changeMany("Moving to trash","moved to trash",async(c,s,f,tell)=>{
+  changeMany("Moving to trash",space?.received?"moved to the trash of "+space.name:"moved to trash",async(c,s,f,tell)=>{
     const result=await c.deleteItems(s,f,ids,undefined,tell);leave(ids.filter(id=>!result.left.some(i=>i.id===id)));return result;
   });
 });
@@ -653,8 +656,9 @@ function openMenu(button,record,action,event){
   const changeable=!!space&&!!client?.canChange(space.id,stack.at(-1)?.id,record.id),actions={
     open:action,download:client?.canBundle([{space:spaceOf(record),id:record.id}])&&(()=>downloadTogether([record])),rename:changeable&&(()=>openRename(record)),move:changeable&&(()=>startMove(record)),
     star:client?.canStar(spaceOf(record),record.id)&&(()=>switchStar(record)),color:record.kind==="folder"&&(()=>openColors(record)),
-    show:collection&&(()=>openCollected(record,false)),select:maySelect()&&(()=>startSelection(record)),
-    delete:changeable&&(()=>runChange("Moving to trash…",async(c,s,f)=>{await c.deleteItem(s,f,record.id);leave([record.id]);return "Moved to trash: "+record.name;})),
+    share:client?.canShare(spaceOf(record),record.id)&&(()=>openShare(record)),
+    show:collection&&collection!=="shared"&&(()=>openCollected(record,false)),select:maySelect()&&(()=>startSelection(record)),
+    delete:changeable&&(()=>runChange("Moving to trash…",async(c,s,f)=>{await c.deleteItem(s,f,record.id);leave([record.id]);return trashText(record.name);})),
   };
   $("item-menu-name").textContent=record.name;
   $("item-star").textContent=record.starred?"Remove star":"Star";
@@ -680,10 +684,10 @@ async function showSpaces(first=false) {
   if(busy||pendingUpload())return;
   space=null;stack=[];
   const done=await load("Spaces",c=>c.listSpaces(),records=>{
-    known=records;home=records.find(r=>r.personal)??null;shared=records.find(r=>r.virtual)??null;
+    known=records;home=records.find(r=>r.personal)??null;
     others=records.filter(r=>!r.personal&&!r.virtual).length;showQuota();
     if(first&&home)return;
-    inventory=records.map(r=>({...r,name:spaceLabel(r),kind:"space"}));
+    inventory=records.filter(r=>!r.virtual).map(r=>({...r,name:spaceLabel(r),kind:"space"}));
     renderEntry=record=>row(record,()=>openSpace(records.find(r=>r.id===record.id)));repaint();
   });
   if(!done)return;
@@ -692,12 +696,19 @@ async function showSpaces(first=false) {
 }
 let known=[];
 const spaceNamed=id=>known.find(s=>s.id===id)??home;
-// The starred items or the last changed files of all spaces.
+const withWhom=people=>people.length?"with "+people.slice(0,2).map(p=>p.name).join(", ")+(people.length>2?" and "+(people.length-2).toLocaleString()+" more":""):"";
+const COLLECTIONS={
+  starred:{nav:"go-starred",title:"Starred",list:c=>c.listStarred(),empty:"Nothing is starred yet",hint:"Choose Star in the ⋯ menu of a file or folder to find it here."},
+  recent:{nav:"go-recent",title:"Recent",list:c=>c.listRecent(),empty:"No files yet",hint:"Files you add or change show up here a moment later."},
+  shared:{nav:"go-shared",title:"Shared with me",list:c=>c.listShared(),empty:"Nobody shares anything with you yet",hint:"What others share with you appears here.",about:r=>"from "+r.by+" · "+(r.edit?"can edit":"can view")},
+  sharing:{nav:"go-shared",title:"Shared by me",list:c=>c.listSharedByMe(),empty:"You do not share anything",hint:"Choose Share in the ⋯ menu of a file or folder.",about:r=>withWhom(r.people)},
+};
+// The starred, shared or last changed items of all spaces.
 async function showCollection(kind){
   if(!home||busy||pendingUpload())return;
   space=null;stack=[];const again=views.get(at?.view)?.collection===kind;
   const starredOnly=kind==="starred";
-  const done=await load(starredOnly?"Starred":"Recent",c=>starredOnly?c.listStarred():c.listRecent(),records=>{
+  const done=await load(COLLECTIONS[kind].title,COLLECTIONS[kind].list,records=>{
     for(const [id,{at:when}] of starChanges)if(Date.now()-when>60000)starChanges.delete(id);
     for(const [id,when] of gone)if(Date.now()-when>60000)gone.delete(id);
     const more=records.more;records=records.filter(r=>!gone.has(r.id));
@@ -711,6 +722,8 @@ async function showCollection(kind){
 }
 // Opens a collected folder, or the folder that a collected item is in.
 async function openCollected(record,inside){
+  // A folder of somebody else is opened by itself: what it is in stays hidden.
+  if(record.origin?.received){if(busy||pendingUpload())return;space=record.origin;stack=[{id:record.id,name:record.name}];return showFolder();}
   const target=spaceNamed(record.space);if(busy||!client||!target||pendingUpload())return;
   const active=client,current=++generation,kind=collection;busy=true;controls();status("Opening…","info",true);
   let trail;
@@ -754,9 +767,11 @@ $("connect-form").addEventListener("submit",event=>{
 $("go-home").addEventListener("click",()=>openSpace(home));
 $("go-starred").addEventListener("click",()=>showCollection("starred"));
 $("go-recent").addEventListener("click",()=>showCollection("recent"));
-$("go-shared").addEventListener("click",()=>openSpace(shared));
+$("go-shared").addEventListener("click",()=>showCollection("shared"));
+$("shared-with").addEventListener("click",()=>{if(collection!=="shared")showCollection("shared");});
+$("shared-by").addEventListener("click",()=>{if(collection!=="sharing")showCollection("sharing");});
 $("spaces").addEventListener("click",()=>showSpaces());
-$("back").addEventListener("click",()=>{if(trashOpen){if(!busy)showFolder();}else navigateAncestor(stack.length-2);});
+$("back").addEventListener("click",()=>{if(trashOpen){if(!busy)showFolder();}else if(stack.length<2&&space?.received)showCollection("shared");else navigateAncestor(stack.length-2);});
 $("disconnect").addEventListener("click",()=>{
   const target=account&&signOutUrl(signIn);
   takeSession();reset(account?"You are signed out of Drive.":undefined);
@@ -886,6 +901,80 @@ function openRename(record){
   const dot=record.kind==="file"?record.name.lastIndexOf("."):-1;
   $("rename-name").focus();$("rename-name").setSelectionRange(0,dot>0?dot:record.name.length);
 }
+const trashText=name=>space?.received?"Moved to the trash of "+space.name+": "+name:"Moved to trash: "+name;
+
+// Sharing with people. Every answer shows the list which the server has now.
+let sharing=null;
+const say=(text,kind="info")=>{$("share-status").textContent=text;$("share-status").dataset.kind=kind;};
+function openShare(record){
+  if(busy||pendingUpload()||!client?.canShare(spaceOf(record),record.id))return;
+  clearDownload();
+  sharing={record,space:spaceOf(record),above:space?stack.slice(1).map(({id,name})=>({id,name})):null,people:[],inherited:[],changed:false};
+  $("share-title").textContent="Share “"+record.name+"”";$("share-search").value="";$("share-role").value="view";$("share-found").replaceChildren();$("share-people").replaceChildren();$("share-note").textContent="";say("");
+  // On a phone the keyboard would cover the people who can open it already.
+  openDialog("share-dialog");$(matchMedia("(pointer:fine)").matches?"share-search":"share-title").focus();
+  shareStep("Loading…",async(c,s)=>{Object.assign(s,await c.readAccess(s.space,s.record.id,s.above??[]));return "";});
+}
+async function shareStep(progress,action){
+  const current=sharing,active=client,run=generation;
+  if(!current||busy||!active)return;
+  const focused=document.activeElement;
+  busy=true;controls();$("share-dialog").setAttribute("aria-busy","true");lockShare(true);say(progress);
+  let text="",kind="positive";
+  try{text=await action(active,current);}
+  catch(error){
+    if(error.code==="session"){if(client===active)endSession();return;}
+    text=error.message||"This did not work.";kind="negative";
+    if(error.code==="uncertain"&&client===active)try{current.people=(await active.readAccess(current.space,current.record.id,[])).people;}catch{}
+  }finally{
+    if(client===active&&generation===run){busy=false;controls();}
+    if(sharing===current){$("share-dialog").removeAttribute("aria-busy");showPeople();lockShare(false);(focused?.isConnected&&$("share-dialog").contains(focused)?focused:$("share-status")).focus();}
+  }
+  if(sharing===current)say(text,kind);
+}
+function lockShare(on){$("share-dialog").querySelectorAll("button:not([data-close]),input,select").forEach(e=>e.disabled=on);}
+function personLine(p,...tools){
+  const line=document.createElement("li"),mark=document.createElement("span"),text=document.createElement("span"),name=document.createElement("span");
+  mark.className="gc-avatar drive-person__mark";mark.setAttribute("aria-hidden","true");mark.textContent=[...p.name][0].toUpperCase();
+  text.className="drive-person__text";name.textContent=p.name;name.dir="auto";text.append(name);
+  if(p.note){const note=document.createElement("span");note.className="drive-quiet";note.textContent=p.note;note.dir="auto";text.append(note);}
+  const end=document.createElement("div");end.className="drive-person__tools";end.append(...tools);
+  line.className="drive-person";line.append(mark,text,...(tools.length?[end]:[]));return line;
+}
+const shareButton=(text,label,action,style="quiet")=>{const b=document.createElement("button");b.type="button";b.className="gc-button gc-button--"+style;b.textContent=text;b.setAttribute("aria-label",label);b.addEventListener("click",action);return b;};
+function showPeople(){
+  const {record,people,inherited,above}=sharing,name={view:"Can view",edit:"Can edit",other:"Other access"};
+  const lines=people.map(p=>{
+    const role=document.createElement("select");role.className="gc-select drive-person__role";role.setAttribute("aria-label","Access for "+p.name);
+    for(const [value,text] of Object.entries(name))if(value!=="other"||p.role==="other")role.add(new Option(text,value,false,value===p.role));
+    if(p.role==="other")role.options[role.options.length-1].disabled=true;
+    role.addEventListener("change",()=>shareStep("Changing…",async(c,s)=>{s.people=await c.changeAccess(s.space,s.record.id,{permission:p.permission,role:role.value});s.changed=true;return p.name+": "+name[role.value].toLowerCase()+".";}));
+    return personLine({...p,note:p.until?"until "+new Date(p.until).toLocaleString():""},...(p.kind==="link"?[]:[role]),
+      shareButton("Remove","Remove "+p.name,()=>shareStep("Removing…",async(c,s)=>{s.people=await c.changeAccess(s.space,s.record.id,{permission:p.permission});s.changed=true;return s.inherited.some(i=>i.id===p.id)?p.name+" was removed here, but can still open it through a folder above.":p.name+" can no longer open it.";})));
+  });
+  $("share-people").replaceChildren(personLine({name:"You",note:"Owner"}),...lines,...inherited.map(p=>personLine({...p,note:name[p.role]+", through the folder “"+p.via+"”"})));
+  $("share-note").textContent=[people.length||inherited.length?record.kind==="folder"?"They can open everything in this folder. With “Can edit” they can also add and delete.":"":"Only you can open this.",
+    above===null&&record.path?.length?"People who can open a folder above can open this as well.":""].filter(Boolean).join(" ");
+  showFound();
+}
+// The choice belongs to the people who were found.
+function showFound(){$("share-access").hidden=!$("share-found").children.length;}
+$("share-form").addEventListener("submit",event=>{
+  event.preventDefault();const text=$("share-search").value;
+  shareStep("Searching…",async(c,s)=>{
+    $("share-found").replaceChildren();
+    const found=(await c.findPeople(text)).filter(p=>!s.people.some(q=>q.id===p.id));
+    $("share-found").replaceChildren(...found.map(p=>personLine(p,shareButton("Add","Add "+p.name,()=>{
+      const role=$("share-role").value;
+      shareStep("Sharing…",async(client_,s)=>{s.people=await client_.changeAccess(s.space,s.record.id,{account:p.id,role});s.changed=true;$("share-found").replaceChildren();$("share-search").value="";return p.name+" can open it now.";});
+    },"outline"))));
+    return found.length?"":"Nobody with this name was found. People appear here after they signed in to Drive once.";
+  });
+});
+$("share-dialog").addEventListener("close",()=>{
+  const last=sharing;sharing=null;$("share-found").replaceChildren();$("share-people").replaceChildren();$("share-search").value="";
+  if(last?.changed&&collection==="sharing"&&!busy)showCollection("sharing");
+});
 function openColors(record){
   const place=spaceOf(record),key=favoriteKey(place,record),selected=folderColor(folderColors,place,record);
   $("color-title").textContent="Color of “"+record.name+"”";

@@ -168,6 +168,26 @@ button.drive-open:disabled { color:inherit; }
 [data-selecting][data-view="grid"] .drive-open { padding-inline-end:var(--gc-space-3); }
 [data-selecting][data-view="grid"] .drive-mark { inset-block-start:var(--gc-space-5); inset-inline-end:var(--gc-space-5); translate:none; }
 
+/* Sharing */
+.drive-tabs { display:flex; gap:var(--gc-space-2); }
+.drive-tabs > .drive-pill[aria-pressed="true"] { background:var(--gc-brand-container); color:var(--gc-on-brand-container); border-color:var(--gc-brand); }
+.gc-app .gc-dialog.drive-share { inline-size:min(560px,calc(100vw - 24px)); }
+.drive-share h2 { overflow-wrap:anywhere; }
+.drive-share h3 { margin-block:var(--gc-space-4) var(--gc-space-1); font-size:1rem; font-weight:650; }
+.drive-share__search { display:flex; gap:var(--gc-space-2); }
+.drive-share__search > input { flex:1; min-inline-size:0; }
+#share-form { display:grid; gap:var(--gc-space-3); }
+#share-status { margin-block:var(--gc-space-2) 0; min-block-size:1.5em; font-weight:600; overflow-wrap:anywhere; }
+#share-status[data-kind="negative"] { color:var(--gc-negative); }
+.drive-people { list-style:none; margin:0; padding:0; }
+.drive-person { display:flex; flex-wrap:wrap; align-items:center; gap:var(--gc-space-1) var(--gc-space-3); min-block-size:60px; padding-block:var(--gc-space-2); border-block-end:1px solid var(--gc-outline-soft); }
+.drive-person:last-child { border:0; }
+.drive-person__mark { inline-size:36px; block-size:36px; min-block-size:0; flex:none; font-size:.9rem; }
+.drive-person__tools { display:flex; align-items:center; gap:var(--gc-space-1); margin-inline-start:auto; }
+.drive-person__text { flex:1 1 140px; min-inline-size:0; display:grid; overflow-wrap:anywhere; font-weight:600; }
+.drive-person__text > .drive-quiet { font-weight:400; }
+.drive-person__role { inline-size:auto; max-inline-size:100%; }
+
 /* Trash and search results */
 .drive-trashbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--gc-space-3); margin-block:var(--gc-space-2) var(--gc-space-4); }
 .drive-trashbar > p { margin:0; flex:1 1 240px; }
@@ -309,6 +329,7 @@ button.drive-open:disabled { color:inherit; }
   .drive-icon { color:CanvasText; --drive-ink:Canvas; }
   .drive-side > button[aria-current="page"] { outline:2px solid Highlight; }
   .drive-toast,.drive-tray,.drive-search input,.drive-entry,.drive-select { border:1px solid CanvasText; }
+  .drive-tabs > .drive-pill[aria-pressed="true"] { outline:2px solid Highlight; }
   [data-selected] .drive-mark { background:Highlight; color:HighlightText; forced-color-adjust:none; }
 }
 

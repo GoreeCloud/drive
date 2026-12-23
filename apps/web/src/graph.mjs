@@ -4,6 +4,7 @@ import {createUploadEngine} from "./upload.mjs";
 import {MAX_TRANSFER,CHECKSUM_QUERY,createChecksum,createBreather,createCollector,parseChecksum,waitForNetwork} from "./transfer.mjs";
 import {createContinuity} from "./continuity.mjs";
 import {createManager} from "./manage.mjs";
+import {createSharing} from "./sharing.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
 const PREFIX = "/graph/v1.0";
 const MAX_BODY = 4 * 1024 * 1024;
@@ -75,9 +76,12 @@ function validateList(body, spaces) {
     next=body["@odata.nextLink"];
     continuation(next);
   }
-  const value = Object.hasOwn(body, "value") ? body.value : (Object.keys(body).length === 0 ? [] : null);
+  let value = Object.hasOwn(body, "value") ? body.value : (Object.keys(body).length === 0 ? [] : null);
   if (!Array.isArray(value) || value.length > MAX_ENTRIES)
     fail("invalid", "Invalid or oversized Graph inventory.");
+  // The server also lists every received share as a space of its own, with an
+  // identifier of another form. They are read as what they are, see sharing.mjs.
+  if (spaces) value=value.filter(entry=>!(object(entry)&&entry.driveType==="mountpoint"));
   const seen = new Set();
   const records=value.map(entry => {
     if (!object(entry)) fail("invalid", "Invalid Graph item.");
@@ -142,10 +146,14 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   // Pasted tokens may write only on a local test server.
   const writesEnabled=accountWrites===true||developmentWrites===true&&isLocalWriteOrigin(origin);
   const writable=(spaceId,itemId)=>!!spaceId&&!!itemId&&writesEnabled&&!closed&&!upload.state()&&spaces.get(spaceId)?.virtual!==true&&
+    (spaces.get(spaceId)?.received!==true||rights.get(itemId)===true)&&
     currentFolder?.spaceId===spaceId&&currentFolder?.itemId===itemId;
   let secret=token;
   token=null;
   let closed=false, busy=false, session=new AbortController(), spaces=new Map(), allowed=new Map(), files=new Map();
+  // Folders which others share: true if this person may change what is in them.
+  // It only decides what is offered here; the server decides what is done.
+  const rights=new Map();
   // "collected" are the items of the last list that is not a folder.
   let continuity=null, currentFolder=null, collected=[], starTouched=new Map();
   const listed=id=>currentFolder?.records.find(r=>r.id===id)??collected.find(r=>r.id===id)??starTouched.get(id);
@@ -356,6 +364,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     }
     return Object.assign([...records],{more});
   }
+  const sharing=createSharing({request:uploadRequest,json:readJSON});
   const upload=createUploadEngine({request:uploadRequest,list:readChildren,readback:uploadReadback,checksum:processedChecksum,guard:uploadGuard});
   // Without a trusted fingerprint only the identity and size are checked, and
   // the calculated fingerprint is returned for the user to compare.
@@ -459,7 +468,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }
   }
   function close() {
-    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; collected=[]; starTouched.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear();
+    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; collected=[]; starTouched.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear(); rights.clear(); sharing.clear();
   }
   return Object.freeze({
     close,
@@ -473,7 +482,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     canDownload(spaceId,itemId) { return !closed && files.get(itemId)?.spaceId===spaceId; },
     async listSpaces(signal) { return serial(async()=>{
       // Reset all traversal permissions before starting a new discovery.
-      clearContinuity(); currentFolder=null; collected=[]; spaces.clear(); allowed.clear(); files.clear();
+      clearContinuity(); currentFolder=null; collected=[]; spaces.clear(); allowed.clear(); files.clear(); rights.clear();
       const {body}=await request("/me/drives",signal);
       const {records}=validateList(body,true);
       if(closed||signal?.aborted)fail("session","Request was cancelled.");
@@ -502,6 +511,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       const newFolders=records.filter(entry=>entry.kind==="folder"&&!scope.has(entry.id));
       if([...allowed.values()].reduce((sum,folders)=>sum+folders.size,0)+newFolders.length>50000) fail("invalid","Session folder limit reached; reconnect to continue.");
       for(const entry of newFolders) scope.add(entry.id);
+      if(spaces.get(spaceId).received)for(const entry of records)if(entry.kind==="folder")rights.set(entry.id,rights.get(itemId)===true);
       for(const entry of records) {
         // Only files in the currently displayed directory, with full matching space identity.
         if(entry.kind==="file" && entry.size!==null && entry.size<=MAX_TRANSFER &&
@@ -692,7 +702,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(closed||requestSignal.aborted)fail("network","The preview was interrupted.");
       return new Blob(parts,{type:type[0]});
     },
-    canStar(spaceId,itemId){return writesEnabled&&!closed&&spaces.has(spaceId)&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(listed(itemId)?.kind);},
+    canStar(spaceId,itemId){return writesEnabled&&!closed&&spaces.has(spaceId)&&!spaces.get(spaceId).received&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(listed(itemId)?.kind);},
     // Stars belong to the person, not to the item, and need no right to change it.
     // Setting or removing one twice does no harm.
     async setStar(spaceId,itemId,on,signal){return serial(async()=>{
@@ -708,6 +718,57 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     // The files that were changed last, newest first.
     async listRecent(signal){return serial(()=>collect({request:{query:{queryString:"type:file"},size:MAX_RECENT,
       sortProperties:[{name:"lastModifiedDateTime",isDescending:true}]},wanted:r=>r.file&&!r.folder,problem:"The recent files could not be loaded."},signal));},
+    // What others share with this person. Their spaces are known from then on, but
+    // only the shared folders in them can be opened.
+    async listShared(signal){return serial(async()=>{
+      clearContinuity();currentFolder=null;collected=[];files.clear();
+      const found=await sharing.received(signal),{records}=validateList({value:found.map(f=>f.entry)},false);
+      if(closed)fail("session","Session closed.");
+      const items=records.map((record,i)=>{
+        const {space,by,edit}=found[i],known=spaces.get(space);
+        if(!/^[^$!]+\$[^$!]+$/.test(space)||/[$!]/.test(record.id.slice(space.length+1)))fail("invalid","Invalid list of shared items.");
+        if(!known||known.received){spaces.set(space,Object.freeze({id:space,name:by,received:true}));if(!known)allowed.set(space,new Set());}
+        return Object.freeze({...record,starred:false,space,path:Object.freeze([]),by,edit,origin:spaces.get(space)});
+      }).filter(r=>r.kind!=="other");
+      collected=items;
+      for(const item of items){
+        if(item.kind==="folder"){allowed.get(item.space).add(item.id);if(item.origin.received)rights.set(item.id,item.edit);}
+        else if(item.size!==null&&item.size<=MAX_TRANSFER)files.set(item.id,{spaceId:item.space,size:item.size});
+      }
+      return items;
+    });},
+    // What this person shares with others.
+    async listSharedByMe(signal){return serial(async()=>{
+      clearContinuity();currentFolder=null;collected=[];files.clear();
+      const found=(await sharing.shared(signal)).filter(f=>spaces.has(f.space)&&typeof f.entry.id==="string"&&f.entry.id.startsWith(f.space+"!"));
+      const {records}=validateList({value:found.map(f=>f.entry)},false);
+      if(closed)fail("session","Session closed.");
+      const items=records.map((record,i)=>{
+        const {space,path,people}=found[i],names=typeof path==="string"?path.split("/").filter(Boolean):null;
+        if(!names||names.length>64)fail("invalid","Invalid list of shared items.");
+        return Object.freeze({...record,space,path:Object.freeze(names.map(label)),people});
+      }).filter(r=>r.kind!=="other");
+      collected=items;
+      for(const item of items){
+        if(item.kind==="folder")allowed.get(item.space).add(item.id);
+        else if(item.size!==null&&item.size<=MAX_TRANSFER)files.set(item.id,{spaceId:item.space,size:item.size});
+      }
+      return items;
+    });},
+    knowsFolder(spaceId,itemId){return !closed&&spaces.has(spaceId)&&allowed.get(spaceId)?.has(itemId)===true;},
+    canShare(spaceId,itemId){const s=spaces.get(spaceId);return writesEnabled&&!closed&&!!s&&!s.virtual&&!s.received&&itemId!==spaceId&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(listed(itemId)?.kind);},
+    async readAccess(spaceId,itemId,ancestors,signal){return serial(async()=>{
+      if(!this.canShare(spaceId,itemId))fail("denied","Open the folder of this item first.");
+      const people=await sharing.people(spaceId,itemId,signal);
+      return {people,inherited:await sharing.inherited(spaceId,ancestors.filter(a=>allowed.get(spaceId).has(a.id)&&a.id!==spaceId).slice(-16),signal)};
+    });},
+    async findPeople(text,signal){return serial(()=>sharing.find(text,signal));},
+    async changeAccess(spaceId,itemId,change,signal){return serial(async()=>{
+      if(!this.canShare(spaceId,itemId))fail("denied","Open the folder of this item first.");
+      const item=listed(itemId);
+      return change.account?sharing.grant(spaceId,item,change.account,change.role,signal):
+        change.role?sharing.setRole(spaceId,item,change.permission,change.role,signal):sharing.revoke(spaceId,item,change.permission,signal);
+    });},
     // Finds the folders with these names, one inside the other, from the root of a space.
     async findPath(spaceId,names,signal){
       let id=spaces.get(spaceId)?.root;const found=[];
@@ -754,7 +815,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       currentFolder=null;files.clear();clearContinuity();
       return manager.placePicked(spaceId,itemId,ancestors,records,signal);
     });},
-    canUseTrash(spaceId){return writesEnabled&&!closed&&!upload.state()&&spaces.has(spaceId)&&spaces.get(spaceId).virtual!==true;},
+    canUseTrash(spaceId){return writesEnabled&&!closed&&!upload.state()&&spaces.has(spaceId)&&spaces.get(spaceId).virtual!==true&&!spaces.get(spaceId).received;},
     async listTrash(spaceId,signal){return serial(async()=>{
       if(!this.canUseTrash(spaceId))fail("denied","Choose a space first.");
       currentFolder=null;files.clear();clearContinuity();

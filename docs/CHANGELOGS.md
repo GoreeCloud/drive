@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 23, 2026 | Files and folders can be shared with other people, to view or to edit. The Shared page lists both directions. Fixed: the page did not open for a person with whom something was shared. |
 | December 23, 2026 | A folder or several items can be downloaded together as one ZIP file. Downloads below 32 MiB show their progress. |
 | December 23, 2026 | Several items in the trash can be restored or deleted forever together. Shared UI source updated. The six documents that every GoreeCloud repository keeps are complete. |
 | December 23, 2026 | Drive shows its own icon. |

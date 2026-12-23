@@ -15,7 +15,7 @@ These are goals. They do not say that Drive is better or even equal today.
 | --- | --- | --- | --- |
 | [Dropbox](https://help.dropbox.com/en-us/sync/selective-sync-overview) | Selective synchronization, offline files, version history | Reliable synchronization that shows its real state, and recovery of many files at once | No automatic synchronization, no version history in the clients |
 | [Google Drive](https://support.google.com/drive/answer/2375012) | Search, offline access, working on documents together | Search and previews that stay on one's own server; qualified editors | Search by name only, no editors, no offline files |
-| [OpenCloud](https://docs.opencloud.eu/docs/admin/features/) | Self-hosting, spaces, WebDAV and other open interfaces | Keep these interfaces and add first-party clients and stricter protection against lost files | Based on its v9.3.0 server. Sharing is not offered in the clients yet |
+| [OpenCloud](https://docs.opencloud.eu/docs/admin/features/) | Self-hosting, spaces, WebDAV and other open interfaces | Keep these interfaces and add first-party clients and stricter protection against lost files | Based on its v9.3.0 server. Sharing with single people in the web client, without groups, end dates and links |
 | [MEGA](https://play.google.com/store/apps/details?id=mega.privacy.android.app) | Encryption controlled by the person | An optional private space whose keys the owner can recover | Not implemented |
 
 ## How the goals are measured
@@ -26,12 +26,12 @@ These are goals. They do not say that Drive is better or even equal today.
 | A transfer survives an outage | A 2 GiB file arrives unchanged after several interruptions | Met in the web client. Open on Android |
 | Everything can be recovered | A restored server is identical in files, attributes and accounts | Met with made-up data. Open for a complete migration |
 | People see the real state | "Done" appears only after the server's content was read again | Met for changes in the web client. Open for synchronization |
-| Nobody sees more than allowed | A second account gets no name, count, preview or content | Met for separate spaces and for one invited person through the server's interface. Open for sharing in the clients |
+| Nobody sees more than allowed | A second account gets no name, count, preview or content | Met for separate spaces and for sharing between two people in the web client. Open for groups and Android |
 | Everybody can use it | Keyboard, contrast of 4.5, controls of 44 pixels, 320 pixel wide screens | Met in the web client by measurement. Screen readers are not tested |
 
 ## Known gaps
 
-The largest gaps to every alternative above are sharing, automatic synchronization,
+The largest gaps to every alternative above are automatic synchronization,
 version history and finished apps for phones and desktops. No benchmark against
 another product has been run. A claim of parity or superiority needs one, with the
 versions, devices and steps written down.

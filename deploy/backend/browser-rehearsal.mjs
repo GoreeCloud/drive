@@ -503,12 +503,80 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   check("bob sees no space of another user",spaces.every(name=>["My files","Shared with me"].includes(name)),spaces);
   const refused=!!bearer&&await evaluate(`fetch(${JSON.stringify(photo)},{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`);
   check("bob gets no preview of a photo of alice",[403,404].includes(refused),refused);
-  if(spaces.includes("Shared with me")){
-    await click("go-shared");
-    await until("nothing can be added to the collection of shares",`${title}==="Shared with me"&&${ready}&&!${visible("new-button")}`);
-  }
+  await click("go-shared");
+  await until("nobody shares with bob yet",`${title}==="Shared with me"&&(${entries}).length===0&&${ready}&&!${visible("new-button")}`);
   await evaluate('document.getElementById("disconnect").click()');
   await until("bob signs out",`${visible("signin")}&&${text}==="Not signed in."&&(${entries}).length===0`);
+
+  // Sharing. Each of them signs in again and again, as the other one changes something.
+  const change=async(user,action)=>{
+    await signIn(user,user);
+    if(await until(user+" opens Drive",`${title}==="My files"&&${ready}`))await action();
+    await click("disconnect");await until(user+" leaves",`${visible("signin")}&&${text}==="Not signed in."`);
+  };
+  const make=async name=>{await evaluate(`document.getElementById("new-folder-name").value=${JSON.stringify(name)};document.getElementById("folder-create-form").requestSubmit()`);await until("folder "+name,`(${entries}).includes("${name}")&&${ready}`);};
+  const people='[...document.querySelectorAll("#share-people .drive-person__text")].map(e=>[...e.children].map(c=>c.textContent).join(": "))',shareSays=message=>`document.getElementById("share-status").textContent===${JSON.stringify(message)}&&!document.getElementById("share-dialog").hasAttribute("aria-busy")`;
+  const share=async(name,count=1)=>{await manage(name,"share");await until("who can open "+name,`document.getElementById("share-dialog").open&&${shareSays("")}&&(${people}).length===${count}`);};
+  const shareDone=async()=>{await evaluate('document.querySelector("#share-dialog [data-close]").click()');await until("sharing is closed",'!document.getElementById("share-dialog").open');};
+  const find=async name=>evaluate(`document.getElementById("share-search").value=${JSON.stringify(name)};document.getElementById("share-form").requestSubmit()`),foundPeople='[...document.querySelectorAll("#share-found .drive-person__text")].map(e=>e.textContent).join()';
+  const about='[...document.querySelectorAll("#entries .drive-when")].map(e=>e.textContent).join("|")',back=()=>evaluate("history.back()");
+  let sharedFile=null;
+  await change("alice",async()=>{
+    await make("For Bob");await enter("For Bob");await until("it is empty",`${title}==="For Bob"&&(${entries}).length===0&&${ready}`);
+    await make("Inner");await upload("note.txt",4000);await until("a file in it",`(${entries}).join()==="Inner,note.txt"&&${ready}`);
+    await click("back");await until("alice is back in her files",`${title}==="My files"&&${ready}`);
+    await share("For Bob");
+    await find("alice");await until("alice does not find herself",`${shareSays("Nobody with this name was found. People appear here after they signed in to Drive once.")}&&${foundPeople}===""`);
+    await find("fixture b");await until("alice finds bob",`${foundPeople}==="Fixture Bob"`);
+    await evaluate(`document.querySelector("#share-found button").click()`);
+    await until("bob may look",`${shareSays("Fixture Bob can open it now.")}&&(${people}).join()==="You: Owner,Fixture Bob"&&document.querySelector("#share-people select").value==="view"`);
+    await shareDone();await enter("For Bob");await until("in it",`${title}==="For Bob"&&${ready}`);
+    await share("note.txt",2);check("the folder above is named",(await evaluate(people))[1]==="Fixture Bob: Can view, through the folder “For Bob”",await evaluate(people));
+    await shareDone();
+    await click("go-shared");await until("with others",`${title}==="Shared with me"&&(${entries}).length===0&&${ready}`);
+    await click("shared-by");await until("alice sees what she shares",`${title}==="Shared by me"&&(${entries}).join()==="For Bob"&&${about}==="with Fixture Bob"&&${ready}`);
+  });
+  await change("bob",async()=>{
+    check("the share is not in his own files",!(await evaluate(entries)).includes("For Bob"));
+    await click("go-shared");await until("bob sees who shares what",`${title}==="Shared with me"&&(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can view"&&${ready}`);
+    await enter("For Bob");await until("bob looks inside",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}&&!${visible("new-button")}`);
+    await enter("note.txt");await click("download-plain");await until("bob gets the content",`document.getElementById("download-digest").textContent==="${digestOf(4000)}"`);await click("download-clear");
+    await enter("Inner");await until("and further inside",`${title}==="Inner"&&${ready}&&!${visible("new-button")}`);
+    await back();await until("back",`${title}==="For Bob"&&${ready}`);await back();await until("and to the list",`${title}==="Shared with me"&&${ready}`);
+    // What the page does not offer, the server refuses as well.
+    sharedFile=await evaluate(`fetch("/graph/v1beta1/me/drive/sharedWithMe",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json()).then(v=>v.value[0].remoteItem.id)`);
+    check("the server refuses changes of bob",await evaluate(`fetch("/dav/spaces/"+encodeURIComponent(${JSON.stringify(sharedFile)})+"/no",{method:"MKCOL",headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)===403);
+  });
+  await change("alice",async()=>{
+    await share("For Bob",2);await evaluate('(()=>{const s=document.querySelector("#share-people select");s.value="edit";s.dispatchEvent(new Event("change"));})()');
+    await until("bob may change it now",shareSays("Fixture Bob: can edit."));await shareDone();
+  });
+  await change("bob",async()=>{
+    await click("go-shared");await until("bob can edit",`(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can edit"&&${ready}`);
+    await enter("For Bob");await until("bob can add",`${title}==="For Bob"&&${ready}&&${visible("new-button")}`);
+    await make("From Bob");await upload("bob.txt",3000);await until("bob uploads",`(${entries}).includes("bob.txt")&&${ready}`);
+    await rename("bob.txt","bob 2.txt");await until("bob renames",`(${entries}).includes("bob 2.txt")&&!(${entries}).includes("bob.txt")&&${ready}`);
+    await manage("note.txt","delete");await until("bob deletes",says("Moved to the trash of Fixture Alice: note.txt",`!(${entries}).includes("note.txt")`));
+    await click("open-trash");await until("it is not in his trash",`${ready}&&document.querySelectorAll("#trash-entries .drive-entry").length===0&&!document.getElementById("trash-panel").hidden`);
+  });
+  await change("alice",async()=>{
+    await click("open-trash");await until("alice finds it in her trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="note.txt")`);
+    await restore("note.txt");await until("alice gets it back",says("Restored: note.txt"));
+    await click("back");await until("alice is in her files",`${title}==="My files"&&${ready}`);await enter("For Bob");
+    await until("alice sees the work of bob",`(${entries}).join()==="From Bob,Inner,bob 2.txt,note.txt"&&${ready}`);
+    await click("back");await until("alice is in her files again",`${title}==="My files"&&${ready}`);
+    await share("For Bob",2);await evaluate('document.querySelector("#share-people button").click()');await until("bob is removed",`${shareSays("Fixture Bob can no longer open it.")}&&(${people}).join()==="You: Owner"`);await shareDone();
+  });
+  await change("bob",async()=>{
+    await click("go-shared");await until("nothing is shared any more",`${title}==="Shared with me"&&(${entries}).length===0&&${visible("folder-empty")}&&${ready}`);
+    check("the server refuses it as well",[403,404].includes(await evaluate(`fetch("/dav/spaces/"+encodeURIComponent(${JSON.stringify(sharedFile)}),{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)));
+  });
+  await change("alice",async()=>{
+    await manage("For Bob","delete");await until("alice deletes the folder",says("Moved to trash: For Bob"));
+    await click("open-trash");await until("it is in the trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="For Bob")`);
+    await evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")==="Delete forever: For Bob").click()`);await click("trash-purge");
+    await until("and gone",says("Deleted forever: For Bob"));
+  });
   }
   check("no script errors",problems.length===0,problems);
 }catch(error){check("completed",false,error.message);}

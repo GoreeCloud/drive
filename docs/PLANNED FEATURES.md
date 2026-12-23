@@ -10,7 +10,7 @@ daily use better. Priority 3 comes later.
 
 | Priority | Feature | Depends on | Done when |
 | --- | --- | --- | --- |
-| 1 | Sharing with family members: invitations, roles, expiry, revocation; links off by default | Identity, server permissions | Another person sees exactly what was shared; access ends at once when it is revoked; nested permissions are tested |
+| 1 | Sharing on Android. In the web client: end dates, groups, leaving a share, messages about new shares; links stay off by default | Identity, server permissions, Notify | Access ends on the day it should; a member who leaves the group loses it at once; nobody learns more than was shared |
 | 1 | Restore of earlier versions of a file | Server revisions | A changed file can be compared and brought back without losing the newer one |
 | 1 | Synchronization that runs by itself on Linux servers and desktops | [Headless synchronization](HEADLESS-SYNC.md) | It survives restarts, outages and full disks; both sides of a conflict are kept; nothing is deleted without a rule |
 | 1 | Android: sign-in, uploads, changes, camera upload, offline files | Identity, device tests | Tested on a real device with interrupted transfers and a changed account |

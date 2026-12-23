@@ -118,6 +118,7 @@
 </div>
 </div>
 <section id="organize-panel" class="drive-filters" aria-label="Sort and filter">
+<div id="shared-tabs" class="drive-tabs" role="group" aria-label="Which shared items" hidden><button id="shared-with" class="drive-pill" type="button">With me</button><button id="shared-by" class="drive-pill" type="button">By me</button></div>
 <label class="drive-pill"><span class="drive-hidden">Sort</span><select id="folder-sort"><option value="name">Name, A to Z</option><option value="reverse">Name, Z to A</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="size">Largest first</option><option value="smallest">Smallest first</option></select></label>
 <label class="drive-pill"><span class="drive-hidden">Type</span><select id="folder-type"><option value="all">All types</option><option value="folders">Folders</option><option value="documents">Documents</option><option value="images">Images</option><option value="media">Audio and video</option><option value="archives">Archives</option><option value="other">Other</option><option value="empty">Empty files</option><option value="unknown-size">Unknown size</option></select></label>
 <label class="drive-pill drive-pill--check" id="favorites-pill" hidden><input type="checkbox" id="folder-favorites"> Starred</label>
@@ -164,6 +165,7 @@
 <p id="item-menu-name" class="drive-sheet__name" dir="auto"></p>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="open"><span data-icon="eye"></span>Open</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="download"><span data-icon="download"></span>Download</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="share"><span data-icon="users"></span>Share…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="rename"><span data-icon="edit"></span>Rename</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="move"><span data-icon="move"></span>Move to…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="star"><span data-icon="star"></span><span id="item-star">Star</span></button>
@@ -188,6 +190,20 @@
 <h2 id="color-title">Folder color</h2><p class="drive-quiet">Kept until you sign out.</p>
 <div id="color-choices" class="drive-colors"></div>
 <div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Close</button></div>
+</dialog>
+<dialog id="share-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-share" aria-labelledby="share-title">
+<h2 id="share-title" dir="auto" tabindex="-1"></h2>
+<form id="share-form" autocomplete="off">
+<div class="gc-field"><label for="share-search">Add a person</label><div class="drive-share__search"><input id="share-search" class="gc-input" type="search" enterkeyhint="search" minlength="3" maxlength="200" placeholder="Name" required aria-describedby="share-hint"><button class="gc-button" type="submit">Search</button></div>
+<span id="share-hint" class="gc-field__hint">At least three letters. Only people who signed in to Drive once can be found.</span></div>
+<div id="share-access" class="gc-field" hidden><label for="share-role">What they can do</label><select id="share-role" class="gc-select"><option value="view">Can view</option><option value="edit">Can edit</option></select></div>
+</form>
+<ul id="share-found" class="drive-people" aria-label="People found"></ul>
+<p id="share-status" tabindex="-1" role="status" aria-live="polite"></p>
+<h3>Who can open it</h3>
+<ul id="share-people" class="drive-people" aria-label="Who can open it"></ul>
+<p id="share-note" class="drive-quiet"></p>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--outline" type="button" data-close>Done</button></div>
 </dialog>
 <dialog id="trash-confirm" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="trash-question">
 <h2 id="trash-question" dir="auto"></h2><p id="trash-names" class="drive-quiet" dir="auto"></p><p>This cannot be undone.</p>

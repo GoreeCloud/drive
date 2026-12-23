@@ -38,6 +38,12 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   gets no temporary copy. Together they may have 2 GB, 2,000 files and 2,000
   folders. If one file cannot be read, nothing is saved. Characters that some
   systems refuse in names become "_", and names that meet get a number.
+- **Share…** in the ⋯ menu gives people with an account access to a file or
+  folder. They "can view" or "can edit"; both can be changed or taken back at any
+  time. Nothing is shared unless somebody does this, and there are no links.
+  Details are [below](#sharing).
+- **Shared** lists what others share **with me**, with their name and what one may
+  do, and what is shared **by me**, with whom.
 - In the **Trash** several items can be restored or deleted forever together.
   Folders are restored before what was in them. Deleting forever asks first and
   names what is lost.
@@ -45,6 +51,27 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   folders inside it.
 - Uploads have a panel of their own. It closes by itself when everything arrived.
 - The space in use is shown at the side, and under the account on phones.
+
+## Sharing
+
+- People are found by at least three letters of their name. The server knows only
+  people who signed in to Drive once, and tells nothing about them but the name.
+- "Can view" is to look and download. "Can edit" is also to upload, create,
+  rename, move and delete inside the folder. Only the owner can share further.
+- A folder is shared with everything in it. For an item inside of a shared folder
+  the dialog names the people who can open it through that folder.
+- After each change the list is read from the server again, and only this is
+  shown. If a connection breaks, the list decides whether the change was made.
+- Whoever loses access cannot open the item from the next request on. Copies that
+  were downloaded before remain.
+- What somebody deletes in a shared folder goes to the owner's trash. Only the
+  owner can bring it back.
+- Shared folders open by themselves: where they are at the owner's stays hidden.
+  They cannot be starred, and do not appear in Recent and Starred.
+- The page offers only what the person may do. This is a convenience; the server
+  checks every request by itself.
+- Not offered yet: an end date, groups, leaving a share, and messages about new
+  shares. An end date or a right that was set elsewhere is shown.
 
 Common images, audio and video of up to 32 MiB and plain text of up to 64 KiB
 are shown when they are opened. They are downloaded for this and checked like a

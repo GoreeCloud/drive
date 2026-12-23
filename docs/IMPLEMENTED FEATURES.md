@@ -11,7 +11,7 @@ client in Chromium with made-up accounts and files.
 | Platform | State |
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
-| Web client | Complete for daily work with files in one's own space. Chromium and Firefox; not checked in Safari |
+| Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
 | Android | Read-only development client, version 0.1.0-dev. Not tested on a device with a real account |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
@@ -27,6 +27,7 @@ client in Chromium with made-up accounts and files.
 | Download of a folder or several items as one ZIP file | 2 GB, 2,000 files and 2,000 folders together. The page has to stay open | Rehearsal, Chromium and Firefox, unpacked with Python |
 | Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
 | Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
+| Sharing with single people who can view or edit; **Shared** page with both directions | People who signed in once. No end date, groups or links | Rehearsal with two people, unit tests, Chromium and Firefox |
 | Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
 | Stars kept for each person, **Starred** and **Recent** pages | 500 starred items, 100 recent files | Rehearsal |
