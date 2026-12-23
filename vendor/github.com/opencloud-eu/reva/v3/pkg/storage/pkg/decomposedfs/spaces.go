@@ -1284,7 +1284,7 @@ func (fs *Decomposedfs) storageSpaceFromNode(ctx context.Context, n *node.Node, 
 		quotaStr = quotaInOpaque
 	}
 
-	total, used, remaining, err := fs.calculateTotalUsedRemaining(quotaStr, space.GetRootInfo().GetSize())
+	total, used, remaining, err := fs.calculateTotalUsedRemaining(limitQuota(quotaStr, fs.o.MaxQuota), space.GetRootInfo().GetSize())
 	if err != nil {
 		return nil, err
 	}
