@@ -26,7 +26,8 @@ belongs to GoreeCloud Photos.
 ## Sign-in and what is stored
 
 OpenID Connect with the authorization code flow and PKCE. The server names provider,
-client ID and scopes through WebFinger with `platform=android`. The provider returns
+client ID and scopes through WebFinger with `platform=android`; the operator can give the
+app a client of its own, so that only the phone stays signed in for long. The provider returns
 to `com.goreecloud.drive:/signed-in`, which has to be registered there as a redirect
 address. Another app could claim this address as well; the code in it is worthless
 without the secret that stays in Drive.
@@ -80,10 +81,13 @@ without a server. Release builds do not contain it.
 - `RealServerTest` runs the same client against the real backend and the test
   provider of [the rehearsal](../deploy/backend/README.md#rehearse), with two people.
   It is skipped unless `DRIVE_REHEARSAL` names the address.
+  With `DRIVE_REHEARSAL_BROWSER` another program does the sign-in in a browser. That is how
+  the app is tested with GoreeCloud Identity and a passkey.
 
 | Checked on December 24, 2026 | Result |
 | --- | --- |
 | Client against the real server: sign-in, a 23 MB upload with four broken connections, download, names, moves, stars, search, preview, a share to view, trash, renewal, sign-out | Passed |
+| The same client with a separate copy of GoreeCloud Identity and a passkey: sign-in in Chromium, the files of the web client, a restart, signing out of the web client, permission taken away, sign-out | Passed |
 | Screens on a phone with Android 17 (API 37) and made-up files: light, dark, landscape, large text, no connection | Looked at |
 | On that phone: upload through Android's picker, rename, save back; 25 MB identical | Passed |
 | Screenshots blocked on that phone | The picture is black |

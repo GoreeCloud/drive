@@ -12,7 +12,7 @@ That is not the case today.
 | System | Use in Drive | State |
 | --- | --- | --- |
 | GoreeCloud UI | Colors, controls, menus and icons of the web and Android clients | **In use.** The source is copied with its revision and digests, and the checks refuse an outdated copy. Android was looked at on one phone |
-| GoreeCloud Identity | Accounts, sign-in and permissions | **Partly.** Drive signs in at an OpenID Connect provider with PKCE. Not tested with GoreeCloud Identity itself |
+| GoreeCloud Identity | Accounts, sign-in and permissions | **Partly.** The web client and the Android app sign in with GoreeCloud Identity and a passkey, and only people with permission get in. Rehearsed with separate copies and made-up people on December 24, 2026. Identity has no release yet |
 | GoreeCloud Mesh | Finding and using Drive from other services | **Planned.** No connection exists |
 | Open Sync | Optional personal settings such as folder colors | **Planned.** File content will never be copied there |
 | Wardveil | Security events such as mass changes | **Planned.** No events are sent |

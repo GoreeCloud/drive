@@ -45,7 +45,10 @@ services:
       # Clients learn the provider, client ID and scopes from this Drive.
       OC_OIDC_CLIENT_ID: ${DRIVE_OIDC_AUDIENCE}
       WEBFINGER_WEB_OIDC_CLIENT_SCOPES: ${DRIVE_OIDC_WEB_SCOPES:-openid,profile,email,offline_access}
-      WEBFINGER_ANDROID_OIDC_CLIENT_SCOPES: ${DRIVE_OIDC_WEB_SCOPES:-openid,profile,email,offline_access}
+      # A provider can have a client of its own for the phone app. Its tokens must name
+      # DRIVE_OIDC_AUDIENCE as well.
+      WEBFINGER_ANDROID_OIDC_CLIENT_ID: ${DRIVE_OIDC_ANDROID_CLIENT:-${DRIVE_OIDC_AUDIENCE}}
+      WEBFINGER_ANDROID_OIDC_CLIENT_SCOPES: ${DRIVE_OIDC_ANDROID_SCOPES:-${DRIVE_OIDC_WEB_SCOPES:-openid,profile,email,offline_access}}
       PROXY_ENABLE_BASIC_AUTH: "false"
       PROXY_ENABLE_APP_AUTH: "false"
       OC_DISABLE_NEW_PUBLIC_LINKS: "true"

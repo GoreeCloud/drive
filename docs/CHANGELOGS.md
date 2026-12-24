@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 24, 2026 | The Android app can have a client of its own at the provider (`DRIVE_OIDC_ANDROID_CLIENT`), so that only the phone stays signed in for long. Rehearsed with GoreeCloud Identity. |
 | December 24, 2026 | New Android app: sign-in in the browser, all lists of the web client, changes, uploads and downloads that continue after a lost connection. It replaces the read-only development client. The server also names the sign-in scopes for Android. |
 | December 23, 2026 | Earlier versions can be deleted after a number of days that the operator sets (`DRIVE_VERSION_DAYS`). The page says how long they are kept. |
 | December 23, 2026 | An upload starts again by itself if the connection breaks before anything was sent. Back no longer needs a second press after something was closed. |

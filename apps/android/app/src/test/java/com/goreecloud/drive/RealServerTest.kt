@@ -103,4 +103,37 @@ class RealServerTest {
         assumeTrue(address.isNotEmpty())
         val e = assertThrows(DriveFailure::class.java) { person("") }; assertEquals("refused", e.code)
     }
+    /**
+     * The same with a provider that needs a real browser, such as GoreeCloud Identity with a passkey.
+     * Another program opens the address in "ask-N", puts the answer into "answer-N", and does
+     * what the notes "did-N" wait for.
+     */
+    @Test fun signedInWithARealBrowser() {
+        val folder = java.io.File(System.getenv("DRIVE_REHEARSAL_BROWSER").orEmpty()); assumeTrue(address.isNotEmpty() && folder.path.isNotEmpty())
+        fun wait(name: String): String { val file = java.io.File(folder, name); for (n in 1..900) { if (file.exists()) return file.readText().trim(); Thread.sleep(200) }; throw AssertionError("nobody wrote $name") }
+        fun tell(name: String, text: String) { java.io.File(folder, "$name.new").apply { writeText(text) }.renameTo(java.io.File(folder, name)) }
+        val signIn = SignIn(http); val provider = signIn.discover(URI(address)); val kept = mutableListOf<Account>()
+        fun signedIn(n: Int): Triple<DriveClient, Tokens, Account> {
+            val (url, pending) = signIn.begin(provider); tell("ask-$n", url)
+            val account = signIn.complete(provider, pending, wait("answer-$n")); val tokens = Tokens(signIn, provider, account, { kept += it })
+            return Triple(DriveClient(URI(address), http, tokens) { Thread.sleep(minOf(it, 300)) }, tokens, account)
+        }
+        assertTrue("offline_access" in provider.scopes && provider.revoke != null)
+        val (client, _, account) = signedIn(1); assertEquals("Alex Made-Up", account.name)
+        val home = client.spaces().single { it.personal }
+        assertTrue(client.children(home.id, home.root).any { it.name == "From the page" })
+        val mine = client.createFolder(home.id, home.root, "From the phone"); val data = ByteArray(3_000_000).also { Random(3).nextBytes(it) }
+        val file = client.upload(home.id, mine.id, "a.bin", data.size.toLong(), { from -> ByteArrayInputStream(data).also { it.skip(from) } })
+        val out = ByteArrayOutputStream(); client.download(file, out); assertArrayEquals(data, out.toByteArray())
+        // As after a restart of the app: only the renewal is left. The page may have signed out meanwhile.
+        fun restarted(a: Account) = Tokens(signIn, null, a.copy(access = "", renewAt = 0, expiresAt = 0), { kept += it })
+        tell("did-1", "a file from the phone"); wait("go-1")
+        val later = restarted(account); assertTrue(DriveClient(URI(address), http, later).spaces().isNotEmpty()); assertNotNull(kept.last().refresh)
+        // Without permission the phone stops, whatever it still holds.
+        tell("did-2", "stayed signed in"); wait("go-2")
+        val refused = assertThrows(DriveFailure::class.java) { DriveClient(URI(address), http, restarted(kept.last())).spaces() }
+        tell("did-3", refused.code); wait("go-3")
+        val (again, tokens, last) = signedIn(2); assertTrue(again.children(home.id, home.root).any { it.name == "From the phone" })
+        assertTrue(tokens.revoke {}); fails("session") { restarted(last).current() }; tell("did-4", "signed out")
+    }
 }

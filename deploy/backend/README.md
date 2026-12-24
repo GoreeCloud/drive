@@ -16,7 +16,9 @@ points to GoreeCloud infrastructure, and missing values stop the start.
    post-sign-out address `https://YOUR-DRIVE/explorer.html`.
    - For the [Android app](../../docs/ANDROID.md) also allow the redirect address
      `com.goreecloud.drive:/signed-in`. The renewal token's lifetime decides how long
-     people stay signed in there.
+     people stay signed in there. A client of its own for the app
+     (`DRIVE_OIDC_ANDROID_CLIENT`) keeps long sessions out of the browser; its access
+     tokens need the audience of the web client as well.
    - Its access tokens must be signed JWTs whose audience is the client ID.
    - The token or userinfo response must carry `sub`, `name` and a role claim.
    - The token endpoint must be on the issuer's origin and allow cross-origin
