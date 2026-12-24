@@ -14,6 +14,9 @@ points to GoreeCloud infrastructure, and missing values stop the start.
 1. Register a **public** client for Drive at your provider, with the
    authorization code flow, PKCE (S256) and the exact redirect and
    post-sign-out address `https://YOUR-DRIVE/explorer.html`.
+   - For the [Android app](../../docs/ANDROID.md) also allow the redirect address
+     `com.goreecloud.drive:/signed-in`. The renewal token's lifetime decides how long
+     people stay signed in there.
    - Its access tokens must be signed JWTs whose audience is the client ID.
    - The token or userinfo response must carry `sub`, `name` and a role claim.
    - The token endpoint must be on the issuer's origin and allow cross-origin

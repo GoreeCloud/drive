@@ -106,6 +106,7 @@ func runProvider(dir, host, web string) error {
 			"userinfo_endpoint":                     issuer + "/userinfo",
 			"jwks_uri":                              issuer + "/jwks",
 			"end_session_endpoint":                  issuer + "/logout",
+			"revocation_endpoint":                   issuer + "/revoke",
 			"response_types_supported":              []string{"code"},
 			"code_challenge_methods_supported":      []string{"S256"},
 			"subject_types_supported":               []string{"public"},

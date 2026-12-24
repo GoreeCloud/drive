@@ -22,6 +22,8 @@ const (
 	driveHost   = "drive.fixture.test"
 	driveOrigin = "https://" + driveHost
 	redirectURI = driveOrigin + "/explorer.html"
+	// The Android app is called back through an address that only the phone knows.
+	appRedirectURI = "com.goreecloud.drive:/signed-in"
 	// Short enough that the browser rehearsal observes a renewal.
 	browserTokenLifetime = 20 * time.Second
 )
@@ -32,8 +34,8 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html><title
 
 // grant is an issued authorization code or refresh token.
 type grant struct {
-	user, challenge, nonce string
-	expires                time.Time
+	user, challenge, nonce, redirect string
+	expires                          time.Time
 }
 
 // browserFlow implements just enough of the authorization code flow with PKCE,
@@ -49,6 +51,14 @@ func (f *browserFlow) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /authorize", f.authorize)
 	mux.HandleFunc("POST /login", f.login)
 	mux.HandleFunc("POST /token", f.token)
+	// RFC 7009: an unknown token is no error.
+	mux.HandleFunc("POST /revoke", func(w http.ResponseWriter, r *http.Request) {
+		if r.PostFormValue("client_id") != audience {
+			http.Error(w, "invalid client", http.StatusUnauthorized)
+			return
+		}
+		f.take("refresh-", r.PostFormValue("token"))
+	})
 	mux.HandleFunc("GET /logout", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("client_id") != audience || q.Get("post_logout_redirect_uri") != redirectURI || len(q) != 2 {
@@ -77,7 +87,7 @@ func (f *browserFlow) take(prefix, value string) (grant, bool) {
 }
 
 func validAuthorization(q url.Values) bool {
-	return q.Get("response_type") == "code" && q.Get("client_id") == audience && q.Get("redirect_uri") == redirectURI &&
+	return q.Get("response_type") == "code" && q.Get("client_id") == audience && (q.Get("redirect_uri") == redirectURI || q.Get("redirect_uri") == appRedirectURI) &&
 		q.Get("code_challenge_method") == "S256" && len(q.Get("code_challenge")) == 43 &&
 		len(q.Get("state")) >= 32 && len(q.Get("nonce")) >= 32 && slices.Contains(strings.Fields(q.Get("scope")), "openid")
 }
@@ -104,11 +114,11 @@ func (f *browserFlow) login(w http.ResponseWriter, r *http.Request) {
 	answer := url.Values{"state": {q.Get("state")}}
 	user := r.PostFormValue("user")
 	if _, ok := identities[user]; ok {
-		answer.Set("code", f.issue("code-", grant{user, q.Get("code_challenge"), q.Get("nonce"), time.Now().Add(time.Minute)}))
+		answer.Set("code", f.issue("code-", grant{user, q.Get("code_challenge"), q.Get("nonce"), q.Get("redirect_uri"), time.Now().Add(time.Minute)}))
 	} else {
 		answer.Set("error", "access_denied")
 	}
-	http.Redirect(w, r, redirectURI+"?"+answer.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, q.Get("redirect_uri")+"?"+answer.Encode(), http.StatusSeeOther)
 }
 
 func (f *browserFlow) token(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +140,7 @@ func (f *browserFlow) token(w http.ResponseWriter, r *http.Request) {
 		g, ok = f.take("code-", r.PostFormValue("code"))
 		sum := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
 		challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-		ok = ok && r.PostFormValue("redirect_uri") == redirectURI && subtle.ConstantTimeCompare([]byte(challenge), []byte(g.challenge)) == 1
+		ok = ok && r.PostFormValue("redirect_uri") == g.redirect && subtle.ConstantTimeCompare([]byte(challenge), []byte(g.challenge)) == 1
 	case "refresh_token":
 		g, ok = f.take("refresh-", r.PostFormValue("refresh_token"))
 		g.nonce = ""
