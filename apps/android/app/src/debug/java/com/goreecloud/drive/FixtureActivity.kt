@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.goreecloud.drive
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Bundle
+import com.goreecloud.ui.material3.GoreeScreenshotMode
+import java.io.ByteArrayOutputStream
+
+/**
+ * Only in debug builds: shows the screens with made-up data and without a server.
+ * adb shell am start -n com.goreecloud.drive/.FixtureActivity --ez signed-in true --ez screenshots true
+ */
+class FixtureActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val server = sample().apply { delay = intent.getIntExtra("delay", 0).toLong() }
+        // Only for this app; the phone keeps its own setting.
+        if (android.os.Build.VERSION.SDK_INT >= 31) getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(
+            if (intent.getBooleanExtra("night", false)) android.app.UiModeManager.MODE_NIGHT_YES else android.app.UiModeManager.MODE_NIGHT_AUTO)
+        if (intent.getBooleanExtra("offline", false)) server.fault = { throw java.io.IOException("offline") }
+        val inside = intent.getBooleanExtra("signed-in", true)
+        val vault = object : Vault {
+            var held = if (inside) Account(server.origin.toString(), "${server.provider}/o/drive/", "person-1", "Alex Example", "", server.refresh, 0, 0) else null
+            override fun account() = held
+            override fun keep(account: Account?) { held = account }
+            override fun pending(): PendingSignIn? = null
+            override fun keep(pending: PendingSignIn?) = Unit
+        }
+        DriveModel.parts = { c -> Parts(server, vault, Choices(c).apply {
+            this.server = "drive.fixture.test"; welcomed = !intent.getBooleanExtra("welcome", false) }) }
+        (application as DriveApplication).screenshots.choose(if (intent.getBooleanExtra("screenshots", true)) GoreeScreenshotMode.Always else GoreeScreenshotMode.Block)
+        startActivity(Intent(this, DriveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
+    private fun photo(a: Int, b: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).apply {
+            drawRect(0f, 0f, 160f, 160f, Paint().apply { shader = LinearGradient(0f, 0f, 0f, 160f, a, b, Shader.TileMode.CLAMP) })
+            drawCircle(112f, 46f, 18f, Paint().apply { color = Color.WHITE; alpha = 210 })
+            drawPath(android.graphics.Path().apply { moveTo(0f, 160f); lineTo(58f, 76f); lineTo(96f, 126f); lineTo(118f, 100f); lineTo(160f, 160f); close() }, Paint().apply { color = 0xFF24434A.toInt(); isAntiAlias = true })
+        }
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+    }
+    private fun sample() = FixtureDrive().apply {
+        val now = System.currentTimeMillis(); val day = 86_400_000L
+        val photos = add("Photos", folder = true, modified = now - 2 * day)
+        val house = add("House", folder = true, modified = now - 9 * day).apply { starred = true }
+        add("School", folder = true, modified = now - 30 * day)
+        val year = add("2026", photos.id, true, modified = now - 2 * day)
+        add("Insurance", house.id, true, modified = now - 40 * day)
+        val looks = listOf(0xFFF5B971.toInt() to 0xFFB3554D.toInt(), 0xFF8EC5DE.toInt() to 0xFF3C7A8C.toInt(), 0xFFC9A6E4.toInt() to 0xFF5A4A9C.toInt())
+        looks.forEachIndexed { i, (a, b) -> add("Lake ${i + 1}.jpg", year.id, data = photo(a, b), modified = now - i * day) }
+        add("Garden in spring.jpg", data = photo(0xFFBFE3A3.toInt(), 0xFF3F8A5B.toInt()), modified = now - 3_600_000)
+        add("Budget 2027.xlsx", data = ByteArray(48_213), modified = now - 5 * 3_600_000).starred = true
+        add("Grandma's recipes.pdf", data = ByteArray(2_400_000), modified = now - 3 * day)
+        add("Notes for the meeting with the school about the summer trip.txt", data = "Bring the form.\n".toByteArray(), modified = now - 4 * day)
+        add("Birthday song.m4a", data = ByteArray(1_200_000), modified = now - 80 * day)
+        add("Rental contract.pdf", house.id, data = ByteArray(310_000), modified = now - 50 * day)
+        val trip = add("Our holiday", other, true, modified = now - day)
+        add("Packing list.txt", trip.id, data = "Tent\n".toByteArray(), modified = now - day)
+        add("Family tree.pdf", other, data = ByteArray(900_000), modified = now - 12 * day)
+        trash += FixtureDrive.Gone("k1", FixtureDrive.Node("$space!old", "Old notes.txt", space, false, ByteArray(900)), "Old notes.txt", now - day)
+        trash += FixtureDrive.Gone("k2", FixtureDrive.Node("$space!old2", "Drafts", house.id, true), "House/Drafts", now - 6 * day)
+    }
+}

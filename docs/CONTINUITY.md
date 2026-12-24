@@ -1,5 +1,8 @@
 # Drive Continuity — session-only web and Android transfer foundation
 
+The Android parts of this page describe the development client that the present
+[Android app](ANDROID.md) replaced on December 24, 2026.
+
 Both development explorers offer a separate resume-capable download action for eligible nonempty files up to 32 MiB on web and 16 MiB on Android. Existing verified full-file downloads remain available, including empty files. The user selects a discovered file and supplies an independently trusted SHA-256 fingerprint. No production credentials are intended for this workflow.
 
 ## Transfer contract

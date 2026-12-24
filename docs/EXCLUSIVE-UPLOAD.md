@@ -389,6 +389,8 @@ previous server mutations.
 
 ## Android client development checkpoint — 2026-12-12
 
+Replaced on December 24, 2026: see [Android app](ANDROID.md).
+
 The native Android client now has a default-off debug-only,
 HTTPS-loopback-only upload candidate, using the existing Graph/TUS
 contract with a smaller 16 MiB snapshot limit. It provides

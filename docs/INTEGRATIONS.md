@@ -11,7 +11,7 @@ That is not the case today.
 
 | System | Use in Drive | State |
 | --- | --- | --- |
-| GoreeCloud UI | Colors, controls, menus and icons of the web and Android clients | **In use.** The source is copied with its revision and digests, and the checks refuse an outdated copy. Not reviewed: Android on a device |
+| GoreeCloud UI | Colors, controls, menus and icons of the web and Android clients | **In use.** The source is copied with its revision and digests, and the checks refuse an outdated copy. Android was looked at on one phone |
 | GoreeCloud Identity | Accounts, sign-in and permissions | **Partly.** Drive signs in at an OpenID Connect provider with PKCE. Not tested with GoreeCloud Identity itself |
 | GoreeCloud Mesh | Finding and using Drive from other services | **Planned.** No connection exists |
 | Open Sync | Optional personal settings such as folder colors | **Planned.** File content will never be copied there |

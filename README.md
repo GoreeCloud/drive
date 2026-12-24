@@ -23,6 +23,7 @@ The source is licensed under [Apache License 2.0](LICENSE), with separate compon
 
 ## First-party clients and replacement qualification
 
+- [Android app](docs/ANDROID.md)
 - [Web and Android development clients](docs/CLIENTS.md)
 - [Web interface](docs/WEB-INTERFACE.md)
 - [Read-only development Graph explorer](docs/GRAPH-EXPLORER.md)

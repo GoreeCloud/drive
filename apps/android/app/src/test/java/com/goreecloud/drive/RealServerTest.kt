@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.goreecloud.drive
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.URI
+import java.util.Random
+import java.util.concurrent.TimeUnit
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * The client against the real server software and its test provider, with made-up people.
+ * It is skipped unless DRIVE_REHEARSAL names the address of the rehearsal in deploy/backend.
+ */
+class RealServerTest {
+    private val address = System.getenv("DRIVE_REHEARSAL").orEmpty()
+    /** Breaks the connection before or after a request, as a phone network does. */
+    private class Shaky(private val real: Http) : Http {
+        var before: (HttpAsk) -> Boolean = { false }; var after: (HttpAsk) -> Boolean = { false }; var broken = 0
+        override fun send(ask: HttpAsk): HttpAnswer {
+            if (before(ask)) { broken++; throw IOException("broken before") }
+            return real.send(ask).also { if (after(ask)) { broken++; throw IOException("broken after") } }
+        }
+    }
+    private val http = Shaky(OkHttp())
+    private val browser = OkHttpClient.Builder().followRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
+    private fun person(name: String): Pair<DriveClient, Tokens> {
+        val signIn = SignIn(http); val provider = signIn.discover(URI(address)); val (url, pending) = signIn.begin(provider)
+        assertTrue("roles" in provider.scopes || "openid" in provider.scopes)
+        val answer = browser.newCall(Request.Builder().url(url.replace("/authorize?", "/login?")).post(FormBody.Builder().add("user", name).build()).build()).execute().use { it.header("Location")!! }
+        val tokens = Tokens(signIn, provider, signIn.complete(provider, pending, answer), {})
+        return DriveClient(URI(address), http, tokens) { Thread.sleep(minOf(it, 300)) } to tokens
+    }
+    private fun fails(code: String, action: () -> Unit) = assertThrows(DriveFailure::class.java) { action() }.also { assertEquals(it.message, code, it.code) }
+    private fun raw(tokens: Tokens, method: String, path: String, body: String? = null) =
+        http.send(HttpAsk(method, URI(address + path), mapOf("Authorization" to "Bearer ${tokens.current()}", "Content-Type" to "application/json"), body?.toByteArray()))
+
+    @Test fun everydayWorkOfTwoPeople() {
+        assumeTrue(address.isNotEmpty())
+        val (alice, aliceTokens) = person("alice")
+        val home = alice.spaces().single { it.personal }; val s = home.id; val root = home.root
+        val top = alice.createFolder(s, root, "Phone test ${System.nanoTime()}")
+        fun names(folder: String) = alice.children(s, folder).map { it.name }.toSet()
+        // A large file, with the connection breaking before and after parts and at the start.
+        val data = ByteArray(23_000_001).also { Random(7).nextBytes(it) }
+        var parts = 0; var starts = 0
+        http.before = { it.url.path.endsWith("/createUploadSession") && starts++ == 0 || it.method == "PATCH" && parts++ == 1 }
+        http.after = { it.method == "PATCH" && parts in setOf(3, 5) }
+        val seen = mutableListOf<Progress>()
+        val big = alice.upload(s, top.id, "Größe & more #1.bin", data.size.toLong(), { from -> ByteArrayInputStream(data).also { it.skip(from) } }) { seen += it }
+        http.before = { false }; http.after = { false }
+        assertTrue(http.broken >= 4); assertEquals(data.size.toLong(), big.size); assertTrue(seen.any { it.waiting }); assertEquals(data.size.toLong(), seen.last().done)
+        // Download: broken in the middle by the receiver's connection, continued with a range.
+        val out = ByteArrayOutputStream(); alice.download(big, out); assertArrayEquals(data, out.toByteArray())
+        fails("conflict") { alice.upload(s, top.id, "GRÖSSE & more #1.bin".replace("SS", "ß").lowercase(), 1, { ByteArrayInputStream(byteArrayOf(1)) }) }
+        // Names, moves and what is refused.
+        val inner = alice.createFolder(s, top.id, "Inner"); fails("conflict") { alice.createFolder(s, top.id, "inner") }
+        alice.place(big, top.id, "Renamed + 100 .bin".replace(" .", ".")); val renamed = alice.children(s, top.id).single { it.id == big.id }; assertEquals("Renamed + 100.bin", renamed.name)
+        alice.place(renamed, inner.id); assertEquals(setOf("Inner"), names(top.id)); assertEquals(setOf("Renamed + 100.bin"), names(inner.id))
+        alice.star(renamed, true); assertTrue(alice.children(s, inner.id).single().starred)
+        assertEquals(renamed.id, alice.search(s, top.id, "renamed").first.single().id)
+        for (n in 1..30) { if (alice.starred(listOf(home)).any { it.id == renamed.id } && alice.recent(listOf(home)).any { it.id == renamed.id }) break; assertTrue("search index", n < 30); Thread.sleep(500) }
+        assertEquals(listOf(top.name, "Inner"), alice.recent(listOf(home)).single { it.id == renamed.id }.path)
+        assertEquals(listOf(top.id, inner.id), alice.findPath(home, listOf(top.name, "Inner")).map { it.id })
+        alice.star(renamed, false); assertFalse(alice.children(s, inner.id).single().starred)
+        // A picture that the server makes.
+        val image = java.awt.image.BufferedImage(640, 480, java.awt.image.BufferedImage.TYPE_INT_RGB); val png = ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "png", it) }.toByteArray()
+        val photo = alice.upload(s, top.id, "photo.png", png.size.toLong(), { from -> ByteArrayInputStream(png).also { it.skip(from) } })
+        val small = javax.imageio.ImageIO.read(ByteArrayInputStream(alice.picture(photo, 160)!!)); assertTrue(small.width in 1..200)
+        assertNull(alice.picture(renamed, 160))
+        // Shared to view: seen by the other person, but not changed.
+        val (bob, bobTokens) = person("bob"); val bobId = JSONObject(String(raw(bobTokens, "GET", "/graph/v1.0/me").body)).getString("id")
+        val invited = raw(aliceTokens, "POST", "/graph/v1beta1/drives/$s/items/${top.id}/invite".replace("$", "%24").replace("!", "%21"),
+            """{"recipients":[{"objectId":"$bobId","@libre.graph.recipient.type":"user"}],"roles":["b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"]}"""); assertEquals(200, invited.status)
+        val (item, space) = bob.received().single { it.first.name == top.name }; assertTrue(space.received); assertFalse(space.edit); assertFalse(item.by.isNullOrBlank())
+        assertEquals(setOf("Inner", "photo.png"), bob.children(space.id, space.root).map { it.name }.toSet())
+        val copy = ByteArrayOutputStream(); bob.download(bob.children(space.id, space.root).single { it.name == "photo.png" }, copy); assertArrayEquals(png, copy.toByteArray())
+        fails("denied") { bob.createFolder(space.id, space.root, "Not allowed") }; fails("denied") { bob.remove(bob.children(space.id, space.root).first { it.name == "photo.png" }, space.root) }
+        fails("denied") { bob.upload(space.id, space.root, "no.txt", 1, { ByteArrayInputStream(byteArrayOf(1)) }) }; fails("denied") { bob.children(s, root) }
+        assertFalse(bob.spaces().any { it.id == s })
+        // The trash, also when the answer to the deletion is lost.
+        http.after = { it.method == "DELETE" }; alice.remove(photo, top.id); http.after = { false }
+        val gone = alice.trash(s).single { it.name == "photo.png" && it.parents == listOf(top.name) }; assertEquals(png.size.toLong(), gone.size); alice.restore(s, gone); assertTrue("photo.png" in names(top.id))
+        alice.remove(alice.children(s, top.id).single { it.name == "photo.png" }, top.id); val again = alice.trash(s).single { it.name == "photo.png" && it.parents == listOf(top.name) }
+        alice.purge(s, again); alice.purge(s, again); assertTrue(alice.trash(s).none { it.key == again.key })
+        // The session of the test provider lasts 20 seconds and is renewed on the way.
+        val first = aliceTokens.current(); Thread.sleep(21_000); assertTrue("Inner" in names(top.id)); assertNotEquals(first, aliceTokens.current())
+        alice.remove(top, root); assertTrue(top.name !in names(root))
+        // After signing out the renewal is worthless.
+        val signIn = SignIn(http); val provider = signIn.discover(URI(address)); var last: Account? = null
+        assertTrue(bobTokens.revoke {}); fails("session") { bob.spaces() }
+        val session = Tokens(signIn, provider, person("bob").second.let { t -> t.current(); t.held()!! }, { last = it }); assertTrue(session.revoke {}); assertNull(last)
+        fails("session") { signIn.renew(provider, session.held()!!) }
+    }
+    @Test fun cancelledSignIn() {
+        assumeTrue(address.isNotEmpty())
+        val e = assertThrows(DriveFailure::class.java) { person("") }; assertEquals("refused", e.code)
+    }
+}

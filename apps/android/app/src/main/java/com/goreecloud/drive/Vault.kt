@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.goreecloud.drive
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
+
+/**
+ * Keeps the session on the phone, so that people stay signed in. The key never leaves the
+ * Android Keystore; the file is not part of backups. Only the renewal token is stored, no
+ * access token and no password.
+ */
+internal interface Vault {
+    fun account(): Account?
+    fun keep(account: Account?)
+    fun pending(): PendingSignIn?
+    fun keep(pending: PendingSignIn?)
+}
+internal class KeystoreVault(context: Context) : Vault {
+    private val folder = File(context.noBackupFilesDir, "session").apply { mkdirs() }
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+        }.generateKey()
+    }
+    @Synchronized private fun write(name: String, text: String?) {
+        val file = AtomicFile(File(folder, name))
+        if (text == null) { file.delete(); return }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()); updateAAD(name.toByteArray()) }
+        val sealed = cipher.iv + cipher.doFinal(text.toByteArray())
+        val out = file.startWrite()
+        try { out.write(sealed); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
+    }
+    // What cannot be read any more, for example after the lock screen was reset, counts as signed out.
+    @Synchronized private fun read(name: String): String? = try {
+        val sealed = AtomicFile(File(folder, name)).readFully()
+        Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV)); updateAAD(name.toByteArray())
+            String(doFinal(sealed, IV, sealed.size - IV))
+        }
+    } catch (_: Exception) { null }
+
+    override fun account(): Account? = read("account")?.let { text ->
+        try { JSONObject(text).run { Account(getString("origin"), getString("issuer"), getString("subject"), getString("name"), "", getString("refresh"), 0, 0) } }
+        catch (_: Exception) { null }
+    }
+    override fun keep(account: Account?) = write("account", account?.refresh?.let { JSONObject(mapOf("origin" to account.origin, "issuer" to account.issuer,
+        "subject" to account.subject, "name" to account.name, "refresh" to it)).toString() })
+    override fun pending(): PendingSignIn? = read("pending")?.let(PendingSignIn::load)
+    override fun keep(pending: PendingSignIn?) = write("pending", pending?.save())
+    private companion object { const val ALIAS = "drive-session"; const val IV = 12 }
+}
+
+/** Choices of the person. Nothing here is secret. */
+internal class Choices(context: Context) {
+    private val store = context.getSharedPreferences("choices", Context.MODE_PRIVATE)
+    var server: String
+        get() = store.getString("server", null) ?: BuildConfig.DEFAULT_SERVER
+        set(value) = store.edit().putString("server", value).apply()
+    var order: Order
+        get() = Order.entries.getOrElse(store.getInt("order", 0)) { Order.Name }
+        set(value) = store.edit().putInt("order", value.ordinal).apply()
+    var welcomed: Boolean
+        get() = store.getBoolean("welcomed", false)
+        set(value) = store.edit().putBoolean("welcomed", value).apply()
+}

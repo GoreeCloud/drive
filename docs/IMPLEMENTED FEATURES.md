@@ -12,7 +12,7 @@ client in Chromium with made-up accounts and files.
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
 | Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
-| Android | Read-only development client, version 0.1.0-dev. Not tested on a device with a real account |
+| Android | Daily work with own files, version 0.2.0-dev. Tested on one phone with made-up files, not yet with a real account |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 
@@ -53,12 +53,17 @@ The upstream source also contains links, revisions, app tokens, notifications an
 audit logging. They are part of the import, but the clients do not offer them and
 they were not verified here.
 
-## Android: verified destination readback (development)
-After explicit document-provider saving, the native client reopens the selected URI and streams its exact expected bytes through SHA-256 before reporting verified success. A missing, unreadable, truncated, extended or altered destination is not a verified save. No automatic deletion or retry; the user can inspect the destination and select another. This is point-in-time provider readback, not proof of atomic publication, physical disk persistence or real-device behavior.
+## Android
 
-Android also browses spaces and folders, searches names, previews plain text and
-downloads files of up to 16 MiB with a trusted fingerprint. See
-[Graph explorer](GRAPH-EXPLORER.md) and [Continuity](CONTINUITY.md).
+| Feature | Limits | Evidence |
+| --- | --- | --- |
+| Sign-in in the phone's browser; the session survives a restart and is encrypted on the phone; signing out ends it at the provider too | The provider has to know the app's redirect address | Unit tests, real server with the test provider |
+| My files, Recent, Starred, Shared and Trash, with previews, sorting and search by name | 5,000 items per folder | Unit tests, real server, one phone |
+| New folder, rename, move, star, trash, restore, delete forever | One item at a time | Unit tests, real server |
+| Uploads and saving to the phone that continue after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open | Unit tests, real server with broken connections, one phone |
+| Choice for screenshots, reporting a problem, first steps | Reports go through an app that the person chooses | One phone |
+
+See [Android app](ANDROID.md).
 
 ## Tools without an interface
 

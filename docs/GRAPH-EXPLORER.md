@@ -1,5 +1,8 @@
 # Development Graph explorer
 
+The Android parts of this page describe the development client that the present
+[Android app](ANDROID.md) replaced on December 24, 2026.
+
 The independent browser and native Android applications include an authenticated file explorer; the browser application can also [add folders and files](WORKSPACE.md). It uses the imported server's existing Graph v1.0 route handlers (services/graph/pkg/service/v0/service.go, drives.go, driveitems.go), not a new storage engine or authorization service.
 
 ## Scope

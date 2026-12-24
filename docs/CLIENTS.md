@@ -1,5 +1,10 @@
 # First-party Drive clients
 
+The present Android app is described in [Android app](ANDROID.md) and the present web
+client in [Web interface](WEB-INTERFACE.md). What this page and the pages it links to
+say about Android before December 24, 2026 is the record of the development client
+that the new app replaced.
+
 The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Both clients additionally include a [development Graph explorer](GRAPH-EXPLORER.md); web uses a same-origin test deployment and Android uses a user-selected HTTPS test origin. Both explorers also support bounded integrity-verified downloads using a separately trusted SHA-256 fingerprint. Web now supports explicit disposable-loopback-only folder creation and bounded resumable create-only test uploads with independent content readback. Android debug builds now offer an explicit HTTPS-loopback-only create-only upload candidate, with a 16 MiB limit, independent readback and memory-only resumption. Device transport and picker behavior remain unqualified. Neither client has production sign-in, production writes, sync, sharing or production release capability yet.
 
 ## Verified shared UI input
@@ -74,4 +79,4 @@ Drive and the provider's origin, and the development host to itself. A host that
 serves these files must send such a policy as well.
 
 Signed-in sessions can create folders and upload new files; existing items are
-never replaced. Android has no provider sign-in yet.
+never replaced. Android signs in the same way: see [Android app](ANDROID.md).

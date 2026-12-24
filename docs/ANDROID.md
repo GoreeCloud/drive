@@ -1,0 +1,91 @@
+# Android app
+
+Kotlin and Jetpack Compose with the Material 3 Expressive components of
+GoreeCloud UI. Version 0.2.0-dev replaces the read-only development client of
+version 0.1.0-dev, which worked with pasted tokens and fingerprints.
+
+It is a development version. There is no release.
+
+## What it does
+
+| Area | Works | Limits |
+| --- | --- | --- |
+| Sign-in | In the phone's own browser, at the provider that this Drive names. The app never sees the password | Needs a browser. Someone who is already signed in there does not type anything |
+| Staying signed in | The session renews itself and survives closing the app and restarting the phone | As long as the provider allows. Signing out also ends it at the provider |
+| Files | Folders, sorting, search by name in the open folder and below, previews of pictures | 5,000 items per folder; 64 folders and 200 results per search |
+| Lists | My files, Recent, Starred, Shared, Trash | 100 recent files, 500 starred items |
+| Changes | New folder, rename, move, star, trash, restore, delete forever | Within one space, one item at a time. Nothing is replaced |
+| Upload | Up to 200 files at once from any app that offers files; continues after a lost connection | 2 GiB per file. The app has to stay open |
+| Save to phone, open with another app | Continues after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open |
+
+Not in the app yet: sharing with others, earlier versions, ZIP downloads, selecting
+several items, files without a connection, transfers in the background. The web
+client has the first four. Backing up the photos of a phone is not planned for Drive; it
+belongs to GoreeCloud Photos.
+
+## Sign-in and what is stored
+
+OpenID Connect with the authorization code flow and PKCE. The server names provider,
+client ID and scopes through WebFinger with `platform=android`. The provider returns
+to `com.goreecloud.drive:/signed-in`, which has to be registered there as a redirect
+address. Another app could claim this address as well; the code in it is worthless
+without the secret that stays in Drive.
+
+| Stored on the phone | Where | Removed |
+| --- | --- | --- |
+| Address of the Drive, name, renewal token | One file, encrypted with a key that never leaves the Android Keystore | At sign-out |
+| State of a sign-in that is under way | The same | When the answer arrives, or after ten minutes |
+| Copies of files that were opened with another app | The app's own cache | When Drive starts again, and at sign-out |
+| Sort order, screenshot choice, server address | The app's settings | With the app |
+
+Access tokens and passwords are never written. Nothing is included in Android
+backups or transfers to a new phone. The only permission is access to the internet.
+Unencrypted connections and redirects are refused. Files are chosen and saved through
+Android's own picker, so the app sees only what was chosen.
+
+Each renewal token is kept before it is used, because a provider may accept each one
+only once. If the server refuses a renewed token as well, the session ends.
+
+## Changes and transfers
+
+A change is sent once. If the answer gets lost, the app looks at the folder and says
+what happened, or that it could not be confirmed. An upload never replaces a file,
+and "Uploaded" appears only after the server's checksum was compared. The rules are
+those of the [web client](WORKSPACE.md).
+
+## Screenshots
+
+Drive starts with screenshots blocked, because it shows private files. In the settings
+people can block them, allow them until they leave the app, or always allow them. It
+also covers recording and sharing the screen. The picture in recent apps has its own
+choice from Android 13 on.
+
+## Build
+
+JDK 17 or newer, Gradle 9.4.1, Android SDK 37.1; Android 8.0 and later.
+
+    gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug
+    gradle -p apps/android :app:assembleRelease -PdriveServer=drive.example.org
+
+`driveServer` is the address that the sign-in page suggests. Without it, people type
+it once. No address, credential or signing key is part of the source.
+
+Debug builds contain `FixtureActivity`, which shows all screens with made-up files and
+without a server. Release builds do not contain it.
+
+## Tests
+
+- Unit tests use an in-memory Drive (`FixtureDrive`) that loses requests and answers,
+  refuses tokens and returns changed files.
+- `RealServerTest` runs the same client against the real backend and the test
+  provider of [the rehearsal](../deploy/backend/README.md#rehearse), with two people.
+  It is skipped unless `DRIVE_REHEARSAL` names the address.
+
+| Checked on December 24, 2026 | Result |
+| --- | --- |
+| Client against the real server: sign-in, a 23 MB upload with four broken connections, download, names, moves, stars, search, preview, a share to view, trash, renewal, sign-out | Passed |
+| Screens on a phone with Android 17 (API 37) and made-up files: light, dark, landscape, large text, no connection | Looked at |
+| On that phone: upload through Android's picker, rename, save back; 25 MB identical | Passed |
+| Screenshots blocked on that phone | The picture is black |
+| Sign-in on a phone with a real account | Not done |
+| Screen reader, tablets, Android 8 to 16 | Not done |

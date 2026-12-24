@@ -1,5 +1,8 @@
 # First-party file organization and verified previews
 
+The Android parts of this page describe the development client that the present
+[Android app](ANDROID.md) replaced on December 24, 2026.
+
 Implemented in the independent dependency-free web explorer and native Kotlin/Jetpack Compose explorer, using the existing verified GoreeCloud UI source. No Dropbox, Google, Proton, remote index, external viewer, new runtime dependency or new permission is required.
 
 ## Organization

@@ -13,7 +13,7 @@ daily use better. Priority 3 comes later.
 | 1 | Sharing on Android. In the web client: end dates, groups, leaving a share, messages about new shares; links stay off by default | Identity, server permissions, Notify | Access ends on the day it should; a member who leaves the group loses it at once; nobody learns more than was shared |
 | 2 | The space that earlier versions take, shown to the person | Server revisions | The numbers equal the space on the disk |
 | 1 | Synchronization that runs by itself on Linux servers and desktops | [Headless synchronization](HEADLESS-SYNC.md) | It survives restarts, outages and full disks; both sides of a conflict are kept; nothing is deleted without a rule |
-| 1 | Android: sign-in, uploads, changes, camera upload, offline files | Identity, device tests | Tested on a real device with interrupted transfers and a changed account |
+| 1 | Android: files without a connection, transfers in the background, earlier versions, several items at once | Identity, device tests | Tested on real devices with interrupted transfers and a changed account |
 | 1 | Migration from an existing installation, with a way back | [Replacement](REPLACEMENT.md) | Content, metadata, trash and permissions are equal in an independent comparison |
 | 2 | Search in all spaces by name, type, date, size and, where allowed, content | Server index | No result, count or preview reveals something the person may not open |
 | 2 | Previews of HEIC pictures, PDF files and videos | Isolated decoders | Harmful files cannot affect the server; limits are documented |
@@ -24,6 +24,12 @@ daily use better. Priority 3 comes later.
 | 3 | Clients for Windows, macOS and iOS | Shared synchronization core | Installed, updated and removed on real devices |
 | 3 | Optional private space with end-to-end encryption | Reviewed library and threat model | Keys can be recovered by the owner; limits for search and previews are explained |
 | 3 | Optional assistant for search, tags and summaries | Local models first | Off by default; nothing is changed or sent without consent |
+
+## Not planned for Drive
+
+Backing up the photos and videos of a phone. That is the purpose of GoreeCloud Photos,
+a separate product that is being planned. Drive still stores, shows and shares
+pictures like any other file.
 
 ## Signature features
 
