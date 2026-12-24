@@ -46,7 +46,10 @@ func (allowAll) CheckPermission(context.Context, *permissions.CheckPermissionReq
 // Permissions on items are decided by the driver itself.
 func permissionService(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	// Connections are kept by address for the whole test run. A port can come back in a
+	// later test, which would then get the dead connection of an earlier one.
+	address := filepath.Join(t.TempDir(), "p")
+	l, err := net.Listen("unix", address)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +57,7 @@ func permissionService(t *testing.T) string {
 	permissions.RegisterPermissionsAPIServer(s, allowAll{})
 	go func() { _ = s.Serve(l) }()
 	t.Cleanup(s.Stop)
-	return l.Addr().String()
+	return "unix:" + address
 }
 
 // exclusivePosixFixture is the real driver on a disposable directory with the
