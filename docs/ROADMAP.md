@@ -4,9 +4,9 @@ The order of the work and what has to be true before the next step. There are no
 dates, because each step depends on evidence. This is not a second task list; the
 project's task records are kept outside of this repository.
 
-| Phase | Result | State on December 24, 2026 |
+| Phase | Result | State on December 25, 2026 |
 | --- | --- | --- |
-| 1. Source | Pinned import with licenses, protected branches, build and tests | Done on the draft branches. Not merged into `main` |
+| 1. Source | Pinned import with licenses, protected branches, build and tests | Done. On `main` since December 25, 2026 |
 | 2. Server | Storage, permissions and transfers tested in isolation; backup and restore | Container, uploads, moves, sharing between two people, versions and recovery are tested. Groups are open |
 | 3. Web client | Complete file management with sign-in | In use on a test instance. Content search is open |
 | 4. Synchronization | Headless client for Linux servers, then the shared core for the desktop | Planner, journal and single transfers for test servers. No service yet |
@@ -18,8 +18,7 @@ project's task records are kept outside of this repository.
 
 ## Before a release
 
-- The pull requests for the import and the backend are merged into `main` with all
-  required checks.
+- `main` holds the exact revision of the release, with all required checks passed.
 - Every feature of the release is tested on the platforms it names, including
   accessibility with a real screen reader and Safari for the web client.
 - Dependencies, licenses and known vulnerabilities are reviewed for the exact

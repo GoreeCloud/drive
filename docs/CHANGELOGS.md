@@ -1,6 +1,6 @@
 # Changelog
 
-There is no release yet. Every entry is a development change on a draft branch.
+There is no release yet. Every entry is a development change.
 "Test instance" means a private test installation, not a release. Dates are US
 Central time. Each change passed the hosted checks for its exact revision unless
 noted. Details are in the linked documents and in the pull requests.
@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 25, 2026 | The import and all work on the server and the clients are on `main`. |
 | December 25, 2026 | Takes over the current GoreeCloud UI (2b80ab4). Drive looks and behaves as before: the new frosted glass and the shared AI settings are not used yet. |
 | December 25, 2026 | Web client on phones: the navigation bar at the bottom keeps its place while the list scrolls. The page itself no longer scrolls, only the frame above the bar does, so the browser cannot stretch the bar or push it with its address bar. |
 | December 25, 2026 | Android 0.2.1-dev: the navigation bar stays at the bottom when the keyboard opens and closes. Before, it slid up onto the keyboard and back. The keyboard closes after a search and when the list is scrolled, and Back and Next keep their place in the welcome steps. |
