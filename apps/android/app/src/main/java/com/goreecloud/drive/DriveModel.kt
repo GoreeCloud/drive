@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.goreecloud.drive
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.util.LruCache
+import android.webkit.MimeTypeMap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.URI
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+internal enum class Tab(val label: String, val empty: String, val hint: String) {
+    Files("My files", "This folder is empty", "Use New to add files or a folder."),
+    Recent("Recent", "No files yet", "Files you add or change show up here a moment later."),
+    Starred("Starred", "Nothing is starred yet", "Choose Star in the menu of a file or folder."),
+    Shared("Shared", "Nobody shares anything with you yet", "What others share with you appears here."),
+    Trash("Trash", "The trash is empty", "")
+}
+internal data class Step(val id: String, val name: String)
+/** Where somebody is. Without a space it is the list of the tab itself. */
+internal data class Place(val tab: Tab, val space: Space? = null, val trail: List<Step> = emptyList())
+internal enum class Phase { Starting, SignedOut, SignedIn }
+internal class Transfer(val name: String, val up: Boolean) {
+    var progress by mutableStateOf(Progress(0, 0))
+    /** Empty while it runs or waits. */
+    var result by mutableStateOf("")
+    var failed by mutableStateOf(false)
+    var running by mutableStateOf(false)
+    var job: Job? = null
+}
+/** Everything the model needs from outside, so that the screens can also be shown with made-up data. */
+internal class Parts(val http: Http, val vault: Vault, val choices: Choices)
+
+internal class DriveModel(app: Application) : AndroidViewModel(app) {
+    companion object { var parts: (Context) -> Parts = { Parts(OkHttp(), KeystoreVault(it), Choices(it)) } }
+    private val outside = parts(app)
+    private val signIn = SignIn(outside.http)
+    val choices = outside.choices
+
+    var phase by mutableStateOf(Phase.Starting); private set
+    var server by mutableStateOf(choices.server)
+    var signInText by mutableStateOf(""); private set
+    var signingIn by mutableStateOf(false); private set
+    var person by mutableStateOf(""); private set
+    var home by mutableStateOf<Space?>(null); private set
+    var places by mutableStateOf(listOf(Place(Tab.Files))); private set
+    val place get() = places.last()
+    var items by mutableStateOf<List<Item>>(emptyList()); private set
+    var trash by mutableStateOf<List<Trashed>>(emptyList()); private set
+    /** What went wrong while the list was read. */
+    var problem by mutableStateOf(""); private set
+    var loading by mutableStateOf(false); private set
+    var ready by mutableStateOf(false); private set
+    /** A change is under way; the text says which. */
+    var working by mutableStateOf(""); private set
+    var message by mutableStateOf<Pair<String, Boolean>?>(null)
+    var order by mutableStateOf(choices.order); private set
+    var found by mutableStateOf<Pair<List<Item>, Boolean>?>(null); private set
+    var moving by mutableStateOf<Item?>(null)
+    val transfers = mutableStateListOf<Transfer>()
+    var opened by mutableStateOf<Intent?>(null)
+    var welcomed by mutableStateOf(choices.welcomed); private set
+    /** The work under way may be stopped without leaving anything half done. */
+    var canStop by mutableStateOf(false); private set
+
+    private var spaces: List<Space> = emptyList()
+    private var client: DriveClient? = null
+    private var tokens: Tokens? = null
+    private var reading: Job? = null
+    private var work: Job? = null
+    private var readAt = 0L
+    private var queue: Job? = null
+    private val pictures = object : LruCache<String, Bitmap>(16 * 1024 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
+    private val pictureGate = Semaphore(2)
+
+    init {
+        clearCopies()
+        viewModelScope.launch {
+            val account = io { outside.vault.account() }
+            if (account == null) phase = Phase.SignedOut else enter(null, account)
+        }
+    }
+    fun welcome(seen: Boolean) { welcomed = seen; choices.welcomed = seen }
+    /** The person comes back to Drive. */
+    fun resume() { if (phase == Phase.SignedIn && ready && !loading && working.isEmpty() && System.currentTimeMillis() - readAt > 60_000) reload() }
+    private suspend fun <T> io(block: () -> T): T = runInterruptible(Dispatchers.IO) { block() }
+    private fun copies() = File(getApplication<Application>().cacheDir, "open")
+    private fun clearCopies() { viewModelScope.launch { io { copies().deleteRecursively() } } }
+
+    // Sign-in ---------------------------------------------------------------------------
+
+    /** Calls open with the address of the provider's page. */
+    fun startSignIn(open: (String) -> Boolean) {
+        if (signingIn) return
+        signingIn = true; signInText = ""
+        viewModelScope.launch {
+            try {
+                val (address, origin) = io {
+                    val origin = serverOrigin(server)
+                    val (address, pending) = signIn.begin(signIn.discover(origin))
+                    outside.vault.keep(pending); address to origin
+                }
+                choices.server = origin.toString().removePrefix("https://"); server = choices.server
+                if (!open(address)) signInText = "No browser was found on this phone."
+            } catch (e: DriveFailure) { signInText = e.message.orEmpty() }
+            finally { signingIn = false }
+        }
+    }
+    fun finishSignIn(answer: String) {
+        if (phase == Phase.SignedIn || signingIn) return
+        signingIn = true; signInText = ""
+        viewModelScope.launch {
+            try {
+                val (provider, account) = io {
+                    // Taken away before use: neither a repeated nor a foreign answer can be completed.
+                    val pending = outside.vault.pending(); outside.vault.keep(null as PendingSignIn?)
+                    if (pending == null) fail("refused", "This sign-in was not started here or has expired. Sign in again.")
+                    val provider = signIn.discover(URI(pending.origin))
+                    provider to signIn.complete(provider, pending, answer).also { outside.vault.keep(it) }
+                }
+                enter(provider, account)
+            } catch (e: DriveFailure) { signInText = e.message.orEmpty(); phase = Phase.SignedOut }
+            finally { signingIn = false }
+        }
+    }
+    private fun enter(provider: Provider?, account: Account) {
+        val t = Tokens(signIn, provider, account, { outside.vault.keep(it) })
+        tokens = t; client = DriveClient(URI(account.origin), outside.http, t); person = account.name
+        places = listOf(Place(Tab.Files)); phase = Phase.SignedIn; reload()
+    }
+    /** The person's own choice also ends the session at the provider. */
+    fun signOut() = leave("You are signed out.", true)
+    private fun leave(why: String, chosen: Boolean = false) {
+        reading?.cancel(); if (canStop) work?.cancel(); transfers.forEach { it.job?.cancel() }; transfers.clear()
+        val ended = tokens; ended?.end(); tokens = null; client = null
+        viewModelScope.launch {
+            val done = io { val wipe = { outside.vault.keep(null as Account?) }; if (ended == null) { wipe(); true } else if (chosen) ended.revoke(wipe) else { ended.forget(wipe); true } }
+            if (!done && phase == Phase.SignedOut && signInText == why) signInText = "You are signed out on this phone. Drive was not reachable, so the session ends on the server by itself later."
+        }
+        items = emptyList(); trash = emptyList(); spaces = emptyList(); home = null; places = listOf(Place(Tab.Files)); found = null; moving = null; opened = null
+        message = null; working = ""; loading = false; ready = false; problem = ""; person = ""
+        pictures.evictAll(); clearCopies(); signInText = why; phase = Phase.SignedOut
+    }
+
+    // Reading ---------------------------------------------------------------------------
+
+    private fun show(next: List<Place>) { places = next; items = emptyList(); trash = emptyList(); ready = false; found = null; reload() }
+    fun select(tab: Tab) { moving?.let { if (tab != Tab.Files) moving = null }; show(listOf(Place(tab))) }
+    fun enter(item: Item, fromSearch: Boolean = false) {
+        val here = place
+        when {
+            item.kind != Kind.Folder -> return
+            here.space != null && fromSearch -> goTo(here.space, item.path.orEmpty() + item.name, here.trail)
+            here.space != null -> show(places + here.copy(trail = here.trail + Step(item.id, item.name)))
+            here.tab == Tab.Shared -> spaceOf(item)?.let { s -> show(places + Place(here.tab, s, listOf(Step(item.id, item.name)))) }
+            else -> spaces.find { it.id == item.space }?.let { s -> goTo(s, item.path.orEmpty() + item.name) }
+        }
+    }
+    private var sharedSpaces: Map<String, Space> = emptyMap()
+    private fun spaceOf(item: Item): Space? = sharedSpaces[item.id]
+    /** Opens a folder of another list at its place in My files. */
+    private fun goTo(space: Space, names: List<String>, start: List<Step> = listOf(Step(space.root, rootName(space)))) = launchWork("Opening…", true) { c ->
+        val here = places
+        val trail = io { c.findPath(space.copy(root = start.last().id), names) }
+        if (places === here) show(places + Place(place.tab, space, start + trail.map { Step(it.id, it.name) }))
+        null
+    }
+    fun closeSearch() { found = null; if (canStop) stop() }
+    fun showInFolder(item: Item) { spaces.find { it.id == item.space }?.let { goTo(it, item.path.orEmpty()) } }
+    private fun rootName(space: Space) = if (space.personal) "My files" else space.name
+    /** False if there is nothing to go back to. */
+    fun back(): Boolean {
+        if (found != null) { found = null; return true }
+        if (places.size > 1) { show(places.dropLast(1)); return true }
+        if (place.tab != Tab.Files) { select(Tab.Files); return true }
+        return false
+    }
+    fun arrangeBy(next: Order) { order = next; choices.order = next; items = arrange(items, next) }
+    fun reload() {
+        val c = client ?: return
+        reading?.cancel(); loading = true; problem = ""
+        val wanted = place
+        reading = viewModelScope.launch {
+            try {
+                if (home == null || wanted.tab == Tab.Files && wanted.space == null) {
+                    spaces = io { c.spaces() }
+                    home = spaces.find { it.personal } ?: spaces.firstOrNull() ?: fail("denied", "This account has no space in Drive.")
+                }
+                val start = home!!
+                val here = if (wanted.tab == Tab.Files && wanted.space == null) Place(Tab.Files, start, listOf(Step(start.root, rootName(start)))) else wanted
+                if (here != wanted) places = places.dropLast(1) + here
+                if (here.tab == Tab.Trash) trash = io { c.trash(start.id) }
+                else {
+                    val list = io {
+                        when {
+                            here.space != null -> c.children(here.space.id, here.trail.last().id)
+                            here.tab == Tab.Recent -> c.recent(spaces)
+                            here.tab == Tab.Starred -> c.starred(spaces)
+                            else -> c.received().also { l -> sharedSpaces = l.associate { it.first.id to it.second } }.map { it.first }
+                        }
+                    }
+                    items = if (here.tab == Tab.Recent && here.space == null) list else arrange(list, order)
+                }
+                ready = true; readAt = System.currentTimeMillis()
+            } catch (e: DriveFailure) { if (e.code == "session") leave(e.message.orEmpty()) else problem = e.message.orEmpty() }
+            loading = false
+        }
+    }
+    fun search(text: String) {
+        val here = place; val space = here.space ?: return
+        if (text.isBlank()) return
+        launchWork("Searching…", true) { c ->
+            val result = io { c.search(space.id, here.trail.last().id, text) }
+            if (place == here) found = arrange(result.first, order) to result.second
+            null
+        }
+    }
+    suspend fun picture(item: Item): Bitmap? {
+        val c = client ?: return null
+        val key = item.id + "@" + item.modified
+        pictures.get(key)?.let { return it }
+        return try {
+            pictureGate.withPermit {
+                val bytes = io { c.picture(item, 160) } ?: return null
+                io {
+                    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+                    if (size.outWidth !in 1..2000 || size.outHeight !in 1..2000) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }?.also { pictures.put(key, it) }
+            }
+        } catch (_: DriveFailure) { null }
+    }
+
+    // Changes ---------------------------------------------------------------------------
+
+    fun stop() { if (canStop) work?.cancel() }
+    private fun launchWork(text: String, stoppable: Boolean = false, action: suspend (DriveClient) -> String?) {
+        val c = client ?: return
+        if (working.isNotEmpty()) return
+        working = text; canStop = stoppable; message = null
+        work = viewModelScope.launch {
+            try { action(c)?.let { message = it to false } }
+            catch (e: DriveFailure) {
+                if (e.code == "session") leave(e.message.orEmpty()) else { message = e.message.orEmpty() to true; if (e.code in setOf("uncertain", "conflict", "denied", "stale")) reload() }
+            } finally { working = ""; canStop = false }
+        }
+    }
+    private fun folder(): Pair<String, String>? = place.let { p -> p.space?.let { it.id to p.trail.last().id } }
+    /** A share says whether it may be changed; the server decides anyway. */
+    val canAdd: Boolean get() = place.space?.edit == true
+    fun canChange(item: Item): Boolean = place.space != null && canAdd && found == null && item.kind != Kind.Other
+    fun canStar(item: Item): Boolean = place.space?.received != true && place.tab != Tab.Shared && item.kind != Kind.Other
+
+    fun createFolder(name: String) = folder()?.let { (space, parent) -> launchWork("Creating the folder…") { c -> val made = io { c.createFolder(space, parent, name) }; reload(); "Folder created: ${made.name}" } }
+    fun rename(item: Item, name: String) = folder()?.let { (_, parent) -> launchWork("Renaming…") { c -> io { c.place(item, parent, name) }; reload(); "Renamed: ${name.trim()}" } }
+    fun remove(item: Item) = folder()?.let { (_, parent) -> launchWork("Moving to the trash…") { c -> io { c.remove(item, parent) }; reload()
+        if (place.space?.received == true) "Moved to the trash of ${place.space?.name}: ${item.name}" else "Moved to the trash: ${item.name}" } }
+    fun moveHere() {
+        val item = moving ?: return; val (_, parent) = folder() ?: return
+        launchWork("Moving…") { c -> io { c.place(item, parent) }; moving = null; reload(); "Moved here: ${item.name}" }
+    }
+    val canMoveHere: Boolean get() = moving?.let { m -> place.space?.id == m.space && ready && canAdd && place.trail.none { it.id == m.id } && items.none { it.id == m.id } } == true
+    fun star(item: Item) = launchWork(if (item.starred) "Removing the star…" else "Setting the star…") { c ->
+        io { c.star(item, !item.starred) }
+        // The search of the server learns about it a moment later.
+        items = if (place.tab == Tab.Starred && place.space == null && item.starred) items.filter { it.id != item.id } else items.map { if (it.id == item.id) it.copy(starred = !item.starred) else it }
+        if (item.starred) "Star removed: ${item.name}" else "Starred: ${item.name}"
+    }
+    fun restore(entry: Trashed) = launchWork("Restoring…") { c -> io { c.restore(home!!.id, entry) }; reload(); "Restored: ${entry.name}" }
+    fun purge(entries: List<Trashed>) = launchWork("Deleting…") { c ->
+        for (e in entries) io { c.purge(home!!.id, e) }
+        reload(); if (entries.size == 1) "Deleted forever: ${entries[0].name}" else "${entries.size} items deleted forever."
+    }
+
+    // Transfers -------------------------------------------------------------------------
+
+    // One after another, in the order in which they were asked for.
+    private fun transfer(name: String, up: Boolean, action: (DriveClient, Transfer) -> Unit) {
+        val t = Transfer(name, up); transfers += t
+        val before = queue
+        t.job = viewModelScope.launch {
+            before?.join()
+            val c = client ?: return@launch
+            try { t.running = true; io { action(c, t) }; t.result = if (up) "Uploaded" else "Saved" }
+            catch (e: CancellationException) { t.failed = true; t.result = "Cancelled"; throw e }
+            catch (e: DriveFailure) { t.failed = true; t.result = e.message.orEmpty(); if (e.code == "session") leave(t.result) }
+            catch (_: IOException) { t.failed = true; t.result = "The file could not be read or written on this phone." }
+            catch (_: SecurityException) { t.failed = true; t.result = "This file may not be opened any more. Choose it again." }
+            finally { t.running = false }
+        }.also { queue = it }
+    }
+    fun cancel(t: Transfer) { t.failed = true; t.result = "Cancelled"; t.job?.cancel() }
+    fun clearTransfers() { transfers.removeAll { it.result.isNotEmpty() } }
+    fun upload(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        // Android may have closed Drive while files were being chosen.
+        val (space, parent) = folder() ?: run { message = "Drive was closed in the meantime. Open the folder and choose the files again." to true; return }
+        val resolver = getApplication<Application>().contentResolver
+        if (uris.size > 200) message = "Only the first 200 files are uploaded. Choose the others afterwards." to true
+        for (uri in uris.take(200)) {
+            val (name, size) = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { q ->
+                if (q.moveToFirst()) (if (q.isNull(0)) null else q.getString(0)) to (if (q.isNull(1)) -1 else q.getLong(1)) else null
+            } ?: (null to -1L)
+            transfer(name ?: "File", true) { c, t ->
+                if (name == null || size < 0) fail("invalid", "The app that holds this file does not tell its name or size. Save it on the phone first.")
+                c.upload(space, parent, name, size, { from -> open(resolver.openInputStream(uri), from) }) { t.progress = it }
+            }
+        }
+        transfers.lastOrNull()?.job?.invokeOnCompletion { viewModelScope.launch { if (folder()?.second == parent) reload() } }
+    }
+    private fun open(stream: InputStream?, from: Long): InputStream {
+        val s = stream ?: throw IOException("no stream")
+        var left = from
+        while (left > 0) { val n = s.skip(left); if (n <= 0) { if (s.read() < 0) throw IOException("shorter"); left-- } else left -= n }
+        return s
+    }
+    var saving: Item? = null
+    fun saveTo(target: Uri?) {
+        val item = saving; saving = null
+        if (target == null) return
+        if (item != null) { save(item, target); return }
+        try { DocumentsContract.deleteDocument(getApplication<Application>().contentResolver, target) } catch (_: Exception) {}
+        message = "Drive was closed in the meantime. Choose Save to phone again." to true
+    }
+    private fun save(item: Item, target: Uri) = transfer(item.name, false) { c, t ->
+        val resolver = getApplication<Application>().contentResolver
+        try { (resolver.openOutputStream(target, "wt") ?: throw IOException("no stream")).use { out -> c.download(item, out) { t.progress = it } } }
+        catch (e: Exception) { try { DocumentsContract.deleteDocument(resolver, target) } catch (_: Exception) {}; throw e }
+    }
+    fun mime(item: Item): String = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending(item.name)) ?: "application/octet-stream"
+    /** Another app gets a copy to read. The copies are deleted when Drive starts again and at sign-out. */
+    fun open(item: Item) {
+        val app = getApplication<Application>()
+        val file = File(File(copies(), Integer.toHexString((item.id + item.modified).hashCode())), localName(item.name))
+        fun ready() { opened = Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(app, app.packageName + ".files", file), mime(item)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
+        if (file.length() == item.size && file.exists()) { ready(); return }
+        launchWork("Opening ${item.name}…", true) { c ->
+            io {
+                file.parentFile!!.mkdirs(); val part = File(file.path + ".part")
+                try { part.outputStream().use { c.download(item, it) { p -> openProgress = p } }; if (!part.renameTo(file)) throw IOException("rename") }
+                catch (e: IOException) { fail("storage", "The file could not be saved on this phone. There may not be enough space.", e) }
+                finally { part.delete(); openProgress = null }
+            }
+            ready(); null
+        }
+    }
+    var openProgress by mutableStateOf<Progress?>(null); private set
+}

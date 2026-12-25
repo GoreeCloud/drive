@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#e3f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101a1c" media="(prefers-color-scheme: dark)">
+<title>GoreeCloud Drive</title>
+<link rel="icon" href="./brand/app-icon.svg" type="image/svg+xml">
+<link rel="manifest" href="./manifest.json">
+<link rel="stylesheet" href="./gc-ui/tokens.css">
+<link rel="stylesheet" href="./gc-ui/components.css">
+<link rel="stylesheet" href="./drive.css">
+<script type="module" src="./explorer.mjs"></script>
+</head>
+<body class="gc-app drive-app">
+
+<main id="welcome" class="drive-welcome">
+<div class="drive-welcome__main">
+<div class="drive-welcome__brand"><img src="./brand/app-icon.svg" alt="" width="56" height="56"><h1>GoreeCloud <span>Drive</span></h1></div>
+<section id="signin-panel" hidden aria-labelledby="signin-title">
+<h2 id="signin-title">All your files, in one private place</h2>
+<p>Your photos, videos and documents stay on GoreeCloud’s own server.</p>
+<button class="gc-button gc-button--lg gc-button--round" id="signin" type="button">Sign in</button>
+<p class="drive-quiet">You sign in on the GoreeCloud sign-in page. Drive never sees your password.</p>
+</section>
+<section id="connect-panel" hidden aria-labelledby="connect-title">
+<h2 id="connect-title">Connect a test session</h2>
+<form id="connect-form" autocomplete="off">
+<div class="gc-field"><label for="access-token">Short-lived development access token</label>
+<input class="gc-input" id="access-token" type="password" maxlength="8194" autocomplete="off" spellcheck="false" required>
+<span class="gc-field__hint">Memory only; never saved by Drive. Do not use production credentials here.</span></div>
+<label id="test-writes-label" hidden><input id="test-writes" type="checkbox"> Enable folder creation and uploads on this disposable loopback test server (never use production credentials)</label>
+<button class="gc-button" type="submit">Connect</button>
+</form>
+</section>
+<p id="welcome-status" class="drive-welcome__status"></p>
+</div>
+<div class="drive-welcome__art" aria-hidden="true">
+<svg viewBox="0 0 480 400" role="presentation">
+<rect class="art-back" x="96" y="60" width="288" height="250" rx="28"/>
+<g class="art-sheet"><rect x="140" y="28" width="120" height="156" rx="14"/><path d="M164 66h72M164 90h72M164 114h44"/></g>
+<g class="art-photo"><rect x="236" y="54" width="132" height="132" rx="16"/><circle cx="276" cy="94" r="13"/><path d="M250 170l34-42 22 25 18-21 30 38z"/></g>
+<path class="art-folder" d="M64 168a24 24 0 0 1 24-24h88c8 0 15 3 20 9l12 13c4 4 9 6 15 6h169a24 24 0 0 1 24 24v136a24 24 0 0 1-24 24H88a24 24 0 0 1-24-24z"/>
+<path class="art-shade" d="M64 212h352v16H64z"/>
+<g class="art-lock"><rect x="204" y="262" width="72" height="56" rx="14"/><path d="M220 262v-14a20 20 0 0 1 40 0v14"/><circle cx="240" cy="290" r="6"/></g>
+</svg>
+</div>
+</main>
+
+<div id="file-panel" class="drive-shell" hidden>
+<a class="gc-link-skip" href="#files-title">Skip to files</a>
+<header class="drive-top">
+<div class="drive-brand"><img src="./brand/app-icon.svg" alt="" width="36" height="36"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
+<form id="subtree-form" class="drive-search" role="search" autocomplete="off">
+<span data-icon="search"></span>
+<label class="drive-hidden" for="folder-search">Search</label>
+<input id="folder-search" type="search" enterkeyhint="search" maxlength="256" placeholder="Search in this folder" aria-describedby="search-help">
+<span id="search-help" class="drive-hidden">Filters this folder while you type. Press Enter to search the folders inside it as well.</span>
+</form>
+<button id="account" class="gc-avatar drive-avatar" type="button" popovertarget="account-menu" aria-label="Account"></button>
+</header>
+<div id="account-menu" class="drive-account" popover="auto" aria-label="Account">
+<p id="account-name" class="drive-account__name" dir="auto"></p>
+<div class="drive-quota" hidden><meter class="gc-meter" min="0" max="1" value="0" aria-label="Storage used"></meter><p></p></div>
+<a class="gc-menu__item" href="./index.html"><span data-icon="shield"></span>Check a file’s fingerprint</a>
+<button class="gc-menu__item" id="disconnect" type="button"><span data-icon="arrowRight"></span><span id="disconnect-text">Sign out</span></button>
+</div>
+
+<button id="new-button" class="gc-button drive-new" type="button" hidden><span data-icon="plus" data-size="24"></span><span>New</span></button>
+<div id="new-menu" class="gc-menu gc-overlay-motion drive-sheet" role="menu" popover="auto" aria-label="New">
+<button class="gc-menu__item" role="menuitem" type="button" data-act="folder"><span data-icon="folderPlus"></span>New folder</button>
+<hr class="gc-menu__divider">
+<button class="gc-menu__item" role="menuitem" type="button" data-act="files"><span data-icon="upload"></span>Upload files</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="tree"><span data-icon="folderUp"></span>Upload a folder</button>
+</div>
+<input id="upload-file" type="file" multiple hidden aria-label="Files to upload">
+<input id="replace-file" type="file" hidden aria-label="New version of the file">
+<input id="upload-folder" type="file" webkitdirectory hidden aria-label="Folder to upload">
+
+<nav class="drive-side" aria-label="Drive">
+<button id="go-home" type="button" hidden><span data-icon="folder"></span><span>My files</span></button>
+<button id="go-recent" type="button" hidden><span data-icon="clock"></span><span>Recent</span></button>
+<button id="go-starred" type="button" hidden><span data-icon="star"></span><span>Starred</span></button>
+<button id="go-shared" type="button" hidden><span data-icon="users"></span><span>Shared</span></button>
+<button id="spaces" type="button"><span data-icon="grid"></span><span>Spaces</span></button>
+<button id="open-trash" type="button" hidden><span data-icon="trash"></span><span>Trash</span></button>
+<div class="drive-quota" hidden><meter class="gc-meter" min="0" max="1" value="0" aria-label="Storage used"></meter><p></p></div>
+</nav>
+
+<main class="drive-content" aria-labelledby="files-title">
+<section id="move-panel" class="drive-move" hidden aria-label="Move">
+<p>Moving <strong id="move-name" dir="auto"></strong>. Open the folder <span id="move-it">it</span> should go to.</p>
+<div class="drive-actions"><button class="gc-button" id="move-here" type="button">Move here</button><button class="gc-button gc-button--quiet" id="move-cancel" type="button">Cancel</button></div>
+</section>
+<nav id="folder-path" aria-label="Folder path" hidden><ol id="folder-crumbs" class="drive-crumbs"></ol></nav>
+<section id="select-bar" class="drive-select" hidden aria-label="Selected items">
+<button class="gc-button gc-button--quiet gc-button--icon" id="select-end" type="button" aria-label="End selection"><span data-icon="close"></span></button>
+<p id="select-count" role="status" aria-live="polite"><span id="select-number"></span><span> selected</span></p>
+<button class="gc-button gc-button--quiet" id="select-all" type="button"><span>Select </span><span id="select-all-text">all</span></button>
+<div class="drive-select__actions">
+<button class="gc-button gc-button--quiet" id="select-star" type="button"><span data-icon="star"></span><span id="select-star-text">Star</span></button>
+<button class="gc-button gc-button--quiet" id="select-download" type="button" aria-label="Download" title="Download"><span data-icon="download"></span><span>Download</span></button>
+<button class="gc-button gc-button--quiet" id="select-move" type="button" aria-label="Move to…" title="Move to…"><span data-icon="move"></span><span>Move</span></button>
+<button class="gc-button gc-button--quiet" id="select-delete" type="button" aria-label="Move to trash" title="Move to trash"><span data-icon="trash"></span><span>Move to trash</span></button>
+<button class="gc-button gc-button--quiet" id="select-restore" type="button" aria-label="Restore" title="Restore" hidden><span data-icon="restore"></span><span>Restore</span></button>
+<button class="gc-button gc-button--quiet" id="select-purge" type="button" aria-label="Delete forever" title="Delete forever" hidden><span data-icon="trash"></span><span>Delete forever</span></button>
+</div>
+</section>
+<div class="drive-bar" id="title-bar">
+<button class="gc-button gc-button--quiet gc-button--icon" id="back" type="button" aria-label="Back" hidden disabled><span data-icon="arrowLeft"></span></button>
+<h1 id="files-title" tabindex="-1" dir="auto">My files</h1>
+<div class="drive-tools">
+<button class="gc-button gc-button--quiet gc-button--icon" id="select-start" type="button" aria-label="Select items" title="Select items" hidden><span data-icon="select"></span></button>
+<button class="gc-button gc-button--quiet gc-button--icon" id="view-toggle" type="button"></button>
+<button class="gc-button gc-button--quiet gc-button--icon" type="button" id="refresh-folder" aria-label="Refresh" title="Refresh" hidden><span data-icon="sync"></span></button>
+</div>
+</div>
+<section id="organize-panel" class="drive-filters" aria-label="Sort and filter">
+<div id="shared-tabs" class="drive-tabs" role="group" aria-label="Which shared items" hidden><button id="shared-with" class="drive-pill" type="button">With me</button><button id="shared-by" class="drive-pill" type="button">By me</button></div>
+<label class="drive-pill"><span class="drive-hidden">Sort</span><select id="folder-sort"><option value="name">Name, A to Z</option><option value="reverse">Name, Z to A</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="size">Largest first</option><option value="smallest">Smallest first</option></select></label>
+<label class="drive-pill"><span class="drive-hidden">Type</span><select id="folder-type"><option value="all">All types</option><option value="folders">Folders</option><option value="documents">Documents</option><option value="images">Images</option><option value="media">Audio and video</option><option value="archives">Archives</option><option value="other">Other</option><option value="empty">Empty files</option><option value="unknown-size">Unknown size</option></select></label>
+<label class="drive-pill drive-pill--check" id="favorites-pill" hidden><input type="checkbox" id="folder-favorites"> Starred</label>
+<button id="clear-filters" class="drive-pill" type="button" hidden>Clear</button>
+</section>
+<button id="subtree-run" class="drive-more" type="submit" form="subtree-form" hidden><span data-icon="search"></span><span id="subtree-label"></span></button>
+<div id="entries-head" class="drive-columns" aria-hidden="true" hidden><span>Name</span><span>Modified</span><span>Size</span></div>
+<div id="entries" class="drive-entries" role="list"></div>
+<div id="folder-empty" class="drive-empty" hidden><span class="drive-empty__art" data-icon="folder" data-size="56"></span><p id="folder-empty-text"></p><p id="folder-empty-hint" class="drive-quiet"></p></div>
+<p id="folder-count" class="drive-count" role="status" aria-live="polite"></p>
+<section id="subtree-panel" hidden aria-labelledby="subtree-title">
+<div class="drive-bar"><h2 id="subtree-title">Also found in other folders</h2><div class="drive-tools"><button class="gc-button gc-button--quiet" id="subtree-cancel" type="button" hidden>Stop</button><button class="gc-button gc-button--quiet" id="subtree-clear" type="button">Close</button></div></div>
+<p id="subtree-status" class="drive-quiet" role="status" aria-live="polite"></p>
+<div id="subtree-results" class="drive-entries" role="list"></div>
+</section>
+<section id="trash-panel" hidden aria-label="Trash">
+<div class="drive-trashbar"><p class="drive-quiet">Items stay here, and take up space, until you delete them forever.</p><button id="trash-all" class="gc-button gc-button--outline gc-button--round" type="button" hidden>Empty trash</button></div>
+<div id="trash-entries" class="drive-entries" role="list"></div>
+<div id="trash-empty" class="drive-empty" hidden><span class="drive-empty__art" data-icon="trash" data-size="56"></span><p>The trash is empty</p></div>
+</section>
+<p class="drive-quiet drive-foot">Development version. Keep another copy of important files.</p>
+</main>
+
+<section id="upload-panel" class="drive-tray" hidden aria-labelledby="upload-title">
+<div class="drive-tray__head"><h2 id="upload-title">Upload</h2><button class="gc-button gc-button--quiet gc-button--icon" id="upload-close" type="button" aria-label="Close upload list"><span data-icon="close"></span></button></div>
+<p id="upload-status" role="status" aria-live="polite"></p>
+<progress class="gc-progress" id="upload-progress" max="1" value="0" aria-label="Upload progress" hidden></progress>
+<ul id="upload-list" class="drive-uploads" aria-label="Files in this upload" hidden></ul>
+<div class="drive-actions"><button class="gc-button" id="upload-resume" type="button" hidden>Resume</button><button class="gc-button gc-button--outline" id="upload-pause" type="button" hidden>Pause</button><button class="gc-button gc-button--quiet" id="upload-cancel" type="button" hidden>Cancel upload</button><button class="gc-button" id="upload-check" type="button" hidden>Check folder</button></div>
+<p class="drive-quiet" id="upload-note" hidden>Keep this page open until it is finished.</p>
+</section>
+<section id="bundle-panel" class="drive-tray" hidden aria-labelledby="bundle-title">
+<div class="drive-tray__head"><h2 id="bundle-title">Downloading</h2></div>
+<p id="bundle-name" class="drive-tray__name" dir="auto"></p>
+<p id="bundle-status" role="status" aria-live="off"></p>
+<progress class="gc-progress" id="bundle-progress" max="1" aria-label="Download progress"></progress>
+<div class="drive-actions"><button class="gc-button gc-button--outline" id="bundle-cancel" type="button">Cancel download</button></div>
+<p class="drive-quiet">Keep this page open until it is finished.</p>
+</section>
+<div class="drive-dropzone" aria-hidden="true"><span data-icon="upload" data-size="56"></span><p>Drop to upload here</p></div>
+</div>
+
+<div id="item-menu" class="gc-menu gc-overlay-motion drive-sheet" role="menu" popover="auto" aria-labelledby="item-menu-name">
+<p id="item-menu-name" class="drive-sheet__name" dir="auto"></p>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="open"><span data-icon="eye"></span>Open</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="download"><span data-icon="download"></span>Download</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="share"><span data-icon="users"></span>Share…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="replace"><span data-icon="upload"></span>Upload new version…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="versions"><span data-icon="clock"></span>Earlier versions…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="rename"><span data-icon="edit"></span>Rename</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="move"><span data-icon="move"></span>Move to…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="star"><span data-icon="star"></span><span id="item-star">Star</span></button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="show"><span data-icon="folder"></span>Show in its folder</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="select"><span data-icon="select"></span>Select</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="color"><span data-icon="palette"></span>Folder color…</button>
+<hr class="gc-menu__divider">
+<button class="gc-menu__item gc-menu__item--danger" role="menuitem" type="button" data-act="delete"><span data-icon="trash"></span>Move to trash</button>
+</div>
+
+<dialog id="folder-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="folder-dialog-title">
+<form id="folder-create-form" autocomplete="off"><h2 id="folder-dialog-title">New folder</h2>
+<div class="gc-field"><label for="new-folder-name">Folder name</label><input id="new-folder-name" class="gc-input" maxlength="255" required aria-describedby="folder-error"><span id="folder-error" class="gc-field__error" role="alert"></span></div>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Cancel</button><button id="create-folder" class="gc-button" type="submit">Create</button></div></form>
+</dialog>
+<dialog id="rename-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="rename-title">
+<form id="rename-form" autocomplete="off"><h2 id="rename-title">Rename</h2>
+<div class="gc-field"><label for="rename-name">New name</label><input id="rename-name" class="gc-input" maxlength="255" required aria-describedby="rename-error"><span id="rename-error" class="gc-field__error" role="alert"></span></div>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Cancel</button><button id="rename-run" class="gc-button" type="submit">Rename</button></div></form>
+</dialog>
+<dialog id="color-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="color-title">
+<h2 id="color-title">Folder color</h2><p class="drive-quiet">Kept until you sign out.</p>
+<div id="color-choices" class="drive-colors"></div>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Close</button></div>
+</dialog>
+<dialog id="share-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-share" aria-labelledby="share-title">
+<h2 id="share-title" dir="auto" tabindex="-1"></h2>
+<form id="share-form" autocomplete="off">
+<div class="gc-field"><label for="share-search">Add a person</label><div class="drive-share__search"><input id="share-search" class="gc-input" type="search" enterkeyhint="search" minlength="3" maxlength="200" placeholder="Name" required aria-describedby="share-hint"><button class="gc-button" type="submit">Search</button></div>
+<span id="share-hint" class="gc-field__hint">At least three letters. Only people who signed in to Drive once can be found.</span></div>
+<div id="share-access" class="gc-field" hidden><label for="share-role">What they can do</label><select id="share-role" class="gc-select"><option value="view">Can view</option><option value="edit">Can edit</option></select></div>
+</form>
+<ul id="share-found" class="drive-people" aria-label="People found"></ul>
+<p id="share-status" tabindex="-1" role="status" aria-live="polite"></p>
+<h3>Who can open it</h3>
+<ul id="share-people" class="drive-people" aria-label="Who can open it"></ul>
+<p id="share-note" class="drive-quiet"></p>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--outline" type="button" data-close>Done</button></div>
+</dialog>
+<dialog id="versions-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-share" aria-labelledby="versions-title">
+<h2 id="versions-title" dir="auto" tabindex="-1"></h2>
+<p class="drive-quiet">When a file gets new content, the content before is kept here<span id="versions-days"></span>. Restoring a version keeps the present one as well.</p>
+<p id="versions-status" tabindex="-1" role="status" aria-live="polite"></p>
+<ul id="versions-list" class="drive-people" aria-label="Versions"></ul>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--outline" type="button" data-close>Done</button></div>
+</dialog>
+<dialog id="trash-confirm" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="trash-question">
+<h2 id="trash-question" dir="auto"></h2><p id="trash-names" class="drive-quiet" dir="auto"></p><p>This cannot be undone.</p>
+<div class="gc-dialog__actions"><button id="trash-keep" class="gc-button gc-button--outline" type="button">Keep</button><button id="trash-purge" class="gc-button gc-button--danger" type="button">Delete forever</button></div>
+</dialog>
+<dialog id="download-panel" class="gc-dialog gc-overlay-motion drive-viewer" aria-labelledby="download-name">
+<div class="drive-viewer__head"><span id="download-icon"></span><h2 id="download-name" dir="auto"></h2><button class="gc-button gc-button--quiet gc-button--icon" type="button" id="download-clear" aria-label="Close"><span data-icon="close"></span></button></div>
+<div id="viewer" class="drive-viewer__body"></div>
+<p id="download-facts" class="drive-quiet"></p>
+<p id="download-status" class="drive-viewer__status" role="status" aria-live="polite"></p>
+<div class="drive-actions"><button class="gc-button" id="download-plain" type="button"><span data-icon="download"></span>Download</button><button class="gc-button gc-button--outline" id="download-cancel" type="button" hidden>Cancel download</button></div>
+<details id="download-check"><summary>Check this file</summary>
+<div id="download-result" hidden><p class="drive-quiet">SHA-256 fingerprint of the content that arrived:</p><code id="download-digest" class="drive-digest"></code></div>
+<form id="download-form" autocomplete="off">
+<div class="gc-field"><label for="download-hash">Compare with a trusted SHA-256 fingerprint</label>
+<input class="gc-input" id="download-hash" type="text" minlength="64" maxlength="64" pattern="[a-fA-F0-9]{64}" required autocomplete="off" spellcheck="false">
+<span class="gc-field__hint">Get the fingerprint from a source you trust.</span></div>
+<div class="drive-actions"><button class="gc-button gc-button--outline" id="download-verify" type="submit">Compare</button><button class="gc-button gc-button--quiet" id="download-resume" type="button">Resume-capable transfer</button><button class="gc-button gc-button--quiet" id="download-pause" type="button" hidden>Pause</button></div>
+</form>
+<a class="gc-button gc-button--outline" id="download-save" hidden>Save file</a>
+<button class="gc-button gc-button--quiet" id="preview-open" type="button" hidden>Preview text</button>
+<section id="preview-panel" hidden aria-label="Text preview"><pre id="preview-text" class="drive-text" tabindex="0"></pre></section>
+</details>
+</dialog>
+
+<div id="toast" class="drive-toast"><span id="graph-status" role="status" aria-live="polite">Loading…</span><button id="toast-close" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Dismiss message"><span data-icon="close"></span></button></div>
+</body>
+</html>

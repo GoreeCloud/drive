@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GoreeCloud Drive · Check a file</title>
+<link rel="icon" href="./brand/app-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./gc-ui/tokens.css">
+<link rel="stylesheet" href="./gc-ui/components.css">
+<link rel="stylesheet" href="./drive.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body class="gc-app drive-app">
+<header class="drive-header">
+  <div class="drive-brand"><img src="./brand/app-icon.svg" alt="" width="36" height="36"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
+  <a class="gc-button gc-button--quiet" href="./explorer.html">Back to my files</a>
+</header>
+<main class="drive-main">
+  <div class="drive-intro">
+    <h1>Check a file’s fingerprint</h1>
+    <p>Two files with the same SHA-256 fingerprint have the same content. The file you choose stays on this device and is not uploaded.</p>
+  </div>
+  <section class="drive-workspace" aria-labelledby="verify-title">
+    <h2 id="verify-title" class="drive-hidden">Verify a file</h2>
+    <form id="verify-form">
+      <div class="gc-field">
+        <label for="file">Choose file</label>
+        <input class="gc-input" id="file" type="file" required aria-describedby="file-hint">
+        <span id="file-hint" class="gc-field__hint">Up to 32 MiB in this browser build.</span>
+      </div>
+      <div class="gc-field">
+        <label for="expected">Expected SHA-256 (optional)</label>
+        <input class="gc-input" id="expected" autocomplete="off" spellcheck="false" maxlength="64" placeholder="64 hexadecimal characters">
+        <span class="gc-field__hint">Leave blank to calculate the fingerprint only.</span>
+      </div>
+      <div class="drive-actions">
+        <button class="gc-button" type="submit" id="run">Check integrity</button>
+        <button class="gc-button gc-button--outline" type="button" id="clear">Clear</button>
+      </div>
+    </form>
+    <div id="status" class="gc-alert" role="status" aria-live="polite">Choose a file to begin.</div>
+    <section id="result" hidden aria-labelledby="result-title">
+      <h3 id="result-title">Fingerprint</h3>
+      <output id="digest" class="drive-digest"></output>
+      <p id="size"></p>
+    </section>
+  </section>
+  <p class="drive-quiet">A fingerprint does not show who made a file.</p>
+</main>
+</body>
+</html>
