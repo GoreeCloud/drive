@@ -94,6 +94,17 @@ class DriveClientTest {
         assertEquals(listOf("link" to "Link", "group" to "Family"), client.rights(s, plan.id).map { it.kind to it.name })
         server.fault = null; for (id in listOf("storage\$other!x", "..")) fails("invalid") { client.rights(s, id) }
     }
+    @Test fun peopleAreFoundAndGetARight() {
+        server.add("Plan.pdf", data = bytes(4)); server.add("House", folder = true); val plan = get("Plan.pdf")
+        assertEquals(listOf("Ada Berg", "Adam Costa"), client.findPeople(" ada ").map { it.name }); assertTrue(client.findPeople("Alex").isEmpty())
+        val before = server.calls.size; for (t in listOf("", "ab", " a\" ")) fails("invalid") { client.findPeople(t) }; assertEquals(before, server.calls.size)
+        client.grant(plan, "ada", false); assertEquals("view", client.rights(s, plan.id).single().role); fails("conflict") { client.grant(plan, "ada", true) }
+        client.grant(get("House"), "robin", true); assertEquals("edit", client.rights(s, get("House").id).single().role)
+        // The answer gets lost: the list decides. Nothing arrived: it is said, and not tried again by itself.
+        server.lost = { if (it.method == "POST") FixtureDrive.offline() }; client.grant(plan, "sam", true); server.lost = null; assertEquals(2, client.rights(s, plan.id).size)
+        server.fault = { if (it.method == "POST") FixtureDrive.offline() else null }; fails("uncertain") { client.grant(plan, "robin", false) }; server.fault = { if (it.method == "POST") HttpAnswer(403, emptyMap()) else null }; fails("denied") { client.grant(plan, "robin", false) }
+        server.fault = null; assertEquals(2, client.rights(s, plan.id).size)
+    }
     @Test fun theWayToAnItemEndsAtItsSpace() {
         val house = server.add("House", folder = true); val room = server.add("Room", house.id, true); val plan = server.add("Plan.pdf", room.id)
         assertEquals(listOf("House", "Room"), client.wayTo(s, plan.id).map { it.name }); assertTrue(client.wayTo(s, house.id).isEmpty())
@@ -103,7 +114,13 @@ class DriveClientTest {
         }
     }
     @Test fun earlierVersionsAreCounted() {
-        val a = server.add("a.txt", data = bytes(3)); assertEquals(0, client.earlier(get("a.txt"))); server.versions[a.id] = 3; assertEquals(3, client.earlier(get("a.txt")))
+        val a = server.add("a.txt", data = bytes(3)); assertTrue(client.earlier(get("a.txt"))!!.isEmpty()); server.versions[a.id] = mutableListOf(1_764_000_000_000 to 5, 1_764_662_400_000 to 7)
+        val list = client.earlier(get("a.txt"))!!; assertEquals(listOf(1_764_662_400_000 to 7L, 1_764_000_000_000 to 5L), list.map { it.saved to it.size }); assertEquals(90, client.versionDays())
+        // A copy of one of them, and one brought back: the present content is kept.
+        val out = ByteArrayOutputStream(); client.download(get("a.txt").copy(size = 7, version = list[0].key), out); assertEquals(7, out.size())
+        server.lost = { if (it.method == "COPY") FixtureDrive.offline() }; client.restoreVersion(get("a.txt"), list[0]); server.lost = null
+        assertEquals(7L, get("a.txt").size); assertEquals(setOf(3L, 5L), client.earlier(get("a.txt"))!!.map { it.size }.toSet()); fails("denied") { client.restoreVersion(get("a.txt"), list[0]) }
+        assertEquals("Plan (2025-12-02 08.00).pdf", versionName("Plan.pdf", 1_764_662_400_000, java.time.ZoneOffset.UTC)); assertEquals(".x (2025-12-02 08.00)", versionName(".x", 1_764_662_400_000, java.time.ZoneOffset.UTC))
         server.fault = { if (it.method == "PROPFIND") HttpAnswer(403, emptyMap()) else null }; assertNull(client.earlier(get("a.txt")))
         server.fault = { if (it.method == "PROPFIND") HttpAnswer(207, emptyMap(), """<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/meta/other/v/1</d:href></d:response></d:multistatus>""".toByteArray()) else null }
         fails("invalid") { client.earlier(get("a.txt")) }

@@ -65,6 +65,8 @@
 <div id="account-menu" class="drive-account" popover="auto" aria-label="Account">
 <p id="account-name" class="drive-account__name" dir="auto"></p>
 <div class="drive-quota" hidden><meter class="gc-meter" min="0" max="1" value="0" aria-label="Storage used"></meter><p></p></div>
+<button class="gc-menu__item" id="show-guide" type="button"><span data-icon="sparkle"></span>Setup guide</button>
+<button class="gc-menu__item" id="show-tips" type="button"><span data-icon="help"></span>Show the tips again</button>
 <a class="gc-menu__item" href="./index.html"><span data-icon="shield"></span>Check a file’s fingerprint</a>
 <button class="gc-menu__item" id="disconnect" type="button"><span data-icon="arrowRight"></span><span id="disconnect-text">Sign out</span></button>
 </div>
@@ -269,6 +271,33 @@
 <section id="preview-panel" hidden aria-label="Text preview"><pre id="preview-text" class="drive-text" tabindex="0"></pre></section>
 </details>
 </dialog>
+
+<dialog id="guide" class="drive-guide" aria-labelledby="guide-title-1">
+<div class="drive-guide__words">
+<div class="drive-brand"><img src="./brand/app-icon.svg" alt="" width="38" height="38"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
+<div class="drive-guide__main">
+<div class="drive-guide__progress"><svg width="150" height="28" viewBox="0 0 150 28" aria-hidden="true"><rect class="guide-slot" width="150" height="28" rx="10"/><rect class="guide-rail" x="12" y="11" width="64" height="6" rx="3"/><rect id="guide-bar" class="guide-fill" x="12" y="11" width="16" height="6" rx="3"/><g id="guide-lights"><circle cx="92" cy="14" r="4"/><circle cx="106" cy="14" r="4"/><circle cx="120" cy="14" r="4"/><circle cx="134" cy="14" r="4"/></g></svg><span id="guide-count" class="drive-quiet"></span></div>
+<section data-step="1"><h2 id="guide-title-1" tabindex="-1">All your files, in one private place</h2><p>Drive keeps them on your own server. Set it up in about a minute. You can skip this and find it again under your account picture.</p></section>
+<section data-step="2" hidden><h2 id="guide-title-2" tabindex="-1">How should your files look?</h2><p>The picture shows your choice right away. You can switch at any time with the button above your files.</p><div id="guide-view" class="drive-guide__choices" role="radiogroup" aria-label="View"><button id="guide-list" type="button" role="radio" aria-checked="true"><span data-icon="list" data-size="26"></span><span><strong>List</strong><span>Names, dates and sizes in rows</span></span><span class="drive-guide__check" data-icon="check" data-size="24"></span></button><button id="guide-tiles" type="button" role="radio" aria-checked="false"><span data-icon="grid" data-size="26"></span><span><strong>Tiles</strong><span>Large previews, good for photos</span></span><span class="drive-guide__check" data-icon="check" data-size="24"></span></button></div></section>
+<section data-step="3" hidden><h2 id="guide-title-3" tabindex="-1">Closed until you open it</h2><p>Nobody else using Drive sees your files until you share one with them.</p><ul class="drive-guide__facts"><li><span data-icon="users" data-size="26"></span><span><strong>You choose each person</strong><span>By name, to view or to change. There are no open links.</span></span></li><li><span data-icon="eye" data-size="26"></span><span><strong>You always see who and why</strong><span>Every file says who can open it, and lets you stop it.</span></span></li><li><span data-icon="shield" data-size="26"></span><span><strong>One exception, said openly</strong><span>The person who runs this server can reach the files stored on it.</span></span></li></ul></section>
+<section data-step="4" hidden><h2 id="guide-title-4" tabindex="-1">Bring your first files</h2><p><span class="drive-guide__wide">Drop them anywhere on this page, or choose them here. You can also do this later with New.</span><span class="drive-guide__narrow">Choose some now, or later with New.</span></p><div class="drive-guide__bring"><button id="guide-choose" class="gc-button gc-button--secondary gc-button--round" type="button"><span data-icon="upload"></span>Choose files</button><button id="guide-folder" class="gc-button gc-button--secondary gc-button--round" type="button"><span data-icon="folder"></span>Choose a folder</button></div><p class="drive-quiet">Up to 2&nbsp;GB for each file. Nothing you have is replaced.</p></section>
+</div>
+<div class="drive-guide__foot"><button id="guide-back" type="button" hidden>Back</button><button id="guide-skip" type="button">Skip the guide</button><button id="guide-next" class="gc-button gc-button--round" type="button"><span>Start</span><span data-icon="arrowRight" data-size="20"></span></button></div>
+</div>
+<div class="drive-guide__scene" aria-hidden="true">
+<picture data-for="1"><source media="(max-width:860px)" srcset="./art/guide-welcome-phone.svg"><img src="./art/guide-welcome.svg" alt=""></picture>
+<img data-for="2" src="./art/guide-look.svg" alt=""><img data-for="3" src="./art/guide-privacy.svg" alt="">
+<picture data-for="4"><source media="(max-width:860px)" srcset="./art/guide-files-phone.svg"><img src="./art/guide-files.svg" alt=""></picture>
+<div class="drive-guide__sample"><p>My files</p><div class="drive-guide__heads"><span>Name</span><span>Changed</span><span>Size</span></div><div id="guide-sample"></div></div>
+<svg class="drive-guide__wave" viewBox="0 0 130 900" preserveAspectRatio="none"><path d="M-1 -1H70C26 150 122 290 74 450S20 740 88 901H-1Z"/></svg>
+<svg class="drive-guide__wave drive-guide__wave--low" viewBox="0 0 390 46" preserveAspectRatio="none"><path d="M0 30C70 2 130 44 210 26S330 -4 390 22V47H0Z"/></svg>
+</div>
+</dialog>
+<div id="tip-ring" class="drive-ring" popover="manual" aria-hidden="true"></div>
+<div id="tip" class="drive-tip" popover="manual" role="group" aria-labelledby="tip-title" aria-describedby="tip-text"><svg id="tip-tail" class="drive-tip__tail" width="40" height="24" viewBox="0 0 40 24" aria-hidden="true"><path d="M0 24C12 24 14 0 20 0S28 24 40 24Z"/></svg>
+<p id="tip-title"></p><p id="tip-text"></p>
+<div class="drive-tip__foot"><span id="tip-lights" aria-hidden="true"></span><span id="tip-count" class="drive-hidden"></span><button id="tip-off" type="button">No more tips</button><button id="tip-ok" type="button">Got it</button></div></div>
+<span id="tip-said" class="drive-hidden" role="status" aria-live="polite"></span>
 
 <div id="toast" class="drive-toast"><span id="graph-status" role="status" aria-live="polite">Loading…</span><button id="toast-close" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Dismiss message"><span data-icon="close"></span></button></div>
 </body>

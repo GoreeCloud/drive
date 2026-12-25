@@ -39,7 +39,7 @@ export function createDetails({$,host}){
   }
   function dropPicture(){if(picture)URL.revokeObjectURL(picture);picture=null;}
   function show(){
-    const record=shown(),open=!!record,received=host.received(record);
+    host.changed();const record=shown(),open=!!record,received=host.received(record);
     for(const id of ["lens-art","lens-actions","lens-facts"])$(id).hidden=!open;
     $("lens-empty").hidden=open;$("lens-name").textContent=record?.name??"Details";
     $("lens-where").textContent=open?host.where(record):"";

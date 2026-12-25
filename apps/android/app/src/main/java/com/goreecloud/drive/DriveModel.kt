@@ -80,7 +80,8 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     var moving by mutableStateOf<Item?>(null)
     val transfers = mutableStateListOf<Transfer>()
     var opened by mutableStateOf<Intent?>(null)
-    var welcomed by mutableStateOf(choices.welcomed); private set
+    var guide by mutableStateOf(choices.guide); private set
+    var tips by mutableStateOf(choices.tips); private set
     /** The work under way may be stopped without leaving anything half done. */
     var canStop by mutableStateOf(false); private set
 
@@ -88,8 +89,12 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     var details by mutableStateOf<Item?>(null); private set
     var access by mutableStateOf<Access?>(null); private set
     var accessProblem by mutableStateOf(""); private set
-    /** Earlier contents of that file. Below 0: they could not be read. */
-    var versions by mutableStateOf<Int?>(null); private set
+    /** Earlier contents of that file, once they are read. */
+    var versions by mutableStateOf<List<Version>?>(null); private set
+    var versionsFailed by mutableStateOf(false); private set
+    var versionDays by mutableStateOf<Int?>(null); private set
+    /** Who was found by name. Null before the first search. */
+    var people by mutableStateOf<List<Person>?>(null); private set
     private var versionsHidden by mutableStateOf(false)
     private var explaining: Job? = null
 
@@ -110,7 +115,11 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
             if (account == null) phase = Phase.SignedOut else enter(null, account)
         }
     }
-    fun welcome(seen: Boolean) { welcomed = seen; choices.welcomed = seen }
+    fun guideAt(step: Int) { guide = step; choices.guide = step }
+    fun guideDone() = guideAt(GUIDE_STEPS + 1)
+    fun tipSeen(tip: Tip) { if (tip !in tips) { tips = tips + tip; choices.tips = tips } }
+    fun tipsDone() { tips = Tip.entries.toSet(); choices.tips = tips }
+    fun tipsAgain() { tips = emptySet(); choices.tips = tips }
     /** The person comes back to Drive. */
     fun resume() { if (phase == Phase.SignedIn && ready && !loading && working.isEmpty() && System.currentTimeMillis() - readAt > 60_000) reload() }
     private suspend fun <T> io(block: () -> T): T = runInterruptible(Dispatchers.IO) { block() }
@@ -253,14 +262,16 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     // Details ---------------------------------------------------------------------------
 
     fun showDetails(item: Item) {
-        details = item; versions = null; versionsHidden = false; access = null; explain(item)
+        details = item; versions = null; versionsFailed = false; versionsHidden = false; access = null; explain(item)
         val c = client ?: return
         if (canListVersions(item)) viewModelScope.launch {
-            val n = try { io { c.earlier(item) } } catch (e: DriveFailure) { if (e.code == "session") { leave(e.message.orEmpty()); return@launch }; -1 }
-            if (details?.id == item.id) { versions = n; versionsHidden = n == null }
+            var failed = false
+            val list = try { io { c.earlier(item) } } catch (e: DriveFailure) { if (e.code == "session") { leave(e.message.orEmpty()); return@launch }; failed = true; null }
+            if (details?.id == item.id) { versions = list; versionsFailed = failed; versionsHidden = list == null && !failed }
+            if (versionDays == null) versionDays = io { c.versionDays() }
         }
     }
-    fun closeDetails() { details = null; explaining?.cancel(); access = null; accessProblem = ""; versions = null }
+    fun closeDetails() { details = null; explaining?.cancel(); access = null; accessProblem = ""; versions = null; people = null }
     private fun own(item: Item) = item.by == null && place.space?.received != true && spaces.any { it.id == item.space }
     fun canExplain(item: Item) = own(item) && item.kind != Kind.Other
     fun canListVersions(item: Item) = own(item) && item.kind == Kind.File && !versionsHidden
@@ -292,6 +303,17 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         // Also after a failure: the server knows what is true now.
         try { io { c.revoke(item.space, way.place, way.permission) } } finally { if (details?.id == item.id) explain(item) }
         stopQuestion(person, way)
+    }
+
+    fun clearPeople() { people = null }
+    fun findPeople(item: Item, text: String) = launchWork("Searching…", true) { c -> people = null; val found = io { c.findPeople(text) }; if (details?.id == item.id) people = found; null }
+    fun shareWith(item: Item, person: Person, edit: Boolean) = launchWork("Sharing…") { c ->
+        try { io { c.grant(item, person.id, edit) } } finally { if (details?.id == item.id) explain(item) }
+        "${person.name} can ${if (edit) "change" else "open"} it now."
+    }
+    fun restoreVersion(item: Item, version: Version) = launchWork("Restoring…") { c ->
+        try { io { c.restoreVersion(item, version) } } finally { if (details?.id == item.id) showDetails(item) }
+        reload(); "Restored. What the file had before is kept."
     }
 
     suspend fun picture(item: Item, pixels: Int = 160): Bitmap? {

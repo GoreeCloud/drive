@@ -77,18 +77,25 @@ class RealServerTest {
         assertNull(alice.picture(renamed, 160))
         // Shared to view: seen by the other person, but not changed.
         val (bob, bobTokens) = person("bob"); val bobId = JSONObject(String(raw(bobTokens, "GET", "/graph/v1.0/me").body)).getString("id")
-        val invited = raw(aliceTokens, "POST", "/graph/v1beta1/drives/$s/items/${top.id}/invite".replace("$", "%24").replace("!", "%21"),
-            """{"recipients":[{"objectId":"$bobId","@libre.graph.recipient.type":"user"}],"roles":["b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"]}"""); assertEquals(200, invited.status)
+        assertEquals(bobId, alice.findPeople("fixture b").single().id); assertTrue(alice.findPeople("alice").isEmpty())
+        alice.grant(top, bobId, false); fails("conflict") { alice.grant(top, bobId, true) }
         val (item, space) = bob.received().single { it.first.name == top.name }; assertTrue(space.received); assertFalse(space.edit); assertFalse(item.by.isNullOrBlank())
         assertEquals(setOf("Inner", "photo.png"), bob.children(space.id, space.root).map { it.name }.toSet())
         // Who can open it, on which folder they come in, and since when. The other person learns nothing of this.
         val right = alice.rights(s, top.id).single(); assertEquals(listOf("view", "person", bobId), listOf(right.role, right.kind, right.id)); assertTrue(System.currentTimeMillis() - right.created!! in -60_000..600_000)
         assertTrue(alice.rights(s, photo.id).isEmpty()); assertEquals(listOf(top.id, inner.id), alice.wayTo(s, renamed.id).map { it.id }); assertTrue(alice.wayTo(s, top.id).isEmpty())
-        assertEquals(0, alice.earlier(renamed)); fails("denied") { bob.revoke(s, top.id, right.permission) }; assertEquals(1, alice.rights(s, top.id).size)
+        assertTrue(alice.earlier(renamed)!!.isEmpty()); fails("denied") { bob.revoke(s, top.id, right.permission) }; assertEquals(1, alice.rights(s, top.id).size)
         val copy = ByteArrayOutputStream(); bob.download(bob.children(space.id, space.root).single { it.name == "photo.png" }, copy); assertArrayEquals(png, copy.toByteArray())
         fails("denied") { bob.createFolder(space.id, space.root, "Not allowed") }; fails("denied") { bob.remove(bob.children(space.id, space.root).first { it.name == "photo.png" }, space.root) }
         fails("denied") { bob.upload(space.id, space.root, "no.txt", 1, { ByteArrayInputStream(byteArrayOf(1)) }) }; fails("denied") { bob.children(s, root) }
         assertFalse(bob.spaces().any { it.id == s })
+        // Earlier versions: a new content is written, the old one saved as a copy and brought back.
+        val words = alice.upload(s, top.id, "words.txt", 5, { from -> ByteArrayInputStream("first".toByteArray()).also { it.skip(from) } }); Thread.sleep(1100)
+        assertTrue(raw(aliceTokens, "PUT", "/dav/spaces/${words.id}".replace("$", "%24").replace("!", "%21"), "second text").status in listOf(200, 201, 204))
+        var now = words; for (n in 1..30) { now = alice.children(s, top.id).single { it.id == words.id }; if (now.size == 11L) break; assertTrue("new content", n < 30); Thread.sleep(300) }
+        val old = alice.earlier(now)!!.single(); assertEquals(5L, old.size); val saved = ByteArrayOutputStream(); alice.download(now.copy(size = old.size, version = old.key), saved); assertEquals("first", saved.toString())
+        fails("denied") { bob.restoreVersion(now, old) }; http.after = { it.method == "COPY" }; alice.restoreVersion(now, old); http.after = { false }
+        val back = alice.children(s, top.id).single { it.id == words.id }; val content = ByteArrayOutputStream(); alice.download(back, content); assertEquals("first", content.toString()); assertEquals(11L, alice.earlier(back)!!.single().size)
         // The trash, also when the answer to the deletion is lost.
         http.after = { it.method == "DELETE" }; alice.remove(photo, top.id); http.after = { false }
         val gone = alice.trash(s).single { it.name == "photo.png" && it.parents == listOf(top.name) }; assertEquals(png.size.toLong(), gone.size); alice.restore(s, gone); assertTrue("photo.png" in names(top.id))

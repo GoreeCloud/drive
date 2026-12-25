@@ -62,6 +62,19 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 - Uploads have a panel of their own. It closes by itself when everything arrived.
 - The space in use is shown at the side, and under the account on phones.
 
+## First use
+
+- A setup guide opens at the first sign-in of an account in a browser: what Drive is,
+  list or tiles, who can see files, and the first files. Four steps; it can be skipped.
+  An interrupted guide goes on where it was. Escape and Back lead one step back.
+- Then three tips appear, each at its real control and only when that control can be
+  used: New, the ⋯ menu, and who can open an item. Using the control answers the tip.
+  "No more tips" ends them.
+- Both can be seen again from the menu under the account picture. That changes no
+  setting and no file.
+- The browser keeps the step and the tips that were seen, for each account under the
+  start of a fingerprint. The account is not named, and nothing is sent.
+
 ## Sharing
 
 - People are found by at least three letters of their name. The server knows only

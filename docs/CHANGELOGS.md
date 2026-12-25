@@ -9,6 +9,8 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 25, 2026 | Android 0.4.0-dev: **Share with someone** and **Earlier versions**, which can be saved as a copy or restored. A new setup guide and three tips replace the welcome steps. |
+| December 25, 2026 | Web client: a setup guide at the first sign-in, and tips at the controls they are about. Both can be skipped, and seen again from the account menu. |
 | December 25, 2026 | Takes over the current GoreeCloud UI (8288795). Its new sidebar for phones is not used: on a phone, Drive has its bar at the bottom. |
 | December 25, 2026 | Android 0.3.0-dev: **Details** in the menu of a file or folder, and **Who can open this**, as in the web client. A share can be ended there after a question. |
 | December 25, 2026 | Web client: **Details** beside the files, with a picture, when a file was changed, its earlier versions and its size. **Who can open this** shows on which folder each person comes in, why, and ends that share after a question. The people who can open a folder are shown beside its name. The right to change something is now called "Can change" everywhere. |

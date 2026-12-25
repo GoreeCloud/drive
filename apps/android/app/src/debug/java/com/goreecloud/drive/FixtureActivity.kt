@@ -34,7 +34,7 @@ class FixtureActivity : Activity() {
             override fun keep(pending: PendingSignIn?) = Unit
         }
         DriveModel.parts = { c -> Parts(server, vault, Choices(c).apply {
-            this.server = "drive.fixture.test"; welcomed = !intent.getBooleanExtra("welcome", false) }) }
+            this.server = "drive.fixture.test"; if (!intent.getBooleanExtra("keep", false)) { guide = if (intent.getBooleanExtra("welcome", false)) 1 else GUIDE_STEPS + 1; tips = if (intent.getBooleanExtra("tips", false)) emptySet() else Tip.entries.toSet() } }) }
         (application as DriveApplication).screenshots.choose(if (intent.getBooleanExtra("screenshots", true)) GoreeScreenshotMode.Always else GoreeScreenshotMode.Block)
         startActivity(Intent(this, DriveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
@@ -63,7 +63,7 @@ class FixtureActivity : Activity() {
         add("Notes for the meeting with the school about the summer trip.txt", data = "Bring the form.\n".toByteArray(), modified = now - 4 * day)
         add("Birthday song.m4a", data = ByteArray(1_200_000), modified = now - 80 * day)
         val kitchen = add("Kitchen renovation", house.id, true, modified = now - day); val plan = add("Floor plan.pdf", kitchen.id, data = ByteArray(4_200_000), modified = now - 2 * 3_600_000)
-        add("Oak and sage.jpg", kitchen.id, data = photo(0xFFE7D9BC.toInt(), 0xFF7E8F6B.toInt()), modified = now - 6 * day); versions[plan.id] = 3
+        add("Oak and sage.jpg", kitchen.id, data = photo(0xFFE7D9BC.toInt(), 0xFF7E8F6B.toInt()), modified = now - 6 * day); versions[plan.id] = mutableListOf(now - day to 4_100_000, now - 4 * day to 3_900_000, now - 11 * day to 3_900_000)
         share(house, "robin", "Robin Lane", true, now - 23 * day); share(plan, "sam", "Sam Patel", false, now - 4 * day)
         add("Rental contract.pdf", house.id, data = ByteArray(310_000), modified = now - 50 * day)
         val trip = add("Our holiday", other, true, modified = now - day)

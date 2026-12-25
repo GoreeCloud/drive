@@ -20,6 +20,9 @@ class AccessTest {
         assertEquals("Robin Lane cannot open anything in House any more.", stopQuestion(a.others[0], a.others[0].ways[0]))
         assertEquals("Sam Patel cannot open it any more.", stopQuestion(a.others[1], a.others[1].ways[0]))
     }
+    @Test fun tipsComeInOrderAndOnlyWhereTheirControlIs() {
+        assertEquals(Tip.New, nextTip(emptySet()) { true }); assertEquals(Tip.Access, nextTip(setOf(Tip.New)) { it == Tip.Access }); assertNull(nextTip(Tip.entries.toSet()) { true }); assertNull(nextTip(emptySet()) { false })
+    }
     @Test fun nobodyElse() { val a = explain(emptyList()); assertEquals("Only you can open this", a.title); assertEquals("You come in here", a.levels.single().note) }
     @Test fun twoWaysAreBothNamed() {
         val a = explain(listOf(robin.copy(permission = "9", role = "view")), "House" to listOf(robin))
