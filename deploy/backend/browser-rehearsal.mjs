@@ -516,6 +516,39 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await click("trash-keep");await until("nothing happened",`!document.getElementById("trash-confirm").open&&document.getElementById("select-count").textContent==="3 selected"`);
   await click("select-purge");await click("trash-purge");
   await until("several items are gone for good",says("3 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
+  // Two folders side by side. Only the real server shows what a copy does to a file with
+  // the same name, to an empty file and to folders inside folders.
+  const paneOf=n=>`document.querySelectorAll(".drive-pane")[${n}]`,paneTitle=n=>`document.getElementById("pair-title-${n}").textContent`,paneList=n=>`[...${paneOf(n)}.querySelectorAll(".drive-name")].map(e=>e.textContent)`;
+  const inPane=(n,name,what)=>evaluate(`[...${paneOf(n)}.querySelectorAll(".drive-entry")].find(e=>e.querySelector(".drive-name").textContent===${JSON.stringify(name)}).querySelector(".drive-${what}").click()`);
+  const wide=on=>on?cdp("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false}):cdp("Emulation.clearDeviceMetricsOverride");
+  const go=async name=>{await enter(name);await until("in "+name,`${title}===${JSON.stringify(name)}&&${ready}`);},up=async name=>{await click("back");await until("up in "+name,`${title}===${JSON.stringify(name)}&&${ready}`);};
+  const folders=async(...names)=>{for(const name of names){await create(name);await until("folder "+name,says("Folder created: "+name));}};
+  await click("go-home");await until("home before two folders",atRoot);await folders("Pair");await go("Pair");await folders("To","From");
+  await go("To");await sendNames(["Plan.txt","Side.txt"]);await until("the older files",says("2 files uploaded and verified."),40);await up("Pair");
+  await go("From");await upload("Plan.txt",6000);await until("the newer one",says("Uploaded and verified: Plan.txt"),40);await sendNames(["Side.txt"]);await until("another one",says("Uploaded and verified: Side.txt"),40);
+  // Drive uploads no empty files, but other programs do.
+  check("an empty one from another program",await evaluate(`(async()=>{
+    const headers={Authorization:${JSON.stringify(bearer)}},get=async path=>(await (await fetch("/graph/v1.0"+path,{headers})).json()).value,e=encodeURIComponent;
+    const home=(await get("/me/drives")).find(d=>d.driveType==="personal");let id=home.root.id;
+    for(const name of ["Pair","From"])id=(await get("/drives/"+e(home.id)+"/items/"+e(id)+"/children")).find(i=>i.name===name).id;
+    return (await fetch("/dav/spaces/"+e(id)+"/Empty.txt",{method:"PUT",headers,body:""})).status;
+  })()`)===201);
+  await click("refresh-folder");await until("it is listed",`(${entries}).join()==="Empty.txt,Plan.txt,Side.txt"&&${ready}`);await folders("Tree");await go("Tree");await sendNames(["One.txt"]);await until("inside",says("Uploaded and verified: One.txt"),40);
+  await folders("Deep");await go("Deep");await upload("Two.bin",2*1024*1024+5);await until("deeper inside",says("Uploaded and verified: Two.bin"),40);await up("Tree");await up("From");
+  await wide(true);await until("two folders are offered",visible("pair-toggle"));await click("pair-toggle");await until("they are there",`${visible("pair")}&&${paneTitle(1)}==="My files"&&${ready}`);
+  for(const name of ["Tree","Empty.txt","Plan.txt"])await inPane(0,name,"check");
+  await inPane(1,"Pair","open");await until("one step to the place",`${paneTitle(1)}==="Pair"&&${ready}`);await inPane(1,"To","open");await until("the place",`${paneTitle(1)}==="To"&&${paneList(1)}.join()==="Plan.txt,Side.txt"&&${ready}`);
+  check("what will happen is said",await evaluate('document.getElementById("pair-note-text").textContent')==="To already has an older Plan.txt. Yours is added as a new version. The older one is kept for 90 days.",await evaluate('document.getElementById("pair-note-text").textContent'));
+  await click("pair-copy");await until("all of it is copied and compared",says("3 items copied to To. What “Plan.txt” had there is kept as an earlier version.",`${paneList(1)}.join()==="Tree,Empty.txt,Plan.txt,Side.txt"&&${paneList(0)}.length===4`),60);
+  await inPane(0,"Tree","check");await until("a folder is not put over another one",`document.getElementById("pair-copy").disabled&&document.getElementById("pair-note-text").textContent==="Tree stays where it is: a folder with this name is already in To."`);await inPane(0,"Tree","check");
+  await inPane(0,"Side.txt","check");await click("pair-move");await until("a move onto a file keeps what was there",says("1 item moved to To. What “Side.txt” had there is kept as an earlier version.",`${paneList(0)}.join()==="Tree,Empty.txt,Plan.txt"`),40);
+  await inPane(0,"Tree","open");await until("the left one goes on",`${paneTitle(0)}==="Tree"&&${ready}`);await inPane(0,"One.txt","check");await click("pair-move");await until("a plain move",says("1 item moved to To.",`${paneList(1)}.includes("One.txt")&&${paneList(0)}.join()==="Deep"`),40);
+  await inPane(1,"Tree","open");await until("without a choice the right one is active",`${paneTitle(1)}==="Tree"&&${title}==="Tree"&&${paneList(1)}.join()==="Deep,One.txt"&&${ready}`);await inPane(1,"Deep","open");await until("the copy is whole",`${paneList(1)}.join()==="Two.bin"&&${ready}`);
+  await click("pair-toggle");await until("one folder again",`${visible("entries")}&&${title}==="Deep"&&(${entries}).join()==="Two.bin"`);await wide(false);
+  await enter("Two.bin");await click("download-plain");await until("the copy has the content",`document.getElementById("download-digest").textContent==="${digestOf(2*1024*1024+5)}"&&${text}?.startsWith("Downloaded ")`,40);await click("download-clear");
+  await up("Tree");await up("To");await versions("Plan.txt","6 KB,20 bytes");await versionsDone();await versions("Side.txt","20 bytes,20 bytes");await versionsDone();
+  await up("Pair");await up("My files");await manage("Pair","delete");await until("the folder for this goes",says("Moved to trash: Pair"));
+  await click("open-trash");await until("in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-1}&&${ready}`);await mark(["Pair","Side.txt"]);await click("select-purge");await click("trash-purge");await until("and gone for good, as before",says("2 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
   // Refused to everyone else, and to nobody at all.
   asked=null;
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");
@@ -608,6 +641,13 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await click("go-shared");await until("bob sees who shares what",`${title}==="Shared with me"&&(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can view"&&${ready}`);
     await enter("For Bob");await until("bob looks inside",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}&&!${visible("new-button")}`);
     await enter("note.txt");await click("download-plain");await until("bob gets the content",`document.getElementById("download-digest").textContent==="${digestOf(4000)}"`);await click("download-clear");
+    // Out of a folder that he may only look at, he can copy but not move.
+    await wide(true);await click("pair-toggle");await until("bob has two folders",`${visible("pair")}&&${paneTitle(0)}==="For Bob"&&${paneTitle(1)}==="My files"&&${ready}`);await inPane(0,"note.txt","check");
+    check("bob may only copy",await evaluate(`${visible("pair-copy")}&&!${visible("pair-move")}&&!${visible("pair-rename")}`));await click("pair-copy");await until("bob has a copy of his own",says("1 item copied to My files.",`${paneList(1)}.includes("note.txt")`),40);
+    await inPane(1,"note.txt","check");await until("nothing can go the other way",'document.getElementById("pair-copy").disabled&&document.getElementById("pair-note-text").textContent==="You can look at For Bob, but not add to it."');
+    await click("pair-toggle");await until("his own folder is open",`${title}==="My files"&&(${entries}).includes("note.txt")&&${ready}`);await manage("note.txt","delete");await until("he deletes his copy",says("Moved to trash: note.txt"));await wide(false);
+    await click("open-trash");await until("his copy is in his trash",says("1 item in the trash."));await evaluate(`document.querySelector('#trash-entries button[aria-label="Delete forever: note.txt"]').click()`);await click("trash-purge");await until("and gone",says("Deleted forever: note.txt",visible("trash-empty")));
+    await click("go-shared");await until("the shared folder again",`${title}==="Shared with me"&&${ready}`);await enter("For Bob");await until("open again",`${title}==="For Bob"&&${ready}`);
     // The entry of a closed dialog is still ahead in the history. Reaching it must not
     // cost a step on the way back.
     await delay(400);await evaluate("history.forward()");await delay(400);
