@@ -29,7 +29,8 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
     val sessions = HashMap<String, Session>()
     /** Rights by item, and how many earlier versions a file has. */
     val rights = HashMap<String, MutableList<JSONObject>>()
-    val versions = HashMap<String, Int>()
+    val versions = HashMap<String, MutableList<Pair<Long, Int>>>()
+    val people = linkedMapOf("person-1" to "Alex Example", "robin" to "Robin Lane", "sam" to "Sam Patel", "ada" to "Ada Berg", "adam" to "Adam Costa")
     val calls = mutableListOf<String>()
     /** Called before each request: may throw IOException, or give the answer itself. */
     var fault: ((HttpAsk) -> HttpAnswer?)? = null
@@ -82,6 +83,7 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
         if (path == "/.well-known/openid-configuration") return json(JSONObject().put("issuer", "$provider/o/drive/").put("authorization_endpoint", "$provider/authorize")
             .put("token_endpoint", "$provider/token").put("revocation_endpoint", "$provider/revoke").put("code_challenge_methods_supported", JSONArray(listOf("S256"))))
         if (path.startsWith("/data/")) return transfer(ask, path)
+        if (path == "/settings.json") return json(JSONObject().put("versionDays", 90))
         if (ask.headers["Authorization"] != "Bearer $access") return empty(401)
         val to = ask.headers["Destination"]?.let { decode(URI(it).rawPath) }
         if (path == "/graph/v1.0/me/drives") return json(list(listOf(
@@ -103,9 +105,21 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
             if (ask.method == "DELETE") return empty(if (list.removeAll { it.getString("id") == m.groupValues[2] }) 204 else 404)
             return json(if (list.isEmpty()) JSONObject() else list(list))
         }
-        Regex("/dav/meta/([^/]+)/v").matchEntire(path)?.let { m ->
-            val id = m.groupValues[1]; if (id !in nodes) return empty(404)
-            return xml("<d:response><d:href>/dav/meta/$id/</d:href></d:response>" + (1..(versions[id] ?: 0)).joinToString("") { "<d:response><d:href>/dav/meta/$id/v/${id.substringAfter('!')}.REV.2026-12-0${it}T10:00:00Z</d:href></d:response>" })
+        if (path == "/graph/v1.0/me") return json(JSONObject().put("id", subject).put("displayName", people[subject]))
+        if (path == "/graph/v1.0/users") { val term = q["\$search"].orEmpty().trim('"').lowercase(); return json(list(people.filter { term in it.value.lowercase() }.map { JSONObject().put("id", it.key).put("displayName", it.value) })) }
+        Regex("/graph/v1beta1/drives/[^/]+/items/([^/]+)/invite").matchEntire(path)?.let { m ->
+            val b = JSONObject(String(ask.body!!)); val who = b.getJSONArray("recipients").getJSONObject(0).getString("objectId"); val n = nodes[m.groupValues[1]] ?: return empty(404)
+            if (rights[n.id].orEmpty().any { it.getJSONObject("grantedToV2").getJSONObject("user").getString("id") == who }) return empty(409)
+            share(n, who, people[who]!!, b.getJSONArray("roles").getString(0) != "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"); return json(JSONObject().put("value", JSONArray()))
+        }
+        Regex("/dav/meta/([^/]+)/v(?:/(.+))?").matchEntire(path)?.let { m ->
+            val n = nodes[m.groupValues[1]] ?: return empty(404); val list = versions.getOrPut(n.id) { mutableListOf() }; fun key(v: Pair<Long, Int>) = n.id.substringAfter('!') + ".REV." + Instant.ofEpochMilli(v.first)
+            if (ask.method == "PROPFIND") return xml("<d:response><d:href>/dav/meta/${n.id}/</d:href></d:response>" + list.joinToString("") { "<d:response><d:href>/dav/meta/${n.id}/v/${key(it)}</d:href><d:propstat><d:prop><d:getcontentlength>${it.second}</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>" })
+            val v = list.find { key(it) == m.groupValues[2] } ?: return empty(404)
+            if (ask.method == "COPY") { list.remove(v); list.add(n.modified to n.data.size); n.data = ByteArray(v.second); n.modified = clock(); return empty(204) }
+            val data = ByteArray(v.second); val head = HttpAnswer(206, mapOf("ETag" to listOf("\"v\""), "OC-FileId" to listOf(n.id), "Content-Range" to listOf("bytes 0-${data.size - 1}/${data.size}"),
+                "OC-Checksum" to listOf("SHA1:" + java.security.MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it) })))
+            ask.stream!!(head)!!.write(data, 0, data.size); return head
         }
         if (path.endsWith("/createUploadSession")) {
             val folder = Regex(".*/items/(.+)/createUploadSession").matchEntire(path)!!.groupValues[1]; val i = JSONObject(String(ask.body!!)).getJSONObject("item")

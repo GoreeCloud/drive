@@ -20,7 +20,10 @@ internal const val MAX_FILE = 2L * 1024 * 1024 * 1024
 private const val MAX_ITEMS = 5000
 private const val MAX_PICTURE = 2 * 1024 * 1024
 private const val TUS = "1.0.0"
-private val EDIT = setOf("fb6c3e19-e378-47e5-b277-9732f9de6e21", "2d00ce52-1fc2-4dbc-8b95-a73b73395f5a")
+private const val EDIT_FOLDER = "fb6c3e19-e378-47e5-b277-9732f9de6e21"
+private const val EDIT_FILE = "2d00ce52-1fc2-4dbc-8b95-a73b73395f5a"
+private val EDIT = setOf(EDIT_FOLDER, EDIT_FILE)
+private val SAVED = Regex("([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]{1,9})?Z(\\.[0-9]{1,6})?")
 private const val VIEW = "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"
 private val PERMISSION = Regex("[A-Za-z0-9_.\$!@:+-]{1,512}")
 private val PAGE = Regex("""\?gc-page-size=200&gc-page-token=([1-9][0-9]{0,3})\.([0-9a-f]{64})""")
@@ -33,9 +36,12 @@ internal val WAITS = listOf(1, 2, 4, 8, 15, 30, 30, 60, 60, 60, 60, 60)
 internal data class Space(val id: String, val name: String, val root: String, val personal: Boolean = false,
     val received: Boolean = false, val edit: Boolean = true, val used: Long? = null, val total: Long? = null)
 internal enum class Kind { Folder, File, Other }
-/** path: names of the folders it is in, if it comes from a list that is not a folder. by: who shares it. */
+/** path: names of the folders it is in, if it comes from a list that is not a folder. by: who shares it. version: an earlier content, not the present one. */
 internal data class Item(val id: String, val space: String, val name: String, val kind: Kind, val size: Long? = null,
-    val modified: Long? = null, val starred: Boolean = false, val path: List<String>? = null, val by: String? = null)
+    val modified: Long? = null, val starred: Boolean = false, val path: List<String>? = null, val by: String? = null, val version: String? = null)
+/** An earlier content of a file, kept since "saved". */
+internal data class Version(val key: String, val saved: Long, val size: Long)
+internal data class Person(val id: String, val name: String)
 internal data class Trashed(val key: String, val name: String, val folder: Boolean, val parents: List<String>, val deleted: Long, val size: Long?)
 internal data class Progress(val done: Long, val total: Long, val waiting: Boolean = false)
 
@@ -57,6 +63,11 @@ private fun name(value: String?): String {
 private fun shownName(value: String?): String = value.orEmpty().take(200)
     .filterNot { it.code < 32 || it.code == 127 || it.code in 0x202a..0x202e || it.code in 0x2066..0x2069 }.trim().ifEmpty { "Someone" }
 private fun time(value: String?): Long? = try { value?.let { OffsetDateTime.parse(it).toInstant().toEpochMilli() } } catch (_: Exception) { null }
+/** An earlier version gets its date in the name, so that it does not look like the present file. */
+internal fun versionName(name: String, saved: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = " (" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT).format(java.time.Instant.ofEpochMilli(saved).atZone(zone)) + ")"
+    val dot = name.lastIndexOf('.'); return if (dot > 0) name.substring(0, dot) + at + name.substring(dot) else name + at
+}
 /** A name that works on every device. Returned in the one form in which Drive stores letters. */
 internal fun portableName(input: String): String {
     val n = Normalizer.normalize(input, Normalizer.Form.NFC)
@@ -236,18 +247,55 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         val answered = change("DELETE", "/graph/v1beta1/drives/${enc(identity(space))}/items/${enc(identity(id, space))}/permissions/${enc(permission)}", gone = true)
         confirm(answered, { rights(space, id) }) { l -> l.none { it.permission == permission } }
     }
-    /** How many earlier contents the server keeps of a file. Null if this person may not see them. */
-    fun earlier(item: Item): Int? {
+    /** Somebody else with an account here, by a part of the name. The server tells no more than the name. */
+    fun findPeople(text: String): List<Person> {
+        val term = Normalizer.normalize(text, Normalizer.Form.NFC).map { if (it in "\"\\" || it.code < 32) ' ' else it }.joinToString("").trim()
+        if (term.length !in 3..200) fail("invalid", "Type at least three letters.")
+        fun person(o: JSONObject) = Person(o.text("id")?.takeIf { PERMISSION.matches(it) } ?: bad(), shownName(o.text("displayName")))
+        val me = person(graph("/graph/v1.0/me") as? JSONObject ?: bad()).id
+        return records(graph("/graph/v1.0/users?%24search=" + enc("\"$term\""))).map(::person).filter { it.id != me }.take(20)
+    }
+    /** Gives a right to one person. What the list says afterwards decides, also if the answer got lost. */
+    fun grant(item: Item, person: String, edit: Boolean) {
+        if (!PERMISSION.matches(person) || item.kind == Kind.Other) bad()
+        val role = if (!edit) VIEW else if (item.kind == Kind.Folder) EDIT_FOLDER else EDIT_FILE
+        val body = JSONObject().put("recipients", JSONArray().put(JSONObject().put("objectId", person).put("@libre.graph.recipient.type", "user"))).put("roles", JSONArray().put(role))
+        val answered = try {
+            val answer = send("POST", "/graph/v1beta1/drives/${enc(item.space)}/items/${enc(item.id)}/invite", mapOf("Content-Type" to "application/json", "Accept" to "application/json"), body.toString().toByteArray())
+            when (answer.status) {
+                200, 201 -> true
+                409 -> fail("conflict", "This person can open it already.")
+                400, 403, 404 -> fail("denied", "You are not allowed to share this, or it is no longer there.")
+                else -> false
+            }
+        } catch (e: DriveFailure) { if (e.code != "network") throw e; false }
+        confirm(answered, { rights(item.space, item.id) }) { l -> l.any { it.id == person && it.role == if (edit) "edit" else "view" } }
+    }
+    /** What the server keeps of a file, the newest first. Null if this person may not see it. */
+    fun earlier(item: Item): List<Version>? {
         val query = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"""
         val answer = send("PROPFIND", "/dav/meta/${enc(item.id)}/v", mapOf("Depth" to "1", "Content-Type" to "application/xml"), query.toByteArray(), read = true)
         if (answer.status in listOf(403, 404)) return null
         if (answer.status != 207) fail("network", "The versions could not be read.")
-        val base = "/dav/meta/${item.id}/"
-        return responses(answer.body).count { r ->
+        val base = "/dav/meta/${item.id}/"; val own = item.id.substringAfter('!') + ".REV."
+        return responses(answer.body).mapNotNull { r ->
             val path = try { URLDecoder.decode(r.text("DAV:", "href").orEmpty().replace("+", "%2B"), "UTF-8") } catch (_: Exception) { bad() }
-            if (path != base && !path.startsWith(base + "v/")) bad()
-            path != base
-        }
+            if (path == base) return@mapNotNull null
+            // The key holds the time at which the content was saved.
+            if (!path.startsWith(base + "v/" + own)) bad()
+            val key = path.removePrefix(base + "v/"); val time = SAVED.matchEntire(key.removePrefix(own)) ?: bad()
+            Version(key, time(time.groupValues[1] + time.groupValues[2] + "Z") ?: bad(), r.text("DAV:", "getcontentlength")?.toLongOrNull()?.takeIf { it >= 0 } ?: bad())
+        }.also { l -> if (l.map { it.key }.toSet().size != l.size) bad() }.sortedByDescending { it.saved }
+    }
+    /** For how many days they are kept. Null: not known, or without an end. */
+    fun versionDays(): Int? = try {
+        val answer = send("GET", "/settings.json", mapOf("Accept" to "application/json"), auth = false, read = true, limit = 1024)
+        if (answer.status == 200) (parseJson(answer) as? JSONObject)?.whole("versionDays")?.takeIf { it in 1..9999 }?.toInt() else null
+    } catch (e: DriveFailure) { if (e.code == "session") throw e; null }
+    /** Sent once. The present content becomes an earlier version. */
+    fun restoreVersion(item: Item, version: Version) {
+        val answered = change("COPY", "/dav/meta/${enc(item.id)}/v/${enc(version.key)}")
+        confirm(answered, { earlier(item) ?: bad() }) { l -> l.none { it.key == version.key } }
     }
     /** File names in and below a folder. "limited" if not everything was looked at. */
     fun search(space: String, folder: String, text: String): Pair<List<Item>, Boolean> {
@@ -381,24 +429,28 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         val size = item.size ?: bad()
         if (size > MAX_FILE) fail("invalid", "Files over 2 GB cannot be downloaded here.")
         val sum = Adler32()
+        // An earlier version has no checksum of its own to ask for; the server names it with the content.
+        val sha = if (item.version == null) null else java.security.MessageDigest.getInstance("SHA-1")
+        var stated: String? = null
+        val source = if (item.version == null) "/dav/spaces/${enc(item.id)}" else "/dav/meta/${enc(item.id)}/v/${enc(item.version)}"
         var done = 0L
         var version: String? = null
         val patience = Patience { progress(Progress(done, size, true)) }
         while (done < size) try {
             val headers = mapOf("Range" to "bytes=$done-${size - 1}") + version?.let { mapOf("If-Range" to it, "If-Match" to it) }.orEmpty()
             val start = done
-            val answer = send("GET", "/dav/spaces/${enc(item.id)}", headers, stream = { head ->
+            val answer = send("GET", source, headers, stream = { head ->
                 if (head.status != 206) null else {
                     val tag = head.header("ETag")
                     if (head.header("OC-FileId") != item.id || head.header("Content-Range") != "bytes $start-${size - 1}/$size" ||
                         tag == null || version != null && tag != version) fail("stale", "The file changed. Open its folder again and repeat the download.")
-                    version = tag
+                    version = tag; if (stated == null) stated = head.header("OC-Checksum")?.takeIf { it.startsWith("SHA1:") }?.removePrefix("SHA1:")
                     object : OutputStream() {
                         override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
                         override fun write(b: ByteArray, off: Int, len: Int) {
                             if (done + len > size) fail("stale", "The file changed. Open its folder again and repeat the download.")
                             try { out.write(b, off, len) } catch (e: IOException) { fail("storage", "The file could not be saved on this phone. There may not be enough space.", e) }
-                            sum.update(b, off, len); done += len; patience.progress(); progress(Progress(done, size))
+                            sum.update(b, off, len); sha?.update(b, off, len); done += len; patience.progress(); progress(Progress(done, size))
                         }
                     }
                 }
@@ -414,6 +466,7 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
             if (e.code != "network" || done > 0 && version?.startsWith("\"") != true) throw e
             patience.wait(e)
         }
+        if (sha != null) { if (stated != null && stated != sha.digest().joinToString("") { "%02x".format(it) }) fail("integrity", "The downloaded version is damaged. Download it again."); return }
         // Without a stored checksum there is nothing to compare with.
         val stored = if (size == 0L) null else try { checksum(item.id) } catch (e: DriveFailure) { if (e.code == "session") throw e; null }
         if (stored != null && stored != "%08x".format(sum.value)) fail("integrity", "The downloaded file is damaged. Download it again.")

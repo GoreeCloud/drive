@@ -124,7 +124,9 @@ private sealed interface Ask {
     LaunchedEffect(place) { searching = false }
     val tabs = remember { Tab.entries.map { t -> GoreeDestination(t.name, t.label) { Sign(when (t) { Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }) } } }
     // The bar keeps its place at the bottom. Without this it would ride up and down on the keyboard.
-    GoreeAdaptiveNavigation(tabs, place.tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null) Modifier.clearAndSetSemantics { } else Modifier)) {
+    val places = remember { TipPlaces() }
+    CompositionLocalProvider(LocalTips provides places) {
+    GoreeAdaptiveNavigation(tabs, place.tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null || model.guide <= GUIDE_STEPS) Modifier.clearAndSetSemantics { } else Modifier)) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Top(model, searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
@@ -133,7 +135,7 @@ private sealed interface Ask {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.End) {
                 val moving = model.moving
                 if (moving == null && !searching && model.canAdd && model.found == null && model.ready && place.tab != Tab.Trash)
-                    ExtendedFloatingActionButton(onClick = { ask = Ask.New }, icon = { Sign(Glyph.plus, label = "New: add files or a folder") }, text = { Text("New", fontWeight = FontWeight.SemiBold) })
+                    ExtendedFloatingActionButton(onClick = { ask = Ask.New }, modifier = Modifier.tip(Tip.New, model::tipSeen), icon = { Sign(Glyph.plus, label = "New: add files or a folder") }, text = { Text("New", fontWeight = FontWeight.SemiBold) })
                 Notice(model)
                 TransferBar(model) { ask = Ask.Transfers }
                 if (moving != null) MoveBar(model, moving)
@@ -163,7 +165,9 @@ private sealed interface Ask {
         Ask.Account -> AccountSheet(model, doors, close) { ask = it }
         Ask.Report -> ReportSheet(doors, close)
     }
-    if (!model.welcomed) Welcome(model, doors)
+    Tips(model, places, calm = ask == null && !searching && model.moving == null && model.working.isEmpty() && model.message == null && model.guide > GUIDE_STEPS && model.ready)
+    if (model.guide <= GUIDE_STEPS) Guide(model, doors)
+    }
 }
 @Composable private fun Top(model: DriveModel, searching: Boolean, search: (Boolean) -> Unit, ask: (Ask) -> Unit) {
     val place = model.place
@@ -238,13 +242,13 @@ private sealed interface Ask {
                         else -> null
                     }
                     Line(i.name, fileType(i.name, i.kind == Kind.Folder), listOfNotNull(where, i.size?.takeIf { i.kind == Kind.File }?.let(::formatSize), i.modified?.let(::shortDate)).joinToString("  ·  "), model, i,
-                        enabled = i.kind != Kind.Other, onMore = { ask(Ask.Menu(i)) }) { if (i.kind == Kind.Folder) model.enter(i, found != null) else if (model.moving == null) model.open(i) }
+                        enabled = i.kind != Kind.Other, tip = i.id == (found?.first ?: model.items).firstOrNull()?.id, onMore = { ask(Ask.Menu(i)) }) { if (i.kind == Kind.Folder) model.enter(i, found != null) else if (model.moving == null) model.open(i) }
                 }
             }
         }
     }
 }
-@Composable private fun Line(name: String, type: FileType, detail: String, model: DriveModel? = null, item: Item? = null, enabled: Boolean = true, onMore: () -> Unit, onOpen: () -> Unit) {
+@Composable private fun Line(name: String, type: FileType, detail: String, model: DriveModel? = null, item: Item? = null, enabled: Boolean = true, tip: Boolean = false, onMore: () -> Unit, onOpen: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(enabled, onLongClickLabel = "Show actions", onLongClick = onMore, onClick = onOpen).heightIn(min = 64.dp).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item?.id, item?.modified) { value = if (model != null && item != null && hasPicture(item)) model.picture(item)?.asImageBitmap() else null }
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (type == FileType.Folder) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
@@ -255,7 +259,7 @@ private sealed interface Ask {
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (item?.starred == true) Sign(Glyph.starred, 18.dp, MaterialTheme.colorScheme.primary, "Starred")
-        if (enabled) IconButton(onMore) { Sign(Glyph.more, label = "Actions for $name") }
+        if (enabled) IconButton(onMore, if (tip && model != null) Modifier.tip(Tip.More, model::tipSeen) else Modifier) { Sign(Glyph.more, label = "Actions for $name") }
     }
 }
 @Composable private fun Blank(glyph: androidx.compose.ui.graphics.vector.ImageVector, title: String, hint: String, action: @Composable () -> Unit = {}) =
@@ -306,8 +310,8 @@ internal fun shortDate(time: Long): String {
             shape = RoundedCornerShape(16.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (ready) done(value.text.trim()) }))
     })
 }
-@Composable internal fun Confirm(title: String, text: String, action: String, close: () -> Unit, keep: String = "Cancel", done: () -> Unit) =
-    AlertDialog(close, { TextButton(done, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(action) } }, dismissButton = { TextButton(close) { Text(keep) } }, title = { Text(title) }, text = { Text(text) })
+@Composable internal fun Confirm(title: String, text: String, action: String, close: () -> Unit, keep: String = "Cancel", danger: Boolean = true, done: () -> Unit) =
+    AlertDialog(close, { TextButton(done, colors = ButtonDefaults.textButtonColors(contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)) { Text(action) } }, dismissButton = { TextButton(close) { Text(keep) } }, title = { Text(title) }, text = { Text(text) })
 
 // Bars above the list --------------------------------------------------------------------
 
@@ -385,7 +389,8 @@ private fun percent(p: Progress) = if (p.total > 0) (p.done * 100 / p.total).toI
         GoreeSettingsAction("Help and source code", { doors.browser("https://github.com/GoreeCloud/drive") }, icon = { Sign(Glyph.open) })
         GoreeSettingsAction("Security problems", { doors.browser("https://github.com/GoreeCloud/drive/blob/main/SECURITY.md") }, icon = { Sign(Glyph.shield) }, description = "How to report one without making it public.")
         Head("Account")
-        GoreeSettingsAction("Show the welcome tips", { close(); model.welcome(false) }, icon = { Sign(Glyph.star) })
+        GoreeSettingsAction("Setup guide", { close(); model.guideAt(1) }, icon = { Sign(Glyph.info) }, description = "Changes no file and no other setting.")
+        GoreeSettingsAction("Show the tips again", { close(); model.tipsAgain() }, icon = { Sign(Glyph.star) })
         GoreeSettingsAction("Sign out", { close(); model.signOut() }, icon = { Sign(Glyph.leave) }, description = "Copies that were opened are removed from this phone.")
         Text("GoreeCloud Drive ${BuildConfig.VERSION_NAME}", Modifier.padding(vertical = 20.dp).navigationBarsPadding(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -408,26 +413,3 @@ private fun percent(p: Progress) = if (p.total > 0) (p.done * 100 / p.total).toI
 }
 internal fun report(what: String, wanted: String, details: Boolean): String = listOfNotNull("Problem in GoreeCloud Drive for Android", "What happened:\n" + what.trim(),
     wanted.trim().ifEmpty { null }?.let { "Expected:\n$it" }, if (details) "Drive ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), Android ${android.os.Build.VERSION.RELEASE} (${android.os.Build.VERSION.SDK_INT})" else null).joinToString("\n\n")
-@Composable private fun Welcome(model: DriveModel, doors: Doors) {
-    var step by rememberSaveable { mutableIntStateOf(0) }
-    val done = { model.welcome(true) }
-    GoreeExpressiveBottomSheet(listOf("Welcome to Drive", "Everything has a menu", "Private from the start")[step], "Skip", done) {
-        // The row with Back and Next keeps its place. Only what is above it scrolls.
-        Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
-            Box(Modifier.fillMaxWidth().height(if (step == 2) 76.dp else 170.dp).padding(bottom = 20.dp), Alignment.Center) {
-                when (step) { 0 -> Artwork(Modifier.fillMaxSize()); 1 -> Sign(Glyph.more, 84.dp, MaterialTheme.colorScheme.primary); else -> Sign(Glyph.shield, 52.dp, MaterialTheme.colorScheme.primary) }
-            }
-            when (step) {
-                0 -> Text("Your files are the same here and in the browser. Use New to add files or a folder.")
-                1 -> Text("Tap ⋮ next to a file, or hold it, to save it to the phone, star, rename or move it. What you delete stays in the trash until you delete it there.")
-                else -> { Text("Drive shows private files, so screenshots start blocked. You can change this now or later in the settings."); Spacer(Modifier.height(16.dp)); GoreeScreenshotSettings(doors.screenshots) }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp).navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
-            Text("${step + 1} of 3", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (step > 0) TextButton({ step-- }) { Text("Back") }
-            Spacer(Modifier.width(8.dp))
-            GoreeExpressiveButton(if (step == 2) "Start" else "Next", { if (step == 2) done() else step++ })
-        }
-    }
-}

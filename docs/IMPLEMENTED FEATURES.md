@@ -12,7 +12,7 @@ client in Chromium with made-up accounts and files.
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
 | Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
-| Android | Daily work with own files, version 0.3.0-dev. Tested on one phone with made-up files, not yet with a real account |
+| Android | Daily work with own files, version 0.4.0-dev, with sharing, earlier versions, a setup guide and tips. Tested on one phone with made-up files; signed in there with a real account, daily use not recorded yet |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 
@@ -27,6 +27,7 @@ client in Chromium with made-up accounts and files.
 | Download of a folder or several items as one ZIP file | 2 GB, 2,000 files and 2,000 folders together. The page has to stay open | Rehearsal, Chromium and Firefox, unpacked with Python |
 | Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
 | Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
+| Setup guide at the first sign-in, and three tips at their real controls. Both can be skipped and seen again | Kept in the browser, for each account | Rehearsal with real sign-ins, unit tests, Chromium with keyboard, phone and dark |
 | **Details** of a file or folder, and **Who can open this** with the reason for each person and an end to it | Own spaces, 32 folders deep. Not who changed a file, and not if it is in a backup | Rehearsal with two people, unit tests, Chromium |
 | Sharing with single people who can view or change; **Shared** page with both directions | People who signed in once. No end date, groups or links | Rehearsal with two people, unit tests, Chromium and Firefox |
 | New versions of a file; list, download and restore of earlier ones | Same kind of file. Only owners and managers see versions. Deleted after the number of days that the operator sets, or kept | Rehearsal, also after a backup was restored; driver and unit tests; Chromium and Firefox |

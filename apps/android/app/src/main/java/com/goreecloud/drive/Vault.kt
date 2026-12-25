@@ -71,7 +71,11 @@ internal class Choices(context: Context) {
     var order: Order
         get() = Order.entries.getOrElse(store.getInt("order", 0)) { Order.Name }
         set(value) = store.edit().putInt("order", value.ordinal).apply()
-    var welcomed: Boolean
-        get() = store.getBoolean("welcomed", false)
-        set(value) = store.edit().putBoolean("welcomed", value).apply()
+    /** The step of the setup guide that comes next. Above the last one it is finished. An interrupted guide goes on there. */
+    var guide: Int
+        get() = store.getInt("guide", 1)
+        set(value) = store.edit().putInt("guide", value).apply()
+    var tips: Set<Tip>
+        get() = store.getString("tips", null).orEmpty().split(' ').mapNotNull { n -> Tip.entries.find { it.name == n } }.toSet()
+        set(value) = store.edit().putString("tips", value.joinToString(" ") { it.name }).apply()
 }

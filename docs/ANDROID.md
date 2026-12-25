@@ -14,15 +14,17 @@ It is a development version. There is no release.
 | Staying signed in | The session renews itself and survives closing the app and restarting the phone | As long as the provider allows. Signing out also ends it at the provider |
 | Files | Folders, sorting, search by name in the open folder and below, previews of pictures | 5,000 items per folder; 64 folders and 200 results per search |
 | Lists | My files, Recent, Starred, Shared, Trash | 100 recent files, 500 starred items |
-| Details | Picture, last change, number of earlier versions, size, and where an item is | Not who changed it. Earlier versions are counted, not listed yet |
+| Details | Picture, last change, number of earlier versions, size, and where an item is | Not who changed it |
+| Earlier versions | A list with time and size. Save one as a copy with its date in the name, or restore it after a question; what the file had is kept | Kept as long as the server is set to |
 | Who can open this | Each person, on which folder they come in, since when, and an end to that share after a question | Own spaces, 32 folders deep |
+| Share with someone | Find a person by name and let them view or change a file or folder | People who have signed in to this Drive once. No open links, no groups |
+| First use | A setup guide of three steps, which goes on where it was interrupted, and three tips at their real controls. Both can be skipped, and seen again from **Account and settings** | Kept on the phone |
 | Changes | New folder, rename, move, star, trash, restore, delete forever | Within one space, one item at a time. Nothing is replaced |
 | Upload | Up to 200 files at once from any app that offers files; continues after a lost connection | 2 GiB per file. The app has to stay open |
 | Save to phone, open with another app | Continues after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open |
 
-Not in the app yet: sharing with someone new, opening earlier versions, ZIP downloads, selecting
-several items, files without a connection, transfers in the background. The web
-client has the first four. Backing up the photos of a phone is not planned for Drive; it
+Not in the app yet: ZIP downloads, selecting several items, files without a connection,
+transfers in the background. The web client has the first two. Backing up the photos of a phone is not planned for Drive; it
 belongs to GoreeCloud Photos.
 
 ## Sign-in and what is stored
@@ -93,5 +95,7 @@ without a server. Release builds do not contain it.
 | Screens on a phone with Android 17 (API 37) and made-up files: light, dark, landscape, large text, no connection | Looked at |
 | On that phone: upload through Android's picker, rename, save back; 25 MB identical | Passed |
 | Screenshots blocked on that phone | The picture is black |
-| Sign-in on a phone with a real account | Not done |
+| Client against the real server, December 25: finding a person, sharing to view, saving an earlier version, restoring one while the answer is lost | Passed |
+| Setup guide, tips, sharing and earlier versions on that phone, December 25: interrupted and resumed, light and dark, landscape, large text | Looked at |
+| Sign-in on a phone with a real account | Done. Daily use is not recorded yet |
 | Screen reader, tablets, Android 8 to 16 | Not done |
