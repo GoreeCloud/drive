@@ -131,8 +131,9 @@ try{
   await evaluate('document.querySelectorAll("#lens-people .drive-stop")[1].click()');
   assert.deepEqual(await evaluate(`[${text("stop-title")},${text("stop-text")},document.activeElement.id]`),["Stop sharing this file with Sam Patel?","After this, Sam Patel cannot open it any more.","stop-keep"]);
   await shot("stop-wide");
-  await click("stop-keep");assert.equal(rights.get(S+"!plan").length,1);
-  await evaluate('document.querySelectorAll("#lens-people .drive-stop")[1].click()');await click("stop-run");
+  // Asked again at once: the end of the first question must not take the second one along.
+  await evaluate('document.getElementById("stop-keep").click();document.querySelectorAll("#lens-people .drive-stop")[1].click()');await delay(150);
+  assert.equal(rights.get(S+"!plan").length,1);assert.equal(await evaluate('document.getElementById("stop-dialog").open'),true);await click("stop-run");
   await until("sam is out",`(${people}).length===2&&(${levels})[2]==="Floor plan.pdf: Adds nobody"&&${text("graph-status")}==="Sam Patel cannot open it any more."`);
   assert.equal(rights.get(S+"!plan").length,0);
   await evaluate('document.querySelector("#lens-people .drive-stop").click()');assert.equal(await evaluate(text("stop-text")),"After this, Robin Lane cannot open anything in House any more.");await click("stop-run");

@@ -143,7 +143,8 @@ export function createDetails({$,host}){
     host.openDialog("stop-dialog");$("stop-keep").focus();
   }
   $("stop-keep").addEventListener("click",()=>$("stop-dialog").close());
-  $("stop-dialog").addEventListener("close",()=>{stopping=null;});
+  // This comes a moment after the closing. By then the next question may be open.
+  $("stop-dialog").addEventListener("close",()=>{if(!$("stop-dialog").open)stopping=null;});
   $("stop-run").addEventListener("click",async()=>{
     const wanted=stopping;if(!wanted)return;
     $("stop-dialog").close();
