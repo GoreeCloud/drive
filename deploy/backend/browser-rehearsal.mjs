@@ -81,8 +81,9 @@ try{
   const click=element=>evaluate(`document.getElementById("${element}").click()`);
   const speed=(uploadThroughput)=>cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput});
   const folderName="From the browser",fileName="R\u00e9sum\u00e9.bin";
-  // Only a mark that this tab was signed in, no token and no name.
-  const stored='localStorage.length===0&&document.cookie===""&&JSON.stringify({...sessionStorage})===\'{"drive-returning":"1"}\'';
+  // Only a mark that this tab was signed in, no token and no name; and which steps of the
+  // guide and which tips an account saw, without naming the account.
+  const stored='Object.entries(localStorage).every(([k,v])=>/^drive-first-(guide|tips)-[0-9a-f]{12}$/.test(k)&&/^[a-z0-9 ]*$/.test(v))&&document.cookie===""&&JSON.stringify({...sessionStorage})===\'{"drive-returning":"1"}\'';
   // Earlier versions of a file: what the dialog lists, and a new version of a file.
   const versions=async(name,sizes)=>{await manage(name,"versions");await until("versions of "+name,`document.getElementById("versions-dialog").open&&!document.getElementById("versions-dialog").hasAttribute("aria-busy")&&[...document.querySelectorAll("#versions-list .drive-quiet")].map(e=>e.textContent).join()==="Present version · "+${JSON.stringify(sizes)}`);};
   const versionPress=(n,what)=>evaluate(`document.querySelectorAll("#versions-list li")[${n}].querySelector('button[aria-label^="${what}"]').click()`);
@@ -106,6 +107,7 @@ try{
     await until("start page offers sign-in",visible("signin"));
     await signIn("alice","alice");
     await until("the created folder is still there",`(${entries}).includes("${folderName}")&&${ready}`);
+    await until("a new browser shows the guide",'document.getElementById("guide").open');await click("guide-skip");await click("show-tips");await delay(700);await click("tip-off");
     await enter(folderName);
     await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
     await downloadAndCompare("recovered");
@@ -159,7 +161,18 @@ try{
   await signIn("alice","alice");
   await until("alice opens her files at once",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}`);
   check("address holds no code",await evaluate("location.href")===app);
-  check("nothing is stored in the browser",await evaluate(stored));
+  check("nothing is stored in the browser",await evaluate(stored+"&&localStorage.length===0"));
+  const atStep=n=>`document.getElementById("guide").open&&document.getElementById("guide").dataset.at==="${n}"`;
+  await until("the setup guide opens by itself",atStep(1));
+  await click("guide-next");await until("the second step",atStep(2));await click("guide-next");await until("the third step",atStep(3));
+  // Interrupted: the guide goes on where it was.
+  await evaluate("location.reload()");
+  await until("after a reload the provider is asked",`location.origin==="${provider}"&&!!document.querySelector('button[value="alice"]')`);await evaluate(`document.querySelector('button[value="alice"]').click()`);
+  await until("the guide goes on at the third step",`${title}==="My files"&&${ready}&&${atStep(3)}`);
+  await click("guide-next");await until("the last step",atStep(4));await click("guide-next");await until("the guide is finished",'!document.getElementById("guide").open');
+  await until("the first tip is at New",'document.getElementById("tip").matches(":popover-open")&&document.getElementById("new-button").getAttribute("aria-describedby")==="tip-text"');
+  await click("tip-off");await delay(800);check("no more tips",!await evaluate('document.getElementById("tip").matches(":popover-open")'));
+  check("what was seen does not name the account",await evaluate(stored+"&&localStorage.length===2"));
   check("history holds no code",!(await cdp("Page.getNavigationHistory")).entries.some(e=>e.url.startsWith(app+"?")));
   check("the used space is shown",await evaluate(`/ of 300 MB used$/.test(document.querySelector(".drive-side .drive-quota p").textContent)&&${visible("go-home")}&&${visible("open-trash")}`),await evaluate('document.querySelector(".drive-side .drive-quota").textContent'));
   await enter("folder");
@@ -426,6 +439,7 @@ try{
   await click("disconnect");
   await until("alice signs out",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
   await signIn("alice","alice");
+  await delay(400);check("alice sees no guide again",!await evaluate('document.getElementById("guide").open'));
   await until("alice is back",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}&&document.querySelectorAll("#entries .drive-star").length===1`);
   for(let i=0;i<30&&!await evaluate(`${title}==="Starred"&&(${entries}).join()==="folder,Photo.png"`);i++){await click("go-starred");await delay(700);}
   await until("the stars are still there after signing out",`${title}==="Starred"&&(${entries}).join()==="folder,Photo.png"&&${ready}`);
@@ -519,6 +533,8 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
 
   await signIn("bob","bob");
   await until("bob sees his own files",`${title}==="My files"&&(${entries}).length===0&&${ready}`);
+  await until("bob sees the guide too",'document.getElementById("guide").open');await click("guide-skip");
+  await click("show-tips");await until("and a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");
   // The provider still knows him, so a reload does not ask for a tap in Drive.
   await cdp("Page.reload");
   await until("a reload leads back to the provider",`location.origin==="${provider}"&&!!document.querySelector('button[value="bob"]')`);
@@ -540,9 +556,15 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await until("bob signs out",`${visible("signin")}&&${text}==="Not signed in."&&(${entries}).length===0`);
 
   // Sharing. Each of them signs in again and again, as the other one changes something.
+  // Whoever signs in here for the first time sees the setup guide, and nobody twice.
+  const guide='document.getElementById("guide").open',met=new Set(["alice","bob"]);
   const change=async(user,action)=>{
     await signIn(user,user);
-    if(await until(user+" opens Drive",`${title}==="My files"&&${ready}`))await action();
+    if(await until(user+" opens Drive",`${title}==="My files"&&${ready}`)){
+      if(met.has(user)){await delay(400);check(user+" sees no guide again",!await evaluate(guide));}
+      else{met.add(user);await until(user+" sees the guide",guide);await click("guide-skip");await click("show-tips");await until(user+" sees a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");}
+      await action();
+    }
     await click("disconnect");await until(user+" leaves",`${visible("signin")}&&${text}==="Not signed in."`);
   };
   const make=async name=>{await evaluate(`document.getElementById("new-folder-name").value=${JSON.stringify(name)};document.getElementById("folder-create-form").requestSubmit()`);await until("folder "+name,`(${entries}).includes("${name}")&&${ready}`);};

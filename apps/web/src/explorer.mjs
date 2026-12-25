@@ -13,6 +13,7 @@ import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSign
 import {fileType,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
 import {createPictures,hasPicture} from "./pictures.mjs";
 import {createDetails} from "./details.mjs";
+import {createGuide} from "./guide.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
 import {versionName,sameKind,versionDays} from "./versions.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
@@ -79,7 +80,7 @@ const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
 const DIALOGS=["folder-dialog","rename-dialog","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","account-menu"];
-const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(details.over()?"lens":selecting?"select-bar":undefined);
+const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
 // Back button of a phone closes it instead of leaving the folder or the page.
 function overlayChanged(){
@@ -200,6 +201,7 @@ function showView(){
   $("view-toggle").setAttribute("aria-label",label);$("view-toggle").title=label;
   $("entries-head").hidden=gridView||!space||trashOpen||!$("entries").children.length;
 }
+const setTiles=on=>{if(gridView!==on)$("view-toggle").click();};
 $("view-toggle").addEventListener("click",()=>{
   gridView=!gridView;if(renderEntry&&!busy)repaint();else showView();
   try{gridView?localStorage.setItem("drive-view","grid"):localStorage.removeItem("drive-view");}catch{}
@@ -247,7 +249,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   clearDownload();clearSubtree();folderColors.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;clearTrash();closeDialog("folder-dialog");
   for(const id of ["account-menu","new-menu","item-menu"])if($(id).matches(":popover-open"))$(id).hidePopover();
-  details.reset();
+  details.reset();guide.reset();
   generation++; client?.close(); client=null; stack=[];space=home=null;others=0;busy=false;views=new Map();at=null;
   $("entries").replaceChildren(); $("files-title").textContent="My files";renderPath();showQuota();showAccount();
   $("file-panel").hidden=true; showEntrance();
@@ -311,7 +313,7 @@ async function start(){
   }
   if(!signIn){status("Sign-in is not available here.","negative");return;}
   $("signin").disabled=true;status("Signing in…");
-  try{account=await completeSignIn(signIn,response);rememberSession();openSession(account.accessToken,{accountWrites:true});scheduleRenewal();}
+  try{account=await completeSignIn(signIn,response);rememberSession();openSession(account.accessToken,{accountWrites:true});scheduleRenewal();guide.welcome(account.subject);}
   catch(error){$("signin").disabled=false;status(error.message,"negative");}
 }
 async function goToSignIn(){
@@ -350,6 +352,7 @@ function controls() {
   if(pending)for(const id of ["refresh-folder","new-button","subtree-run"])$(id).disabled=true;
   manageControls(locked);selectionControls(locked);
   details.controls(!!client&&!trashOpen&&!!(space||collection)&&!!stackOrList(),locked);
+  guide.look();
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
   for(const id of ["download-plain","download-hash","download-verify","download-resume"])$(id).disabled=busy;
@@ -374,7 +377,7 @@ addEventListener("popstate",async event=>{
   if(!client||!at||!target)return;
   if(target.view===at.view){
     at=target;
-    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="select-bar")endSelection();else $(open).hidePopover();}
+    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="guide"){if(guide.back())overlayChanged();}else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="select-bar")endSelection();else $(open).hidePopover();}
     if(!open)overlayChanged();
     return;
   }
@@ -1051,7 +1054,7 @@ const details=createDetails({$,host:{
   open:record=>{const run=record&&actionOf(record);if(!run)return;if(record.kind==="folder"&&details.over())details.close();run();},
   share:record=>{if(record)openShare(record);},versions:record=>openVersions(record),download:record=>{if(record)downloadTogether([record]);},star:record=>{if(record)switchStar(record);},
   menu:(button,record,event)=>{if(record)openMenu(button,record,actionOf(record),event);},
-  openDialog:id=>openDialog(id),
+  openDialog:id=>openDialog(id),changed:()=>guide.look(),
   // Null: it was not tried. The list of the server decides what is true afterwards.
   async change(progress,action,done){
     if(busy||!client||pendingUpload()){status("Wait until the current work is finished.","negative");return null;}
@@ -1070,6 +1073,15 @@ const details=createDetails({$,host:{
   // Only what is inside the panel can be reached and seen while it lies over the page.
   overlay:on=>{const home=on?$("lens"):document.body;for(const id of ["item-menu","toast"])home.append($(id));overlayChanged();},
 }});
+// The setup guide and the tips.
+const guide=createGuide({$,store:()=>localStorage,host:{
+  tiles:()=>gridView,setTiles,still:subject=>account?.subject===subject,overlay:()=>overlayChanged(),
+  calm:()=>!!client&&!busy&&!pendingUpload()&&!selecting&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!$("toast").hasAttribute("data-show"),
+  focus:()=>{if(!$("file-panel").hidden)$("files-title").focus({preventScroll:true});},
+  choose:folder=>{if(!busy&&!pendingUpload()&&client?.canUpload(space?.id,stack.at(-1)?.id))$(folder?"upload-folder":"upload-file").click();else status("Open one of your folders first, then use New.");},
+}});
+$("show-guide").addEventListener("click",()=>{$("account-menu").hidePopover();guide.replayGuide();});
+$("show-tips").addEventListener("click",()=>{$("account-menu").hidePopover();guide.replayTips();});
 // The list behind the dialog still shows the file as it was.
 function reloadAfter(last){if(last?.changed&&!busy&&client){if(collection)showCollection(collection);else if(space)showFolder();}}
 $("versions-dialog").addEventListener("close",()=>{const last=versions;versions=null;$("versions-list").replaceChildren();last?.stop.abort();reloadAfter(last);});
@@ -1370,7 +1382,7 @@ $("upload-folder").addEventListener("change",()=>{
 // A file dropped beside the page would otherwise replace it and end the session.
 const holdsFiles=event=>[...event.dataTransfer?.types??[]].includes("Files");
 const mayDrop=()=>!busy&&!pendingUpload()&&!!client?.canUpload(space?.id,stack.at(-1)?.id);
-const markDrop=on=>{$("file-panel").toggleAttribute("data-drop",on);};
+const markDrop=on=>{for(const id of ["file-panel","guide"])$(id).toggleAttribute("data-drop",on);};
 addEventListener("dragover",event=>{
   if(!holdsFiles(event))return;
   event.preventDefault();const ok=mayDrop();event.dataTransfer.dropEffect=ok?"copy":"none";markDrop(ok);
@@ -1379,6 +1391,7 @@ addEventListener("dragleave",event=>{if(!event.relatedTarget)markDrop(false);});
 addEventListener("drop",event=>{
   if(!holdsFiles(event))return;
   event.preventDefault();markDrop(false);if(!mayDrop())return;
+  guide.finish();
   // The entries are only available during the event, their content later.
   const dropped=[...event.dataTransfer.items].filter(item=>item.kind==="file").map(item=>item.webkitGetAsEntry?.()??item.getAsFile()).filter(Boolean);
   takeDropped(dropped);
