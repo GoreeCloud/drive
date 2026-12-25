@@ -75,6 +75,28 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 - The browser keeps the step and the tips that were seen, for each account under the
   start of a fingerprint. The account is not named, and nothing is sent.
 
+## Two folders side by side
+
+A button above the files shows a second folder beside the open one, on pages at least
+1,100 pixels wide.
+
+- The side with the dot is the active one. New, uploads and the search belong to it.
+- Items are chosen on one side at a time and go to the other one. While something is
+  chosen, the other side can be browsed for the right place. Without a choice, using a
+  side makes it the active one.
+- **Copy.** A file with the same name there gets the content as a new version, so the
+  content before is kept as an earlier version. The page says so first, and afterwards
+  whether it found that version. Nothing is put over a folder with the same name,
+  because the server would delete that folder.
+- **Move** works within a space. Onto a file with the same name, the content goes as a
+  new version, and the item goes to the trash as soon as that is certain.
+- The answer of the server is not enough, because it can skip parts of a folder. The
+  copy is read again and compared by names and sizes. If a part is missing, it is said.
+- One item may hold 2 GB, 2,000 files and folders, and 64 levels. Folders from others
+  can be a source, and a destination if the person may change them.
+- Back returns to the step before, on both sides. The view is not remembered after a
+  reload.
+
 ## Sharing
 
 - People are found by at least three letters of their name. The server knows only
@@ -161,8 +183,8 @@ drive inside.
 
 ## Tests
 
-`apps/web/test/browser-smoke.mjs` and `details-smoke.mjs` check the page in Chromium
-with made-up data.
+`browser-smoke.mjs`, `details-smoke.mjs` and `pair-smoke.mjs` in `apps/web/test` check the
+page in Chromium with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
 that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real

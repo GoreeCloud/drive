@@ -9,6 +9,8 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 25, 2026 | Web client: **Two folders side by side**, with copying and moving from one to the other. A file with the same name gets a new version, and what it had is kept. Copies are compared afterwards. |
+| December 25, 2026 | Web client: a single request that is lost while the page opens no longer leaves it without a way to sign in. |
 | December 25, 2026 | Android 0.4.0-dev: **Share with someone** and **Earlier versions**, which can be saved as a copy or restored. A new setup guide and three tips replace the welcome steps. |
 | December 25, 2026 | Web client: a setup guide at the first sign-in, and tips at the controls they are about. Both can be skipped, and seen again from the account menu. |
 | December 25, 2026 | Takes over the current GoreeCloud UI (8288795). Its new sidebar for phones is not used: on a phone, Drive has its bar at the bottom. |

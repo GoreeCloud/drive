@@ -118,6 +118,7 @@
 <div class="drive-tools">
 <button class="gc-button gc-button--quiet gc-button--icon" id="select-start" type="button" aria-label="Select items" title="Select items" hidden><span data-icon="select"></span></button>
 <button class="gc-button gc-button--quiet gc-button--icon" id="view-toggle" type="button"></button>
+<button class="gc-button gc-button--quiet gc-button--icon" id="pair-toggle" type="button" aria-label="Two folders side by side" title="Two folders side by side" aria-pressed="false" hidden><span data-icon="panes"></span></button>
 <button class="gc-button gc-button--quiet gc-button--icon" id="lens-toggle" type="button" aria-label="Details" title="Details" aria-pressed="false" hidden><span data-icon="info"></span></button>
 <button class="gc-button gc-button--quiet gc-button--icon" type="button" id="refresh-folder" aria-label="Refresh" title="Refresh" hidden><span data-icon="sync"></span></button>
 </div>
@@ -143,6 +144,13 @@
 <div class="drive-trashbar"><p class="drive-quiet">Items stay here, and take up space, until you delete them forever.</p><button id="trash-all" class="gc-button gc-button--outline gc-button--round" type="button" hidden>Empty trash</button></div>
 <div id="trash-entries" class="drive-entries" role="list"></div>
 <div id="trash-empty" class="drive-empty" hidden><span class="drive-empty__art" data-icon="trash" data-size="56"></span><p>The trash is empty</p></div>
+</section>
+<section id="pair" class="drive-pair" aria-label="Two folders side by side" hidden>
+<div class="drive-pair__bar" role="toolbar" aria-label="Chosen items"><p id="pair-count" role="status" aria-live="polite" dir="auto"></p>
+<button id="pair-copy" class="gc-button gc-button--round" type="button" hidden><span data-icon="arrowRight" data-size="19"></span><span id="pair-copy-text" dir="auto"></span></button><button id="pair-move" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Move there</button><button id="pair-rename" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Rename</button>
+<div id="pair-tools" class="drive-tools"></div></div>
+<div class="drive-pair__panes"></div>
+<p id="pair-note" class="drive-pair__note" hidden><span data-icon="info" data-size="20"></span><span id="pair-note-text" role="status" aria-live="polite" dir="auto"></span></p>
 </section>
 <p class="drive-quiet drive-foot">Development version. Keep another copy of important files.</p>
 </main>

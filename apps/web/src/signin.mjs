@@ -28,11 +28,17 @@ export const redirectUri=origin=>origin+"/explorer.html";
 
 // Ask this Drive which provider and client to use. Returns null when the host
 // does not offer sign-in, as the local development host.
-export async function discoverSignIn({origin,fetcher=(...a)=>fetch(...a),signal=AbortSignal.timeout(15000)}){
-  const get=path=>fetcher(origin+path,{headers:{Accept:"application/json"},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal});
-  let response;
-  try{response=await get("/.well-known/webfinger?"+new URLSearchParams({resource:origin,rel:REL,platform:"web"}));}
-  catch{fail("network","Drive is not reachable. Reload to try again.");}
+export async function discoverSignIn({origin,fetcher=(...a)=>fetch(...a),signal=AbortSignal.timeout(15000),pause=400}){
+  const ask=path=>fetcher(origin+path,{headers:{Accept:"application/json"},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal});
+  // A single lost request must not leave the page without a way to sign in. Reading is safe to repeat.
+  const get=async path=>{
+    for(let n=1;;n++){
+      try{return await ask(path);}
+      catch{if(n===3||signal.aborted)fail("network","Drive is not reachable. Reload to try again.");}
+      await new Promise(resolve=>setTimeout(resolve,n*pause));
+    }
+  };
+  const response=await get("/.well-known/webfinger?"+new URLSearchParams({resource:origin,rel:REL,platform:"web"}));
   if(response.status===404)return null;
   if(response.status!==200)fail("unavailable","Sign-in is not available right now.");
   let as,issuer,clientId,scopes;
@@ -47,7 +53,7 @@ export async function discoverSignIn({origin,fetcher=(...a)=>fetch(...a),signal=
     if(!isEndpoint(as.authorization_endpoint)||!isEndpoint(as.token_endpoint)||
       (as.end_session_endpoint!==undefined&&!isEndpoint(as.end_session_endpoint))||
       (as.code_challenge_methods_supported&&!as.code_challenge_methods_supported.includes("S256")))throw Error();
-  }catch{fail("configuration","The sign-in configuration of this Drive is not valid.");}
+  }catch(error){if(error.code==="network")throw error;fail("configuration","The sign-in configuration of this Drive is not valid.");}
   return Object.freeze({origin,as,clientId,scopes:Object.freeze([...scopes])});
 }
 

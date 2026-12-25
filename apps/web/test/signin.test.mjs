@@ -133,3 +133,12 @@ test("an open session continues with a renewed token",async()=>{
   assert.throws(()=>client.replaceToken("bad token"),e=>e.code==="invalid");
   client.close();assert.throws(()=>client.replaceToken("access-3"),e=>e.code==="session");
 });
+test("a lost request at the start is made again, and an outage is called one",async()=>{
+  const links={links:[{rel:"http://openid.net/specs/connect/1.0/issuer",href:"https://identity.example.test"}],properties:{"http://opencloud.eu/ns/oidc/client_id":"web","http://opencloud.eu/ns/oidc/scopes":["openid"]}};
+  const provider={issuer:"https://identity.example.test",authorization_endpoint:"https://identity.example.test/a",token_endpoint:"https://identity.example.test/t"};
+  const reply=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+  for(const [lost,works] of [[[1],true],[[2],true],[[1,3],true],[[1,2,3],false],[[2,3,4],false]]){
+    let n=0;const ask=discoverSignIn({origin:"https://drive.example.test",pause:1,fetcher:async url=>{if(lost.includes(++n))throw Error("network");return reply(url.includes("webfinger")?links:provider);}});
+    if(works)assert.equal((await ask).clientId,"web");else await assert.rejects(ask,error=>error.code==="network");
+  }
+});

@@ -374,6 +374,8 @@ jobs:
         run: node apps/web/test/browser-smoke.mjs
       - name: Check the details and who can open an item in Chromium
         run: node apps/web/test/details-smoke.mjs
+      - name: Check two folders side by side in Chromium
+        run: node apps/web/test/pair-smoke.mjs
       - name: Require current protected-main UI source
         shell: bash
         run: |

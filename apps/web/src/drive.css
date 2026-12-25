@@ -291,6 +291,60 @@ button.drive-faces { min-inline-size:44px; min-block-size:44px; margin-inline-st
 [data-shown] .drive-open,[data-shown] .drive-manage { color:var(--gc-on-brand-container); }
 [data-shown] .drive-when,[data-shown] .drive-size { color:inherit; }
 
+/* Two folders side by side: the active side is the one with the dot */
+[data-pair] .drive-content { padding:0; block-size:calc(100dvh - 88px); box-sizing:border-box; overflow:hidden; }
+[data-pair] .drive-content > :not(#pair) { display:none !important; }
+[data-pair] .drive-dropzone { display:none !important; }
+.drive-pair { block-size:100%; display:flex; flex-direction:column; min-block-size:0; }
+.drive-pair[hidden] { display:none; }
+.drive-pair__bar { flex:none; display:flex; align-items:center; gap:var(--gc-space-2); min-block-size:68px; box-sizing:border-box; padding:12px 20px 12px 32px; border-block-end:1px solid var(--gc-outline-soft); }
+.gc-app .drive-pair__bar > p { flex:0 1 auto; min-inline-size:0; margin:0 12px 0 0; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-pair__bar > .gc-button { flex:0 0 auto; min-block-size:44px; }
+.drive-pair__bar > #pair-copy { flex:0 1 auto; min-inline-size:96px; }
+#pair-copy-text { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-pair__panes { flex:1; min-block-size:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+.drive-pane { container-type:inline-size; min-inline-size:0; min-block-size:0; display:flex; flex-direction:column; padding:18px 16px 14px 20px; box-sizing:border-box; }
+.drive-pane + .drive-pane { border-inline-start:1px solid var(--gc-outline-soft); }
+.drive-pane[data-drop] { box-shadow:inset 0 0 0 3px var(--gc-brand); }
+.drive-pane__head { flex:none; padding-inline-start:12px; }
+.drive-pane__way { display:flex; min-block-size:22px; overflow:hidden; font-size:.875rem; line-height:22px; }
+.drive-pane__way > button { position:relative; flex:0 1 auto; min-inline-size:0; padding:0; border:0; background:none; color:var(--gc-text-soft); font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+.drive-pane__way > button:not(:first-child)::before { content:"/"; padding-inline:8px; }
+.drive-pane__way > button:hover:enabled { color:var(--gc-text); }
+.drive-pane__name { display:flex; align-items:center; gap:10px; }
+.gc-app .drive-pane__name > h2 { min-inline-size:0; margin:0; font-size:1.5rem; line-height:34px; font-weight:700; letter-spacing:-.015em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-pane__name > h2:focus { outline:none; }
+.drive-pane__dot { flex:none; inline-size:10px; block-size:10px; border-radius:50%; background:var(--gc-brand); }
+.drive-pane__dot[hidden] { display:none; }
+.drive-pane__columns { flex:none; display:grid; grid-template-columns:minmax(0,1fr) 24cqi 14cqi; gap:0 14px; align-items:center; min-block-size:40px; margin-block-start:8px; padding-inline-end:12px; border-block-end:1px solid var(--gc-outline-soft); color:var(--gc-text-soft); font-size:.875rem; font-weight:600; }
+.drive-pane__columns > :first-child { padding-inline-start:12px; }
+.drive-pane__columns > :last-child { text-align:end; }
+.drive-pane__list { flex:0 1 auto; min-block-size:0; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; }
+.drive-pane .drive-entry { min-block-size:48px; border-radius:0; }
+.drive-pane .drive-entry[data-selected],.drive-pane .drive-entry[data-shown] { border-radius:14px; background:color-mix(in srgb,var(--gc-brand-container) 72%,var(--gc-surface)); }
+.drive-pane .drive-open { grid-template-columns:28px minmax(0,1fr) 24cqi 14cqi; gap:0 14px; min-block-size:48px; padding:0 12px 0 4px; }
+.drive-pane .drive-icon { inline-size:28px; block-size:28px; }
+.drive-pane__label { display:flex; align-items:center; gap:14px; min-inline-size:0; }
+.drive-pane .drive-name { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-pane__star { flex:none; line-height:0; color:var(--gc-warning); } .drive-pane__star svg { fill:currentColor; }
+.drive-pane .drive-when,.drive-pane .drive-size { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-pane .drive-size { text-align:end; font-variant-numeric:tabular-nums; }
+.drive-check { position:relative; flex:none; display:grid; place-items:center; inline-size:46px; block-size:48px; padding:0; border:0; background:none; color:transparent; cursor:pointer; }
+.drive-check::before { content:""; position:absolute; inset-block-start:13px; inset-inline-start:12px; box-sizing:border-box; inline-size:22px; block-size:22px; border:2px solid var(--gc-text-soft); border-radius:7px; }
+.drive-check svg { position:relative; stroke-width:3; }
+.drive-check[aria-checked="true"] { color:var(--gc-on-brand); } .drive-check[aria-checked="true"]::before { border-color:var(--gc-brand); background:var(--gc-brand); }
+.drive-check[data-never] { visibility:hidden; }
+.gc-app .drive-pane__count { flex:none; margin:12px 12px 0; color:var(--gc-text-soft); font-size:.875rem; }
+.gc-app .drive-pair__note { flex:none; display:flex; align-items:center; gap:12px; margin:0 20px 16px; padding:12px 16px; border-radius:16px; background:color-mix(in srgb,var(--gc-brand-container) 58%,var(--gc-surface)); }
+.gc-app .drive-pair__note[hidden] { display:none; }
+.drive-pair__note > [data-icon] { color:var(--gc-brand); } .drive-pair__note strong { font-weight:650; overflow-wrap:anywhere; }
+#pair-toggle[aria-pressed="true"] { background:var(--gc-brand-container); color:var(--gc-on-brand-container); }
+@container (max-width:460px) {
+  .drive-pane__columns { grid-template-columns:minmax(0,1fr) 72px; } .drive-pane__columns > :nth-child(2),.drive-pane .drive-when { display:none; }
+  .drive-pane .drive-open { grid-template-columns:28px minmax(0,1fr) 72px; }
+}
+@media (forced-colors:active) { .drive-check[aria-checked="true"]::before { background:Highlight; } .drive-pane__dot { background:Highlight; } }
+
 /* Setup guide: one landscape which goes on behind a long wave, and words beside it */
 .gc-app .drive-guide { box-sizing:border-box; inline-size:100vw; block-size:100dvh; max-inline-size:none; max-block-size:none; margin:0; padding:0; border:0; overflow:hidden auto; background:var(--gc-surface); color:var(--gc-text); font-size:1.0625rem; line-height:1.53; }
 .drive-guide[open] { display:grid; grid-template-columns:minmax(0,4fr) minmax(0,5fr); }

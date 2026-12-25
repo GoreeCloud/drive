@@ -4,6 +4,7 @@ import {createUploadEngine} from "./upload.mjs";
 import {MAX_TRANSFER,CHECKSUM_QUERY,createChecksum,createBreather,createCollector,parseChecksum,waitForNetwork} from "./transfer.mjs";
 import {createContinuity} from "./continuity.mjs";
 import {createManager} from "./manage.mjs";
+import {createCopier,placeFor} from "./copy.mjs";
 import {createSharing} from "./sharing.mjs";
 import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
@@ -150,6 +151,9 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   const writable=(spaceId,itemId)=>!!spaceId&&!!itemId&&writesEnabled&&!closed&&!upload.state()&&spaces.get(spaceId)?.virtual!==true&&
     (spaces.get(spaceId)?.received!==true||rights.get(itemId)===true)&&
     currentFolder?.spaceId===spaceId&&currentFolder?.itemId===itemId;
+  // The same without the folder being open. What is in it is read right before a change.
+  const mayWrite=(spaceId,itemId)=>!!spaceId&&!!itemId&&writesEnabled&&!closed&&!upload.state()&&!!spaces.get(spaceId)&&spaces.get(spaceId).virtual!==true&&
+    (spaces.get(spaceId).received!==true||rights.get(itemId)===true)&&allowed.get(spaceId)?.has(itemId)===true;
   let secret=token;
   token=null;
   let closed=false, busy=false, session=new AbortController(), spaces=new Map(), allowed=new Map(), files=new Map();
@@ -158,6 +162,9 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   const rights=new Map();
   // "collected" are the items of the last list that is not a folder.
   let continuity=null, currentFolder=null, collected=[], starTouched=new Map();
+  // The listing of a second folder which is shown beside the open one.
+  let beside=null;
+  const fileOf=id=>files.get(id)??beside?.files.get(id);
   // Items whose rights were read, with the folders on the way to them.
   const explained=new Map();
   const shareable=(space,id)=>listed(id)??(allowed.get(space)?.has(id)?{id,kind:"folder"}:explained.get(space+" "+id));
@@ -264,12 +271,12 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     if(closed)fail("session","Session closed.");
     if(signal?.aborted)fail("network","Upload paused.");
   }
-  async function uploadRequest(path,{method,signal,body,headers,auth=false}){
+  async function uploadRequest(path,{method,signal,body,headers,auth=false,work=0}){
     uploadGuard(signal);
     const url=new URL(path,base);
     if(url.origin!==origin)fail("invalid","Unexpected transfer destination.");
     if(auth&&authorize){await authorized();uploadGuard(signal);}
-    const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(transferTime(body?.size??0)),...(signal?[signal]:[])]);
+    const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(transferTime(body?.size??work)),...(signal?[signal]:[])]);
     let r;
     try{r=await fetcher(url.href,{method,body,headers:{...(auth?{Accept:"application/json"}:{}),...headers,...(auth?{Authorization:"Bearer "+secret}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});}
     catch{if(closed)fail("session","Session closed.");fail("network","Transfer request interrupted.");}
@@ -340,7 +347,46 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       uploadGuard(signal);
     }
   }
+  async function readListing(spaceId,itemId,signal){
+    const records=await readChildren(spaceId,itemId,signal);
+    if(closed)fail("session","Session closed.");
+    if(signal?.aborted)fail("network","Folder enumeration cancelled.");
+    const found=new Map();
+    const scope=allowed.get(spaceId);
+    if(!scope) fail("session","Space discovery changed.");
+    const newFolders=records.filter(entry=>entry.kind==="folder"&&!scope.has(entry.id));
+    if([...allowed.values()].reduce((sum,folders)=>sum+folders.size,0)+newFolders.length>50000) fail("invalid","Session folder limit reached; reconnect to continue.");
+    for(const entry of newFolders) scope.add(entry.id);
+    if(spaces.get(spaceId).received)for(const entry of records)if(entry.kind==="folder")rights.set(entry.id,rights.get(itemId)===true);
+    for(const entry of records) {
+      // Only files in the currently displayed directory, with full matching space identity.
+      if(entry.kind==="file" && entry.size!==null && entry.size<=MAX_TRANSFER &&
+         /^[^$!]+\$[^$!]+$/.test(spaceId) &&
+         entry.id.startsWith(spaceId+"!") && entry.id.slice(spaceId.length+1).length>0 &&
+         !/[$!]/.test(entry.id.slice(spaceId.length+1)))
+        found.set(entry.id,{spaceId,size:entry.size});
+    }
+    return {folder:{spaceId,itemId,records:[...records]},files:found,records};
+  }
   const manager=createManager({origin,request:uploadRequest,list:readChildren,readDelay:2*processingDelay,...(parseTrash?{parse:parseTrash}:{})});
+  const copier=createCopier({origin,request:uploadRequest,list:readChildren,readDelay:2*processingDelay,
+    async kept(space,id,version,signal){
+      if(spaces.get(space)?.received)return false;
+      try{return (await versions.list(id,signal)).some(e=>e.version===version);}catch(error){if(error.code==="session")throw error;return false;}
+    }});
+  // Reads two folders right before something goes from one to the other.
+  async function admitBoth(from,to,signal){
+    if(!spaces.has(from.space)||!allowed.get(from.space)?.has(from.folder)||!mayWrite(to.space,to.folder))fail("denied","Open both folders first.");
+    if(from.folder===to.folder)fail("conflict","Both sides show the same folder.");
+    if(!Array.isArray(from.ids)||!from.ids.length||new Set(from.ids).size!==from.ids.length)fail("denied","Choose items of the open folder.");
+    currentFolder=null;files.clear();clearContinuity();
+    const source=await readChildren(from.space,from.folder,signal),there=await readChildren(to.space,to.folder,signal);
+    if(closed)fail("session","Session closed.");
+    const items=from.ids.map(id=>source.find(r=>r.id===id)).filter(r=>r&&r.kind!=="other");
+    if(items.length!==from.ids.length)fail("conflict","The folder has changed. Look at it again and choose once more.");
+    for(const item of items)try{folderPath(from.space,item.id,"probe");}catch{fail("denied","“"+item.name+"” cannot be changed here.");}
+    return {items,there};
+  }
   // Admit one listed item of the open folder for a change. Any attempt ends the
   // admission of this listing: only a new one admits further changes.
   function admitChange(spaceId,itemId,id){
@@ -446,7 +492,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       validId(spaceId); validId(itemId);
       if(expected!==null && (typeof expected!=="string" || !/^[a-fA-F0-9]{64}$/.test(expected)))
         fail("invalid","A trusted SHA-256 fingerprint is required.");
-      const file=files.get(itemId);
+      const file=fileOf(itemId);
       if(!file || file.spaceId!==spaceId) fail("denied","Choose an eligible file in the current folder.");
       if(file.size>MAX_BYTES){
         if(expected!==null)fail("invalid","Fingerprints can be compared for files up to 32 MiB.");
@@ -496,7 +542,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }
   }
   function close() {
-    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; collected=[]; starTouched.clear(); explained.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear(); rights.clear(); sharing.clear(); history=null;
+    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; beside=null; collected=[]; starTouched.clear(); explained.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear(); rights.clear(); sharing.clear(); history=null;
   }
   return Object.freeze({
     close,
@@ -507,10 +553,10 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       secret=next;
     },
     clearContinuity() { if(!busy)clearContinuity(); },
-    canDownload(spaceId,itemId) { return !closed && files.get(itemId)?.spaceId===spaceId; },
+    canDownload(spaceId,itemId) { return !closed && fileOf(itemId)?.spaceId===spaceId; },
     async listSpaces(signal) { return serial(async()=>{
       // Reset all traversal permissions before starting a new discovery.
-      clearContinuity(); currentFolder=null; collected=[]; explained.clear(); spaces.clear(); allowed.clear(); files.clear(); rights.clear();
+      clearContinuity(); currentFolder=null; beside=null; collected=[]; explained.clear(); spaces.clear(); allowed.clear(); files.clear(); rights.clear();
       const {body}=await request("/me/drives",signal);
       const {records}=validateList(body,true);
       if(closed||signal?.aborted)fail("session","Request was cancelled.");
@@ -531,26 +577,42 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))
         fail("denied","Choose a discovered space and folder.");
       clearContinuity(); currentFolder=null; collected=[]; files.clear();
-      const records=await readChildren(spaceId,itemId,signal);
-      if(closed)fail("session","Session closed.");
-      if(signal?.aborted)fail("network","Folder enumeration cancelled.");
-      const scope=allowed.get(spaceId);
-      if(!scope) fail("session","Space discovery changed.");
-      const newFolders=records.filter(entry=>entry.kind==="folder"&&!scope.has(entry.id));
-      if([...allowed.values()].reduce((sum,folders)=>sum+folders.size,0)+newFolders.length>50000) fail("invalid","Session folder limit reached; reconnect to continue.");
-      for(const entry of newFolders) scope.add(entry.id);
-      if(spaces.get(spaceId).received)for(const entry of records)if(entry.kind==="folder")rights.set(entry.id,rights.get(itemId)===true);
-      for(const entry of records) {
-        // Only files in the currently displayed directory, with full matching space identity.
-        if(entry.kind==="file" && entry.size!==null && entry.size<=MAX_TRANSFER &&
-           /^[^$!]+\$[^$!]+$/.test(spaceId) &&
-           entry.id.startsWith(spaceId+"!") && entry.id.slice(spaceId.length+1).length>0 &&
-           !/[$!]/.test(entry.id.slice(spaceId.length+1)))
-          files.set(entry.id,{spaceId,size:entry.size});
-      }
-      currentFolder={spaceId,itemId,records:[...records]};
-      return records;
+      const read=await readListing(spaceId,itemId,signal);
+      currentFolder=read.folder;files=read.files;
+      return read.records;
     }); },
+    // Lists a second folder. The open one stays open.
+    async listBeside(spaceId,itemId,signal) { return serial(async()=>{
+      validId(spaceId); validId(itemId);
+      if(!spaces.has(spaceId) || !allowed.get(spaceId)?.has(itemId))
+        fail("denied","Choose a discovered space and folder.");
+      beside=null;beside=await readListing(spaceId,itemId,signal);
+      return beside.records;
+    }); },
+    // The second folder becomes the open one, and the other way around.
+    switchSides(){
+      if(closed||busy||!beside||!currentFolder)return false;
+      const {records}=currentFolder,open={folder:currentFolder,files,records};
+      clearContinuity();currentFolder=beside.folder;files=beside.files;beside=open;return true;
+    },
+    dropBeside(){if(!busy)beside=null;},
+    mayFill:mayWrite,
+    // from: {space,folder,ids}. to: {space,folder,ancestors}, the identities from the top to the folder.
+    async copyItems(from,to,signal,onProgress){return serial(async()=>{
+      const {items,there}=await admitBoth(from,to,signal);
+      return copier.many(from,items,to,there,signal,onProgress);
+    });},
+    // Moves within a space. Onto a file with the same name, the content goes as a new
+    // version, and the item itself to the trash as soon as that is certain.
+    async moveItems(from,to,signal,onProgress=()=>{}){return serial(async()=>{
+      if(from.space!==to.space||!mayWrite(from.space,from.folder))fail("denied","Items can only be moved within their space.");
+      const {items,there}=await admitBoth(from,to,signal),over=items.filter(i=>placeFor(i,there).way==="version"),plain=items.filter(i=>!over.includes(i));
+      let moved={done:0,left:[]};
+      if(plain.length){manager.pickMany(from.space,from.folder,plain);moved=await manager.placeMany(to.space,to.folder,to.ancestors,there,signal,p=>onProgress({done:p.done,total:items.length}));}
+      if(!over.length||moved.left.some(l=>l.problem==="The connection was interrupted."))return Object.freeze({done:moved.done,left:[...moved.left,...over.map(i=>({id:i.id,name:i.name,problem:"It was not tried."}))],kept:[],replaced:0});
+      const put=await copier.many(from,over,to,there,signal,p=>onProgress({done:moved.done+p.done,total:items.length}),item=>manager.remove(from.space,from.folder,item,signal));
+      return Object.freeze({...put,done:moved.done+put.done,left:[...moved.left,...put.left]});
+    });},
     // Search is explicit and read-only. It neither caches file bytes nor
     // grants download/write admission to a result until its parent is opened.
     async searchSubtree(spaceId,itemId,query,signal) { return serial(async()=>{
