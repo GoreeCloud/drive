@@ -14,11 +14,13 @@ It is a development version. There is no release.
 | Staying signed in | The session renews itself and survives closing the app and restarting the phone | As long as the provider allows. Signing out also ends it at the provider |
 | Files | Folders, sorting, search by name in the open folder and below, previews of pictures | 5,000 items per folder; 64 folders and 200 results per search |
 | Lists | My files, Recent, Starred, Shared, Trash | 100 recent files, 500 starred items |
+| Details | Picture, last change, number of earlier versions, size, and where an item is | Not who changed it. Earlier versions are counted, not listed yet |
+| Who can open this | Each person, on which folder they come in, since when, and an end to that share after a question | Own spaces, 32 folders deep |
 | Changes | New folder, rename, move, star, trash, restore, delete forever | Within one space, one item at a time. Nothing is replaced |
 | Upload | Up to 200 files at once from any app that offers files; continues after a lost connection | 2 GiB per file. The app has to stay open |
 | Save to phone, open with another app | Continues after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open |
 
-Not in the app yet: sharing with others, earlier versions, ZIP downloads, selecting
+Not in the app yet: sharing with someone new, opening earlier versions, ZIP downloads, selecting
 several items, files without a connection, transfers in the background. The web
 client has the first four. Backing up the photos of a phone is not planned for Drive; it
 belongs to GoreeCloud Photos.

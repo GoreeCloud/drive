@@ -81,6 +81,10 @@ class RealServerTest {
             """{"recipients":[{"objectId":"$bobId","@libre.graph.recipient.type":"user"}],"roles":["b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"]}"""); assertEquals(200, invited.status)
         val (item, space) = bob.received().single { it.first.name == top.name }; assertTrue(space.received); assertFalse(space.edit); assertFalse(item.by.isNullOrBlank())
         assertEquals(setOf("Inner", "photo.png"), bob.children(space.id, space.root).map { it.name }.toSet())
+        // Who can open it, on which folder they come in, and since when. The other person learns nothing of this.
+        val right = alice.rights(s, top.id).single(); assertEquals(listOf("view", "person", bobId), listOf(right.role, right.kind, right.id)); assertTrue(System.currentTimeMillis() - right.created!! in -60_000..600_000)
+        assertTrue(alice.rights(s, photo.id).isEmpty()); assertEquals(listOf(top.id, inner.id), alice.wayTo(s, renamed.id).map { it.id }); assertTrue(alice.wayTo(s, top.id).isEmpty())
+        assertEquals(0, alice.earlier(renamed)); fails("denied") { bob.revoke(s, top.id, right.permission) }; assertEquals(1, alice.rights(s, top.id).size)
         val copy = ByteArrayOutputStream(); bob.download(bob.children(space.id, space.root).single { it.name == "photo.png" }, copy); assertArrayEquals(png, copy.toByteArray())
         fails("denied") { bob.createFolder(space.id, space.root, "Not allowed") }; fails("denied") { bob.remove(bob.children(space.id, space.root).first { it.name == "photo.png" }, space.root) }
         fails("denied") { bob.upload(space.id, space.root, "no.txt", 1, { ByteArrayInputStream(byteArrayOf(1)) }) }; fails("denied") { bob.children(s, root) }

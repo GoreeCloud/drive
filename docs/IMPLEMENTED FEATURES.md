@@ -12,7 +12,7 @@ client in Chromium with made-up accounts and files.
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
 | Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
-| Android | Daily work with own files, version 0.2.1-dev. Tested on one phone with made-up files, not yet with a real account |
+| Android | Daily work with own files, version 0.3.0-dev. Tested on one phone with made-up files, not yet with a real account |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 
@@ -60,6 +60,7 @@ they were not verified here.
 | --- | --- | --- |
 | Sign-in in the phone's browser; the session survives a restart and is encrypted on the phone; signing out ends it at the provider too | The provider has to know the app's redirect address | Unit tests, real server with the test provider |
 | My files, Recent, Starred, Shared and Trash, with previews, sorting and search by name | 5,000 items per folder | Unit tests, real server, one phone |
+| **Details** of a file or folder, and **Who can open this** with the reason for each person and an end to it | Own spaces, 32 folders deep. No sharing with someone new yet; earlier versions are only counted | Unit tests, real server, one phone |
 | New folder, rename, move, star, trash, restore, delete forever | One item at a time | Unit tests, real server |
 | Uploads and saving to the phone that continue after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open | Unit tests, real server with broken connections, one phone |
 | Choice for screenshots, reporting a problem, first steps | Reports go through an app that the person chooses | One phone |

@@ -21,6 +21,8 @@ private const val MAX_ITEMS = 5000
 private const val MAX_PICTURE = 2 * 1024 * 1024
 private const val TUS = "1.0.0"
 private val EDIT = setOf("fb6c3e19-e378-47e5-b277-9732f9de6e21", "2d00ce52-1fc2-4dbc-8b95-a73b73395f5a")
+private const val VIEW = "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"
+private val PERMISSION = Regex("[A-Za-z0-9_.\$!@:+-]{1,512}")
 private val PAGE = Regex("""\?gc-page-size=200&gc-page-token=([1-9][0-9]{0,3})\.([0-9a-f]{64})""")
 private val UPLOAD_PATH = Regex("""/data/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""")
 private val PART = Regex("[A-Za-z0-9_.@+\\-]{1,256}")
@@ -204,6 +206,48 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         for (n in names) trail += children(space.id, trail.lastOrNull()?.id ?: space.root).singleOrNull { it.name == n && it.kind == Kind.Folder }
             ?: fail("stale", "This is no longer in its folder. The list may be a moment old.")
         return trail
+    }
+    /** Who may open an item. Rights on the folders above hold as well, but are not listed here. */
+    fun rights(space: String, id: String): List<Right> = records(graph("/graph/v1beta1/drives/${enc(identity(space))}/items/${enc(identity(id, space))}/permissions"), 500).map { o ->
+        val permission = o.text("id")?.takeIf { PERMISSION.matches(it) } ?: bad()
+        val roles = o.opt("roles") as? JSONArray
+        val role = if (roles?.length() != 1) "other" else when (roles.opt(0)) { VIEW -> "view"; in EDIT -> "edit"; else -> "other" }
+        val made = time(o.text("createdDateTime")); val until = time(o.text("expirationDateTime"))
+        val to = o.child("grantedToV2"); val group = to?.child("group"); val who = group ?: to?.child("user")
+        if (o.child("link") != null) Right(permission, "other", "link", permission, "Link", made, until)
+        else Right(permission, role, if (group != null) "group" else "person", who?.text("id")?.takeIf { PERMISSION.matches(it) } ?: bad(), shownName(who.text("displayName")), made, until)
+    }
+    /** The folders on the way to an item, without the space itself, the outermost first. */
+    fun wayTo(space: String, id: String): List<Step> {
+        val way = ArrayDeque<Step>(); val seen = hashSetOf<String>()
+        var at = identity(id, space)
+        while (seen.add(at) && seen.size <= 65) {
+            val o = graph("/graph/v1.0/drives/${enc(space)}/items/${enc(at)}") as? JSONObject ?: bad()
+            if (o.text("id") != at) bad()
+            if (o.child("root") != null) return way.toList()
+            if (at != id) way.addFirst(Step(at, name(o.text("name"))))
+            at = identity(o.child("parentReference")?.text("id"), space)
+            if (at == space) return way.toList()
+        }
+        bad()
+    }
+    fun revoke(space: String, id: String, permission: String) {
+        if (!PERMISSION.matches(permission)) bad()
+        val answered = change("DELETE", "/graph/v1beta1/drives/${enc(identity(space))}/items/${enc(identity(id, space))}/permissions/${enc(permission)}", gone = true)
+        confirm(answered, { rights(space, id) }) { l -> l.none { it.permission == permission } }
+    }
+    /** How many earlier contents the server keeps of a file. Null if this person may not see them. */
+    fun earlier(item: Item): Int? {
+        val query = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"""
+        val answer = send("PROPFIND", "/dav/meta/${enc(item.id)}/v", mapOf("Depth" to "1", "Content-Type" to "application/xml"), query.toByteArray(), read = true)
+        if (answer.status in listOf(403, 404)) return null
+        if (answer.status != 207) fail("network", "The versions could not be read.")
+        val base = "/dav/meta/${item.id}/"
+        return responses(answer.body).count { r ->
+            val path = try { URLDecoder.decode(r.text("DAV:", "href").orEmpty().replace("+", "%2B"), "UTF-8") } catch (_: Exception) { bad() }
+            if (path != base && !path.startsWith(base + "v/")) bad()
+            path != base
+        }
     }
     /** File names in and below a folder. "limited" if not everything was looked at. */
     fun search(space: String, folder: String, text: String): Pair<List<Item>, Boolean> {
