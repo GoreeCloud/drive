@@ -564,6 +564,20 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await shareDone();await enter("For Bob");await until("in it",`${title}==="For Bob"&&${ready}`);
     await share("note.txt",2);check("the folder above is named",(await evaluate(people))[1]==="Fixture Bob: Can view, through the folder “For Bob”",await evaluate(people));
     await shareDone();
+    // The same in the details: from its folder, and from a list which only knows names.
+    const lens=id=>`document.getElementById("lens-${id}").textContent`,levels='[...document.querySelectorAll("#lens-levels .drive-level__text")].map(e=>[...e.children].map(c=>c.textContent).join(": ")).join("|")';
+    const reasons='[...document.querySelectorAll("#lens-people .drive-reach__body")].map(e=>[...e.querySelectorAll("strong,span,p,button")].map(c=>c.textContent).join(" | "))';
+    const explain=async place=>{
+      await manage("note.txt","details");await until("details of a file, "+place,`${lens("access-title")}==="2 people can open this"&&document.getElementById("lens-facts").textContent.includes("No earlier ones")`);
+      await click("lens-access");check("who comes in where, "+place,await evaluate(levels)==="For Bob: You and Fixture come in here|note.txt: Adds nobody",await evaluate(levels));
+      const why=await evaluate(reasons);check("and why, "+place,why.length===2&&why[0]==="You | Owner | It is in your files."&&/^Fixture Bob \| Can view \| You shared For Bob on .+\. \| Stop sharing For Bob$/.test(why[1]),why);
+      await click(await evaluate(`document.getElementById("lens-trust-close").checkVisibility()`)?"lens-trust-close":"lens-back");
+      if(await evaluate('document.getElementById("lens").open')){await click("lens-leave");}await until("the details are closed",'!document.getElementById("lens").open');
+    };
+    await explain("in its folder");
+    check("the folder says who can open it",await evaluate('document.getElementById("folder-faces").getAttribute("aria-label")')==="2 people can open this folder");
+    for(let n=0;n<20;n++){await click("go-recent");await until("recent files are listed",`${title}==="Recent"&&${ready}`);if((await evaluate(entries)).includes("note.txt"))break;await delay(500);}
+    await explain("in a list from everywhere");
     await click("go-shared");await until("with others",`${title}==="Shared with me"&&(${entries}).length===0&&${ready}`);
     await click("shared-by");await until("alice sees what she shares",`${title}==="Shared by me"&&(${entries}).join()==="For Bob"&&${about}==="with Fixture Bob"&&${ready}`);
   });
@@ -583,10 +597,10 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   });
   await change("alice",async()=>{
     await share("For Bob",2);await evaluate('(()=>{const s=document.querySelector("#share-people select");s.value="edit";s.dispatchEvent(new Event("change"));})()');
-    await until("bob may change it now",shareSays("Fixture Bob: can edit."));await shareDone();
+    await until("bob may change it now",shareSays("Fixture Bob: can change."));await shareDone();
   });
   await change("bob",async()=>{
-    await click("go-shared");await until("bob can edit",`(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can edit"&&${ready}`);
+    await click("go-shared");await until("bob can change",`(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can change"&&${ready}`);
     await enter("For Bob");await until("bob can add",`${title}==="For Bob"&&${ready}&&${visible("new-button")}`);
     await make("From Bob");await upload("bob.txt",3000);await until("bob uploads",`(${entries}).includes("bob.txt")&&${ready}`);
     await replaceWith("bob.txt",3500);await until("bob uploads a new version",says("New version uploaded: bob.txt."));

@@ -25,7 +25,7 @@ function permissions(body){
   if(!Array.isArray(list)||list.length>MAX_PEOPLE)fail("invalid","Invalid list of people.");
   return list.map(p=>{
     if(!object(p)||!PERMISSION.test(p.id??""))fail("invalid","Invalid list of people.");
-    const until=typeof p.expirationDateTime==="string"?Date.parse(p.expirationDateTime):NaN,rest={permission:p.id,role:roleOf(p.roles),...(Number.isSafeInteger(until)?{until}:{})};
+    const at=value=>typeof value==="string"?Date.parse(value):NaN,until=at(p.expirationDateTime),created=at(p.createdDateTime),rest={permission:p.id,role:roleOf(p.roles),...(Number.isSafeInteger(until)?{until}:{}),...(Number.isSafeInteger(created)?{created}:{})};
     if(object(p.link))return Object.freeze({...rest,role:"other",kind:"link",id:p.id,name:"Link"});
     const to=p.grantedToV2;
     if(object(to?.group))return Object.freeze({...rest,kind:"group",...person(to.group)});

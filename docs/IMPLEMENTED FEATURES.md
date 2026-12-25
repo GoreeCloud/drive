@@ -27,7 +27,8 @@ client in Chromium with made-up accounts and files.
 | Download of a folder or several items as one ZIP file | 2 GB, 2,000 files and 2,000 folders together. The page has to stay open | Rehearsal, Chromium and Firefox, unpacked with Python |
 | Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
 | Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
-| Sharing with single people who can view or edit; **Shared** page with both directions | People who signed in once. No end date, groups or links | Rehearsal with two people, unit tests, Chromium and Firefox |
+| **Details** of a file or folder, and **Who can open this** with the reason for each person and an end to it | Own spaces, 32 folders deep. Not who changed a file, and not if it is in a backup | Rehearsal with two people, unit tests, Chromium |
+| Sharing with single people who can view or change; **Shared** page with both directions | People who signed in once. No end date, groups or links | Rehearsal with two people, unit tests, Chromium and Firefox |
 | New versions of a file; list, download and restore of earlier ones | Same kind of file. Only owners and managers see versions. Deleted after the number of days that the operator sets, or kept | Rehearsal, also after a backup was restored; driver and unit tests; Chromium and Firefox |
 | Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
