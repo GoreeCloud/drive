@@ -1,7 +1,7 @@
 # Android app
 
 Kotlin and Jetpack Compose with the Material 3 Expressive components of
-GoreeCloud UI. Version 0.2.0-dev replaces the read-only development client of
+GoreeCloud UI. The version line 0.2 replaces the read-only development client of
 version 0.1.0-dev, which worked with pasted tokens and fingerprints.
 
 It is a development version. There is no release.

@@ -12,7 +12,7 @@ client in Chromium with made-up accounts and files.
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
 | Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
-| Android | Daily work with own files, version 0.2.0-dev. Tested on one phone with made-up files, not yet with a real account |
+| Android | Daily work with own files, version 0.2.1-dev. Tested on one phone with made-up files, not yet with a real account |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 

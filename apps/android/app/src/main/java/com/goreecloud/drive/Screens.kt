@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -121,7 +122,8 @@ private sealed interface Ask {
     val place = model.place
     LaunchedEffect(place) { searching = false }
     val tabs = remember { Tab.entries.map { t -> GoreeDestination(t.name, t.label) { Sign(when (t) { Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }) } } }
-    GoreeAdaptiveNavigation(tabs, place.tab.name, { model.select(Tab.valueOf(it)) }) {
+    // The bar keeps its place at the bottom. Without this it would ride up and down on the keyboard.
+    GoreeAdaptiveNavigation(tabs, place.tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime)) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Top(model, searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
@@ -168,14 +170,17 @@ private sealed interface Ask {
     if (searching) {
         var text by rememberSaveable { mutableStateOf("") }
         val focus = remember { FocusRequester() }
+        val focused = LocalFocusManager.current
         LaunchedEffect(Unit) { focus.requestFocus() }
+        // The keyboard would cover half of what was found.
+        val find = { if (text.isNotBlank()) { focused.clearFocus(); model.search(text) } }
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ search(false) }) { Sign(Glyph.back, label = "Close search") }
             TextField(text, { text = it.take(200) }, Modifier.weight(1f).focusRequester(focus), singleLine = true, shape = RoundedCornerShape(50),
                 placeholder = { Text("Search in " + (place.trail.lastOrNull()?.name ?: place.tab.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 colors = TextFieldDefaults.colors(focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
-                trailingIcon = { IconButton({ model.search(text) }, enabled = text.isNotBlank()) { Sign(Glyph.search, label = "Search") } },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { model.search(text) }))
+                trailingIcon = { IconButton(find, enabled = text.isNotBlank()) { Sign(Glyph.search, label = "Search") } },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }))
         }
         return
     }
@@ -206,6 +211,10 @@ private sealed interface Ask {
     val place = model.place
     val found = model.found
     val list = key(place) { rememberLazyListState() }
+    // Whoever scrolls wants to see the list, and the last lines must not stay behind the keyboard.
+    val focused = LocalFocusManager.current
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it) focused.clearFocus() } }
+    val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     PullToRefreshBox(model.loading && model.ready, { model.reload() }, Modifier.fillMaxSize()) {
         val count = found?.first?.size ?: if (place.tab == Tab.Trash) model.trash.size else model.items.size
         when {
@@ -214,7 +223,7 @@ private sealed interface Ask {
             count == 0 && found != null -> Blank(Glyph.search, "Nothing found", "Only file and folder names are searched.")
             count == 0 && place.space != null && place.tab != Tab.Files -> Blank(Glyph.folder, "This folder is empty", "")
             count == 0 -> Blank(when (place.tab) { Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }, place.tab.empty, place.tab.hint)
-            else -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 112.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = maxOf(112.dp, keyboard))) {
                 if (found != null) item { Text((if (count == 1) "1 result" else "$count results") + if (found.second) ". Not every folder was searched: open one further down and search there." else "",
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
                 if (place.tab == Tab.Trash) items(model.trash, { it.key }) { e ->
@@ -400,7 +409,8 @@ internal fun report(what: String, wanted: String, details: Boolean): String = li
     var step by rememberSaveable { mutableIntStateOf(0) }
     val done = { model.welcome(true) }
     GoreeExpressiveBottomSheet(listOf("Welcome to Drive", "Everything has a menu", "Private from the start")[step], "Skip", done) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        // The row with Back and Next keeps its place. Only what is above it scrolls.
+        Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().height(if (step == 2) 76.dp else 170.dp).padding(bottom = 20.dp), Alignment.Center) {
                 when (step) { 0 -> Artwork(Modifier.fillMaxSize()); 1 -> Sign(Glyph.more, 84.dp, MaterialTheme.colorScheme.primary); else -> Sign(Glyph.shield, 52.dp, MaterialTheme.colorScheme.primary) }
             }
@@ -409,12 +419,12 @@ internal fun report(what: String, wanted: String, details: Boolean): String = li
                 1 -> Text("Tap ⋮ next to a file, or hold it, to save it to the phone, star, rename or move it. What you delete stays in the trash until you delete it there.")
                 else -> { Text("Drive shows private files, so screenshots start blocked. You can change this now or later in the settings."); Spacer(Modifier.height(16.dp)); GoreeScreenshotSettings(doors.screenshots) }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp).navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${step + 1} of 3", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (step > 0) TextButton({ step-- }) { Text("Back") }
-                Spacer(Modifier.width(8.dp))
-                GoreeExpressiveButton(if (step == 2) "Start" else "Next", { if (step == 2) done() else step++ })
-            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp).navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
+            Text("${step + 1} of 3", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (step > 0) TextButton({ step-- }) { Text("Back") }
+            Spacer(Modifier.width(8.dp))
+            GoreeExpressiveButton(if (step == 2) "Start" else "Next", { if (step == 2) done() else step++ })
         }
     }
 }
