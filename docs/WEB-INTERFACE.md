@@ -126,6 +126,8 @@ drive inside.
 ## Tests
 
 `apps/web/test/browser-smoke.mjs` checks the page in Chromium with made-up data.
+It also checks that on a phone the page stays still and only the frame scrolls, so
+that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real
 backend. Colors of text have a contrast of at least 4.5, and controls are at
 least 44 pixels high, in light and dark. Not checked: Safari, real screen

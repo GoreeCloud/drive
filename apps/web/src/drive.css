@@ -268,7 +268,9 @@ button.drive-open:disabled { color:inherit; }
 /* Phones */
 @media (max-width:760px) {
   .gc-app.drive-app:not(:has(#file-panel[hidden])) { background:var(--gc-surface); }
-  .drive-shell { grid-template:"top" auto "main" 1fr / minmax(0,1fr); }
+  /* The page itself stays still and only this frame scrolls. Browsers stretch a page at its ends and hide
+     their address bar while it scrolls, and both would push the bar at the bottom up and down. */
+  .drive-shell { position:fixed; inset:0; min-block-size:0; overflow-y:auto; overscroll-behavior:none; grid-template:"top" auto "main" 1fr / minmax(0,1fr); }
   .drive-top { position:static; grid-template-columns:minmax(0,1fr) auto; gap:var(--gc-space-3); padding:var(--gc-space-3) var(--gc-space-4) var(--gc-space-4); border-radius:0 0 var(--gc-radius-lg) var(--gc-radius-lg); }
   .drive-search { grid-column:1/-1; grid-row:2; }
   .drive-select { --drive-bar-top:var(--gc-space-2); gap:var(--gc-space-1); padding-inline:var(--gc-space-1); }

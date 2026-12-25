@@ -392,6 +392,23 @@ try {
   await cdp("Emulation.setEmulatedMedia",{features:[]});
   console.log("Chromium forced-colors upload progress: native semantics and shared visible track PASS");
 
+  // On a phone the page must stay still, so that the browser cannot push the bar at the bottom.
+  const scrolling=String.raw`(()=>{
+    const root=document.documentElement,frame=document.getElementById("file-panel"),bar=document.querySelector(".drive-side");
+    document.getElementById("upload-panel").hidden=true;
+    document.getElementById("entries").replaceChildren(...Array.from({length:60},(_,k)=>{const p=document.createElement("p");p.textContent="Row "+k;return p;}));
+    const place=()=>Math.round(bar.getBoundingClientRect().bottom);
+    const before=place();frame.scrollTop=1e6;scrollTo(0,1e6);
+    const last=document.getElementById("entries").lastElementChild.getBoundingClientRect();
+    const seen={page:root.scrollHeight>root.clientHeight,frame:frame.scrollTop>0,bar:place()-before,atBottom:place()===innerHeight,lastRowClear:last.bottom<=bar.getBoundingClientRect().top,overscroll:getComputedStyle(frame).overscrollBehaviorY,sideways:frame.scrollWidth>frame.clientWidth};
+    frame.scrollTop=0;scrollTo(0,0);return seen;
+  })()`;
+  assert.deepEqual(await evaluate(scrolling),{page:false,frame:true,bar:0,atBottom:true,lastRowClear:true,overscroll:"none",sideways:false});
+  await cdp("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+  const wide=await evaluate(scrolling);
+  assert.deepEqual([wide.page,wide.frame],[true,false]);
+  console.log("Chromium phone layout: the page stays still, the frame scrolls, the bar keeps its place, and wide screens scroll the page PASS");
+
 } finally {
   socket?.close();
   if(browser && browser.exitCode===null) {browser.kill("SIGTERM");for(let i=0;i<20&&browser.exitCode===null;i++)await delay(100);if(browser.exitCode===null)browser.kill("SIGKILL");}

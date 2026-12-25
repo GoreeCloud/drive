@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 25, 2026 | Web client on phones: the navigation bar at the bottom keeps its place while the list scrolls. The page itself no longer scrolls, only the frame above the bar does, so the browser cannot stretch the bar or push it with its address bar. |
 | December 25, 2026 | Android 0.2.1-dev: the navigation bar stays at the bottom when the keyboard opens and closes. Before, it slid up onto the keyboard and back. The keyboard closes after a search and when the list is scrolled, and Back and Next keep their place in the welcome steps. |
 | December 24, 2026 | The Android app can have a client of its own at the provider (`DRIVE_OIDC_ANDROID_CLIENT`), so that only the phone stays signed in for long. Rehearsed with GoreeCloud Identity. |
 | December 24, 2026 | New Android app: sign-in in the browser, all lists of the web client, changes, uploads and downloads that continue after a lost connection. It replaces the read-only development client. The server also names the sign-in scopes for Android. |

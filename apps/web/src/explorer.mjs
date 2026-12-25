@@ -42,6 +42,8 @@ const pictures=createPictures({watch:callback=>new IntersectionObserver(callback
 // What the browser's Back button returns to. The history itself holds only numbers.
 let views=new Map(),at=null,viewNumber=0,returning=false,dropping=null;
 history.scrollRestoration="manual";
+// On a phone the frame scrolls, and on a wide screen the page.
+const toTop=()=>{scrollTo(0,0);$("file-panel").scrollTop=0;};
 // A phone suspends the page, and the transfer with it, when the screen turns off.
 let transferring=false,awake=null;
 async function keepAwake(on=transferring){
@@ -402,7 +404,7 @@ async function load(title,fn,render,collectionNext=null) {
     if(current!==generation||client!==active)return;
     $("files-title").textContent=title;render(records);
     status(count(records.length,"item")+" in "+title,"info",true);
-    $("files-title").focus({preventScroll:true});scrollTo(0,0);return true;
+    $("files-title").focus({preventScroll:true});toTop();return true;
   } catch(error) {
     if(current!==generation||client!==active)return;
     if(error.code==="session"){endSession();return;}
@@ -1146,7 +1148,7 @@ async function useTrash(progress,action=null){
     if(action)result=await action(active,selected.id,still);
     else{const entries=await active.listTrash(selected.id);result={entries,text:entries.length===1?"1 item in the trash.":entries.length+" items in the trash.",kind:"info"};}
     if(!still())return;
-    renderTrash(result.entries);status(result.text,result.kind,!action);$("files-title").focus({preventScroll:true});if(entered){scrollTo(0,0);remember();}else refreshSoon=true;
+    renderTrash(result.entries);status(result.text,result.kind,!action);$("files-title").focus({preventScroll:true});if(entered){toTop();remember();}else refreshSoon=true;
   }catch(error){
     if(!still())return;
     if(error.code==="session"){endSession();return;}
