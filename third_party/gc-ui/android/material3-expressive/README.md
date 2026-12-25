@@ -72,6 +72,29 @@ The compact bar uses canonical corner radii and a centered, content-sized surfac
 scrollable overflow, tab selection semantics and navigation-bar insets. Larger
 text may increase the height. Runtime and TalkBack acceptance remain required.
 
+## Frosted glass
+
+In development for 1.4.0. Android 12 or later can show it; older versions stay solid.
+
+    val glass = remember { GoreeFrostedGlassChoice.load(context) }   // startsOn = true to begin with glass
+    GoreeCloudExpressiveTheme {
+        GoreeFrostedGlass(glass.isOn) {
+            GoreeEdgeToEdgeNavigation(destinations, selectedId, onSelect) { padding ->
+                LazyColumn(contentPadding = padding) { /* the page */ }
+            }
+        }
+    }
+
+- `GoreeFrostedGlassSetting(glass)` is the switch for the settings screen. The choice is remembered. An app that always
+  wants glass passes `true` and leaves the switch out.
+- `GoreeEdgeToEdgeNavigation` runs the page behind the floating bar. In your own `Scaffold`, wrap the page in
+  `GoreeBehindGlass` and give the padding to the list as `contentPadding`, not to the page as `Modifier.padding`.
+- `GoreeGlassSurface` is a floating surface for your own bars and panels. Glass inside the page itself stays solid.
+- It turns solid by itself in battery saver, with more contrast or high contrast text, and says so in the setting.
+- `GoreeExpressiveMenu`, `GoreeExpressiveBottomSheet` and `GoreeExpressiveDialog` become glass too, wherever they are
+  opened from. Material's own menus and dialogs stay solid, so use these.
+- `GoreeExpressiveDialog` is for a short question or notice. Set `destructive` when confirming loses something.
+
 ## Unfinished features
 
 Use `GoreeCloudUnavailableAction` when a planned feature should be visible but does not work yet:
@@ -118,6 +141,32 @@ The setting is adapted from GoreeCloud Mobile Commander (Apache-2.0). The founde
 
 A lasting choice is saved on the device; a temporary one is not. Before Android 13, an app cannot hide only its
 picture in recent apps, and the setting says so. This is not a lock and gives no other access.
+
+## AI connection
+
+Every GoreeCloud app has an AI section in its settings, where the person connects a GoreeCloud AI server or an OpenRouter
+key. `GoreeAiSettings` is the whole page for it, and `GoreeAi` is the working part behind it.
+
+    val ai = GoreeAi.open(context)      // once, shared across the app
+    val access = ai.access()            // just before each request; null means AI is off, so send nothing
+
+- Add a row named AI to the app's settings that opens `GoreeAiSettings(ai, screenshots, onBack)` full screen. It takes the
+  app's own colors. An app without an AI feature passes `hasAiFeature = false`, and the page says so. On a tablet, pass
+  `GoreeAiText(device = "tablet")`. Translate all of `GoreeAiText` together.
+- AI is off until the person connects one, and nothing is preset. The first connection is used at once. After that,
+  only `choose` changes which one is used. When a request fails, tell the person. Never try the other one.
+- Send the request to `access.address` plus `/chat/completions`, with `access.secret` as a bearer token. This is the same
+  for both. Do not keep, log or show the secret.
+- `ai.state` is safe to show. When `mustEnterAgain` is true, the saved details can no longer be opened, so ask for them again.
+- `ai.checkOpenRouter(key)` asks OpenRouter about a key. The app needs Android's internet permission for it. A key that
+  manages the OpenRouter account is reported, so the app can refuse it.
+- `ai.checkServer(address, token)` asks a [GoreeCloud AI server](https://github.com/GoreeCloud/ai/blob/main/docs/SERVER.md)
+  about the token. It tells a refused token, a certificate that the device does not trust and another kind of service
+  apart. A server address needs HTTPS, except on the device itself.
+- An app that builds its own key entry puts it in `GoreeSecretScreen`.
+
+Everything is in one file, encrypted with AES-256-GCM. Android's key storage holds the encryption key and never hands it
+out. Backups and moves to a new phone leave the file out.
 
 ## Contracts
 

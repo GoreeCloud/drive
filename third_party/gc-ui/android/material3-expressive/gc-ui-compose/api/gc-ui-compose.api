@@ -12,8 +12,260 @@ public final class com/goreecloud/ui/material3/GoreeAccent : java/lang/Enum {
 
 public final class com/goreecloud/ui/material3/GoreeAdaptiveNavigationKt {
 	public static final fun GoreeAdaptiveNavigation (Ljava/util/List;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;ZLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+	public static final fun GoreeEdgeToEdgeNavigation (Ljava/util/List;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;ZLkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;II)V
 	public static final fun goreeNavigationLayout-i1RSzL4 (FFFZ)Lcom/goreecloud/ui/material3/GoreeNavigationLayout;
 	public static synthetic fun goreeNavigationLayout-i1RSzL4$default (FFFZILjava/lang/Object;)Lcom/goreecloud/ui/material3/GoreeNavigationLayout;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAi {
+	public static final field $stable I
+	public static final field Companion Lcom/goreecloud/ui/material3/GoreeAi$Companion;
+	public static final field OPENROUTER_ADDRESS Ljava/lang/String;
+	public final fun access (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun checkOpenRouter (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun checkOpenRouter$default (Lcom/goreecloud/ui/material3/GoreeAi;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun checkServer (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun checkServer (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun choose (Lcom/goreecloud/ui/material3/GoreeAiProvider;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getState ()Lcom/goreecloud/ui/material3/GoreeAiState;
+	public final fun remove (Lcom/goreecloud/ui/material3/GoreeAiProvider;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun saveOpenRouter (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun saveServer (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAi$Companion {
+	public final fun open (Landroid/content/Context;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiAccess {
+	public static final field $stable I
+	public final fun getAddress ()Ljava/lang/String;
+	public final fun getProvider ()Lcom/goreecloud/ui/material3/GoreeAiProvider;
+	public final fun getSecret ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/goreecloud/ui/material3/GoreeAiCheck {
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiCheck$ManagesAccount : com/goreecloud/ui/material3/GoreeAiCheck {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/goreecloud/ui/material3/GoreeAiCheck$ManagesAccount;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiCheck$NoConnection : com/goreecloud/ui/material3/GoreeAiCheck {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/goreecloud/ui/material3/GoreeAiCheck$NoConnection;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiCheck$NotGoreeCloudAi : com/goreecloud/ui/material3/GoreeAiCheck {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/goreecloud/ui/material3/GoreeAiCheck$NotGoreeCloudAi;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiCheck$NotTrusted : com/goreecloud/ui/material3/GoreeAiCheck {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/goreecloud/ui/material3/GoreeAiCheck$NotTrusted;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiCheck$Refused : com/goreecloud/ui/material3/GoreeAiCheck {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/goreecloud/ui/material3/GoreeAiCheck$Refused;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiCheck$TryLater : com/goreecloud/ui/material3/GoreeAiCheck {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/goreecloud/ui/material3/GoreeAiCheck$TryLater;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiCheck$Works : com/goreecloud/ui/material3/GoreeAiCheck {
+	public static final field $stable I
+	public final fun getDollarsLeft ()Ljava/lang/Double;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiProvider : java/lang/Enum {
+	public static final field GoreeCloudAi Lcom/goreecloud/ui/material3/GoreeAiProvider;
+	public static final field OpenRouter Lcom/goreecloud/ui/material3/GoreeAiProvider;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/goreecloud/ui/material3/GoreeAiProvider;
+	public static fun values ()[Lcom/goreecloud/ui/material3/GoreeAiProvider;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiSettingsKt {
+	public static final fun GoreeAiSettings (Lcom/goreecloud/ui/material3/GoreeAi;Lcom/goreecloud/ui/material3/GoreeScreenshots;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;ZLcom/goreecloud/ui/material3/GoreeAiText;Landroidx/compose/runtime/Composer;II)V
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiState {
+	public static final field $stable I
+	public fun <init> ()V
+	public final fun getChosen ()Lcom/goreecloud/ui/material3/GoreeAiProvider;
+	public final fun getMustEnterAgain ()Z
+	public final fun getSaved ()Ljava/util/Set;
+	public final fun getServerAddress ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeAiText {
+	public static final field $stable I
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/lang/String;
+	public final fun component11 ()Ljava/lang/String;
+	public final fun component12 ()Ljava/lang/String;
+	public final fun component13 ()Ljava/lang/String;
+	public final fun component14 ()Ljava/lang/String;
+	public final fun component15 ()Ljava/lang/String;
+	public final fun component16 ()Ljava/lang/String;
+	public final fun component17 ()Ljava/lang/String;
+	public final fun component18 ()Ljava/lang/String;
+	public final fun component19 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component20 ()Ljava/lang/String;
+	public final fun component21 ()Ljava/lang/String;
+	public final fun component22 ()Ljava/lang/String;
+	public final fun component23 ()Ljava/lang/String;
+	public final fun component24 ()Ljava/lang/String;
+	public final fun component25 ()Ljava/lang/String;
+	public final fun component26 ()Ljava/lang/String;
+	public final fun component27 ()Ljava/lang/String;
+	public final fun component28 ()Ljava/lang/String;
+	public final fun component29 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component30 ()Ljava/lang/String;
+	public final fun component31 ()Ljava/lang/String;
+	public final fun component32 ()Ljava/lang/String;
+	public final fun component33 ()Ljava/lang/String;
+	public final fun component34 ()Ljava/lang/String;
+	public final fun component35 ()Ljava/lang/String;
+	public final fun component36 ()Ljava/lang/String;
+	public final fun component37 ()Ljava/lang/String;
+	public final fun component38 ()Ljava/lang/String;
+	public final fun component39 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component40 ()Ljava/lang/String;
+	public final fun component41 ()Ljava/lang/String;
+	public final fun component42 ()Ljava/lang/String;
+	public final fun component43 ()Ljava/lang/String;
+	public final fun component44 ()Ljava/lang/String;
+	public final fun component45 ()Ljava/lang/String;
+	public final fun component46 ()Ljava/lang/String;
+	public final fun component47 ()Ljava/lang/String;
+	public final fun component48 ()Ljava/lang/String;
+	public final fun component49 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component50 ()Ljava/lang/String;
+	public final fun component51 ()Ljava/lang/String;
+	public final fun component52 ()Ljava/lang/String;
+	public final fun component53 ()Ljava/lang/String;
+	public final fun component54 ()Ljava/lang/String;
+	public final fun component55 ()Ljava/lang/String;
+	public final fun component56 ()Ljava/lang/String;
+	public final fun component57 ()Ljava/lang/String;
+	public final fun component58 ()Ljava/lang/String;
+	public final fun component59 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component60 ()Ljava/lang/String;
+	public final fun component61 ()Ljava/lang/String;
+	public final fun component62 ()Ljava/lang/String;
+	public final fun component63 ()Ljava/lang/String;
+	public final fun component64 ()Ljava/lang/String;
+	public final fun component65 ()Ljava/lang/String;
+	public final fun component66 ()Ljava/lang/String;
+	public final fun component67 ()Ljava/lang/String;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/goreecloud/ui/material3/GoreeAiText;
+	public static synthetic fun copy$default (Lcom/goreecloud/ui/material3/GoreeAiText;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIILjava/lang/Object;)Lcom/goreecloud/ui/material3/GoreeAiText;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAddress ()Ljava/lang/String;
+	public final fun getAddressHint ()Ljava/lang/String;
+	public final fun getAddressInvalid ()Ljava/lang/String;
+	public final fun getAgain ()Ljava/lang/String;
+	public final fun getAgainDetail ()Ljava/lang/String;
+	public final fun getBack ()Ljava/lang/String;
+	public final fun getCancel ()Ljava/lang/String;
+	public final fun getChangeOpenRouter ()Ljava/lang/String;
+	public final fun getChangeServer ()Ljava/lang/String;
+	public final fun getConnect ()Ljava/lang/String;
+	public final fun getDevice ()Ljava/lang/String;
+	public final fun getEncrypted ()Ljava/lang/String;
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getKeyManagesAccount ()Ljava/lang/String;
+	public final fun getKeyRefused ()Ljava/lang/String;
+	public final fun getKeySaved ()Ljava/lang/String;
+	public final fun getKeyWorks ()Ljava/lang/String;
+	public final fun getKeyWorksEmpty ()Ljava/lang/String;
+	public final fun getKeyWorksWithLimit ()Ljava/lang/String;
+	public final fun getNoConnection ()Ljava/lang/String;
+	public final fun getNoFeatureYet ()Ljava/lang/String;
+	public final fun getNotConnected ()Ljava/lang/String;
+	public final fun getNotGoreeCloudAi ()Ljava/lang/String;
+	public final fun getNotSaved ()Ljava/lang/String;
+	public final fun getNotTrusted ()Ljava/lang/String;
+	public final fun getNowhere ()Ljava/lang/String;
+	public final fun getNowhereYet ()Ljava/lang/String;
+	public final fun getOff ()Ljava/lang/String;
+	public final fun getOffDetail ()Ljava/lang/String;
+	public final fun getOffSavedDetail ()Ljava/lang/String;
+	public final fun getOn ()Ljava/lang/String;
+	public final fun getOnOpenRouter ()Ljava/lang/String;
+	public final fun getOnServer ()Ljava/lang/String;
+	public final fun getOpenRouter ()Ljava/lang/String;
+	public final fun getOpenRouterEntry ()Ljava/lang/String;
+	public final fun getOpenRouterOffer ()Ljava/lang/String;
+	public final fun getQuestionsGoNowhere ()Ljava/lang/String;
+	public final fun getQuestionsGoToOpenRouter ()Ljava/lang/String;
+	public final fun getQuestionsGoToServer ()Ljava/lang/String;
+	public final fun getRemove ()Ljava/lang/String;
+	public final fun getRemoveConfirm ()Ljava/lang/String;
+	public final fun getRemoveDetail ()Ljava/lang/String;
+	public final fun getRemoveOpenRouterTitle ()Ljava/lang/String;
+	public final fun getRemoveServerTitle ()Ljava/lang/String;
+	public final fun getSaveOpenRouter ()Ljava/lang/String;
+	public final fun getSaveServer ()Ljava/lang/String;
+	public final fun getSavedKey ()Ljava/lang/String;
+	public final fun getSavedToken ()Ljava/lang/String;
+	public final fun getServer ()Ljava/lang/String;
+	public final fun getServerEntry ()Ljava/lang/String;
+	public final fun getServerOffer ()Ljava/lang/String;
+	public final fun getServerWorks ()Ljava/lang/String;
+	public final fun getTest ()Ljava/lang/String;
+	public final fun getTestAgain ()Ljava/lang/String;
+	public final fun getTestSaved ()Ljava/lang/String;
+	public final fun getTesting ()Ljava/lang/String;
+	public final fun getThisDevice ()Ljava/lang/String;
+	public final fun getToken ()Ljava/lang/String;
+	public final fun getTokenRefused ()Ljava/lang/String;
+	public final fun getTryLater ()Ljava/lang/String;
+	public final fun getUse ()Ljava/lang/String;
+	public final fun getUseNone ()Ljava/lang/String;
+	public final fun getUseNoneDetail ()Ljava/lang/String;
+	public final fun getWhere ()Ljava/lang/String;
+	public final fun getWhereOpenRouter ()Ljava/lang/String;
+	public final fun getWhereServer ()Ljava/lang/String;
+	public final fun getYourServer ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/goreecloud/ui/material3/GoreeButtonVariant : java/lang/Enum {
@@ -65,6 +317,7 @@ public final class com/goreecloud/ui/material3/GoreeExpressiveControlsKt {
 public final class com/goreecloud/ui/material3/GoreeExpressiveMenusKt {
 	public static final fun GoreeCommandPalette (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/util/List;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 	public static final fun GoreeExpressiveBottomSheet (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;I)V
+	public static final fun GoreeExpressiveDialog (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 	public static final fun GoreeExpressiveMenu (ZLjava/util/List;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 	public static final fun GoreeSettingsAction (Ljava/lang/String;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Ljava/lang/String;ZLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 }
@@ -81,6 +334,54 @@ public final class com/goreecloud/ui/material3/GoreeExpressiveTypographyKt {
 
 public final class com/goreecloud/ui/material3/GoreeFloatingNavigationBarKt {
 	public static final fun GoreeFloatingNavigationBar (Ljava/util/List;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+}
+
+public final class com/goreecloud/ui/material3/GoreeFrostedGlassChoice {
+	public static final field $stable I
+	public static final field Companion Lcom/goreecloud/ui/material3/GoreeFrostedGlassChoice$Companion;
+	public synthetic fun <init> (Landroid/content/SharedPreferences;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun choose (Z)V
+	public final fun isOn ()Z
+}
+
+public final class com/goreecloud/ui/material3/GoreeFrostedGlassChoice$Companion {
+	public final fun load (Landroid/content/Context;ZLandroid/content/SharedPreferences;)Lcom/goreecloud/ui/material3/GoreeFrostedGlassChoice;
+	public static synthetic fun load$default (Lcom/goreecloud/ui/material3/GoreeFrostedGlassChoice$Companion;Landroid/content/Context;ZLandroid/content/SharedPreferences;ILjava/lang/Object;)Lcom/goreecloud/ui/material3/GoreeFrostedGlassChoice;
+}
+
+public final class com/goreecloud/ui/material3/GoreeFrostedGlassKt {
+	public static final fun GoreeBehindGlass (Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+	public static final fun GoreeFrostedGlass (ZLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
+	public static final fun GoreeFrostedGlassSetting (Lcom/goreecloud/ui/material3/GoreeFrostedGlassChoice;Landroidx/compose/ui/Modifier;Lcom/goreecloud/ui/material3/GoreeFrostedGlassText;Landroidx/compose/runtime/Composer;II)V
+	public static final fun GoreeGlassSurface-hGBTI10 (Landroidx/compose/ui/Modifier;Landroidx/compose/ui/graphics/Shape;Lcom/goreecloud/ui/material3/GoreeGlassDensity;FLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+}
+
+public final class com/goreecloud/ui/material3/GoreeFrostedGlassText {
+	public static final field $stable I
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/goreecloud/ui/material3/GoreeFrostedGlassText;
+	public static synthetic fun copy$default (Lcom/goreecloud/ui/material3/GoreeFrostedGlassText;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/goreecloud/ui/material3/GoreeFrostedGlassText;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getNotOnThisVersion ()Ljava/lang/String;
+	public final fun getSolidNow ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/goreecloud/ui/material3/GoreeGlassDensity : java/lang/Enum {
+	public static final field Bar Lcom/goreecloud/ui/material3/GoreeGlassDensity;
+	public static final field Panel Lcom/goreecloud/ui/material3/GoreeGlassDensity;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/goreecloud/ui/material3/GoreeGlassDensity;
+	public static fun values ()[Lcom/goreecloud/ui/material3/GoreeGlassDensity;
 }
 
 public final class com/goreecloud/ui/material3/GoreeMenuAction {
