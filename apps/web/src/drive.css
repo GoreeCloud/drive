@@ -345,6 +345,46 @@ button.drive-faces { min-inline-size:44px; min-block-size:44px; margin-inline-st
 }
 @media (forced-colors:active) { .drive-check[aria-checked="true"]::before { background:Highlight; } .drive-pane__dot { background:Highlight; } }
 
+/* What is different on both sides */
+.drive-pair[data-compare] > :not(#compare) { display:none; }
+.drive-compare { flex:1; min-block-size:0; display:flex; flex-direction:column; container-type:inline-size; }
+.drive-compare[hidden] { display:none; }
+.drive-compare p:focus { outline:none; }
+.drive-compare .drive-pair__bar > #compare-copy,.drive-compare .drive-pair__bar > #compare-back { flex:0 1 auto; min-inline-size:96px; } .drive-pair__bar .gc-button > [dir] { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-diff { display:grid; grid-template-columns:46px 28px minmax(0,1fr) 204px 96px 204px; align-items:center; gap:0 14px; min-block-size:48px; padding-inline-end:12px; }
+.drive-diff > .drive-check { justify-self:start; }
+.drive-diff > .drive-check + .drive-icon,.drive-diff > span:empty + .drive-icon { margin-inline-start:-14px; }
+.drive-diff > .drive-icon { inline-size:28px; block-size:28px; } .drive-diff__name { margin-inline-start:-14px; min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.drive-compare__head { position:sticky; inset-block-start:0; z-index:1; padding-block:14px 2px; background:var(--gc-surface); border-block-end:1px solid var(--gc-outline-soft); }
+.drive-compare__head > :first-child { grid-column:1/4; padding-inline-start:12px; color:var(--gc-text-soft); font-size:.875rem; font-weight:600; }
+.drive-compare__head > strong { display:flex; align-items:center; gap:8px; min-inline-size:0; font-size:1.0625rem; font-weight:700; } .drive-compare__head > strong > span:first-child { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-compare__body { flex:1; min-block-size:0; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; padding:0 20px 12px; }
+.gc-app .drive-compare h3 { margin:18px 12px 2px; font-size:.9375rem; line-height:24px; font-weight:700; }
+.drive-diffs { list-style:none; margin:0; padding:0; } .drive-diffs > .drive-diff { border-block-end:1px solid var(--gc-outline-soft); }
+.drive-diff__side { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--gc-text-soft); } .drive-diff__side > strong { color:var(--gc-text); font-weight:620; } .drive-diff__side,.drive-diff__side > .drive-quiet { font-size:.9375rem; }
+.drive-diff__mid { justify-self:center; text-align:center; line-height:1.25; } .drive-diff__mid path { fill:none; stroke:var(--gc-brand); stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; } .drive-diff__mid svg { display:block; }
+.drive-diff__in { min-block-size:44px; padding:0; border:0; background:none; color:var(--gc-brand); font:inherit; font-size:.875rem; font-weight:650; cursor:pointer; white-space:nowrap; }
+.drive-diff__in:hover { text-decoration:underline; text-underline-offset:4px; }
+.gc-app .drive-compare__same { display:flex; align-items:center; gap:10px; min-block-size:44px; margin:10px 12px 0; } .gc-app .drive-compare__same[hidden] { display:none; } .drive-compare__same > [data-icon] { color:var(--gc-positive); }
+@container (max-width:900px) { .drive-diff { grid-template-columns:46px 28px minmax(0,1fr) 140px 92px 140px; } .drive-diff__side > .drive-quiet { display:none; } .drive-diff__side.drive-quiet { display:block; } .drive-diff__mid svg { inline-size:40px; } }
+
+/* New names for several items */
+.gc-app .gc-dialog.drive-dialog.drive-renames { inline-size:min(560px,calc(100vw - 24px)); max-inline-size:none; }
+.drive-seg { display:flex; min-inline-size:0; margin:0 0 var(--gc-space-4); padding:4px; border:0; border-radius:var(--gc-radius-full); background:color-mix(in srgb,var(--gc-brand-container) 58%,var(--gc-surface)); }
+.drive-seg > label { position:relative; flex:1; margin-block:-4px; padding-block:4px; cursor:pointer; }
+.drive-seg input { position:absolute; inset:0; inline-size:100%; block-size:100%; margin:0; opacity:0; cursor:pointer; }
+.gc-app .drive-seg span { display:grid; place-items:center; min-block-size:40px; padding-inline:var(--gc-space-2); border-radius:var(--gc-radius-full); font-size:.9375rem; font-weight:550; text-align:center; line-height:1.2; }
+.gc-app .drive-seg input:checked + span { background:var(--gc-surface); font-weight:680; box-shadow:0 1px 4px rgba(0,50,59,.22); } .drive-seg input:focus-visible + span { outline:3px solid var(--gc-brand); outline-offset:1px; }
+.drive-renames__fields { display:grid; gap:var(--gc-space-3); } .drive-renames__fields[hidden] { display:none; }
+.drive-renames__fields--number { grid-template-columns:minmax(0,1fr) 128px; } .drive-renames__fields--number[hidden] { display:none; }
+.drive-newnames { list-style:none; margin:var(--gc-space-4) 0 0; padding:0; max-block-size:min(330px,38dvh); overflow-y:auto; scrollbar-width:thin; border-block-end:1px solid var(--gc-outline-soft); }
+.drive-newname { display:flex; align-items:center; gap:var(--gc-space-4); min-block-size:64px; border-block-start:1px solid var(--gc-outline-soft); }
+.drive-newname > .drive-icon { flex:none; inline-size:30px; block-size:30px; }
+.drive-newname__text { min-inline-size:0; display:grid; overflow-wrap:anywhere; } .drive-newname__name { font-weight:650; white-space:pre-wrap; }
+.drive-newname mark { padding:1px 0; border-radius:4px; background:#ffe2a0; color:#1b1f20; }
+.drive-newname[data-problem] .drive-quiet { color:var(--gc-negative); font-weight:600; }
+.gc-app .drive-renames p { margin-block:var(--gc-space-2) 0; } #rename-more:empty { display:none; }
+
 /* Setup guide: one landscape which goes on behind a long wave, and words beside it */
 .gc-app .drive-guide { box-sizing:border-box; inline-size:100vw; block-size:100dvh; max-inline-size:none; max-block-size:none; margin:0; padding:0; border:0; overflow:hidden auto; background:var(--gc-surface); color:var(--gc-text); font-size:1.0625rem; line-height:1.53; }
 .drive-guide[open] { display:grid; grid-template-columns:minmax(0,4fr) minmax(0,5fr); }

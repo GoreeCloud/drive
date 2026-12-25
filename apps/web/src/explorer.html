@@ -147,9 +147,16 @@
 </section>
 <section id="pair" class="drive-pair" aria-label="Two folders side by side" hidden>
 <div class="drive-pair__bar" role="toolbar" aria-label="Chosen items"><p id="pair-count" role="status" aria-live="polite" dir="auto"></p>
-<button id="pair-copy" class="gc-button gc-button--round" type="button" hidden><span data-icon="arrowRight" data-size="19"></span><span id="pair-copy-text" dir="auto"></span></button><button id="pair-move" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Move there</button><button id="pair-rename" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Rename</button>
+<button id="pair-copy" class="gc-button gc-button--round" type="button" hidden><span data-icon="arrowRight" data-size="19"></span><span id="pair-copy-text" dir="auto"></span></button><button id="pair-move" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Move there</button><button id="pair-rename" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Rename</button><button id="pair-compare" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Compare folders</button>
 <div id="pair-tools" class="drive-tools"></div></div>
 <div class="drive-pair__panes"></div>
+<section id="compare" class="drive-compare" aria-label="Compared folders" hidden>
+<div class="drive-pair__bar" role="toolbar" aria-label="Differences"><p id="compare-count" tabindex="-1" role="status" aria-live="polite"></p>
+<button id="compare-copy" class="gc-button gc-button--round" type="button" hidden><span data-icon="arrowRight" data-size="19"></span><span id="compare-copy-text" dir="auto"></span></button><button id="compare-back" class="gc-button gc-button--secondary gc-button--round" type="button" hidden><span id="compare-back-text" dir="auto"></span></button>
+<div id="compare-tools" class="drive-tools"><button id="compare-end" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="End the comparison" title="End the comparison"><span data-icon="close"></span></button></div></div>
+<div class="drive-compare__body"><div class="drive-compare__head drive-diff" aria-hidden="true"><span>Name</span><strong id="compare-name-0"></strong><span></span><strong id="compare-name-1"></strong></div><div id="compare-groups"></div><p id="compare-same" class="drive-compare__same" hidden><span data-icon="check" data-size="20"></span><span id="compare-same-text"></span><button id="compare-show" class="drive-link" type="button" aria-expanded="false">Show them</button></p></div>
+<p class="drive-pair__note"><span data-icon="info" data-size="20"></span><span id="compare-note-text"></span></p>
+</section>
 <p id="pair-note" class="drive-pair__note" hidden><span data-icon="info" data-size="20"></span><span id="pair-note-text" role="status" aria-live="polite" dir="auto"></span></p>
 </section>
 <p class="drive-quiet drive-foot">Development version. Keep another copy of important files.</p>
@@ -225,6 +232,16 @@
 <form id="rename-form" autocomplete="off"><h2 id="rename-title">Rename</h2>
 <div class="gc-field"><label for="rename-name">New name</label><input id="rename-name" class="gc-input" maxlength="255" required aria-describedby="rename-error"><span id="rename-error" class="gc-field__error" role="alert"></span></div>
 <div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Cancel</button><button id="rename-run" class="gc-button" type="submit">Rename</button></div></form>
+</dialog>
+<dialog id="rename-many" class="gc-dialog gc-overlay-motion drive-dialog drive-renames" aria-labelledby="rename-many-title">
+<form id="rename-many-form" autocomplete="off"><h2 id="rename-many-title"></h2>
+<fieldset class="drive-seg"><legend class="drive-hidden">How to rename</legend><label><input type="radio" name="rename-mode" value="front" checked><span>Add in front</span></label><label><input type="radio" name="rename-mode" value="replace"><span>Replace words</span></label><label><input type="radio" name="rename-mode" value="number"><span>Number</span></label></fieldset>
+<div class="drive-renames__fields" data-mode="front"><div class="gc-field"><label for="rename-front">Text in front</label><input id="rename-front" class="gc-input" maxlength="200" spellcheck="false"></div></div>
+<div class="drive-renames__fields" data-mode="replace" hidden><div class="gc-field"><label for="rename-find">Find</label><input id="rename-find" class="gc-input" maxlength="200" spellcheck="false"></div><div class="gc-field"><label for="rename-replace">Replace with</label><input id="rename-replace" class="gc-input" maxlength="200" spellcheck="false"></div></div>
+<div class="drive-renames__fields drive-renames__fields--number" data-mode="number" hidden><div class="gc-field"><label for="rename-base">New name</label><input id="rename-base" class="gc-input" maxlength="200" spellcheck="false"></div><div class="gc-field"><label for="rename-first">First number</label><input id="rename-first" class="gc-input" type="number" min="0" max="99999" step="1" value="1" inputmode="numeric"></div></div>
+<ul id="rename-list" class="drive-newnames" aria-label="New names" tabindex="0"></ul><p id="rename-more" class="drive-quiet"></p>
+<p class="drive-quiet">The end of a name, like .pdf, always stays. If a name is taken, you see it here first.</p>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--outline gc-button--round" type="button" data-close>Cancel</button><button id="rename-many-run" class="gc-button gc-button--round" type="submit"></button></div></form>
 </dialog>
 <dialog id="color-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="color-title">
 <h2 id="color-title">Folder color</h2><p class="drive-quiet">Kept until you sign out.</p>

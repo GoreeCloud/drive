@@ -31,6 +31,16 @@ export function parseChecksum(text,id){
   return found?found[1]:null;
 }
 
+// The SHA-1 of every item in a listing, by identity.
+export function parseChecksums(text){
+  const found=new Map();
+  for(const [,part] of text.matchAll(/<d:response>([\s\S]*?)<\/d:response>/g)){
+    const id=/<oc:fileid>([^<]*)<\/oc:fileid>/.exec(part)?.[1],sum=/<oc:checksum>(?:[^<]* )?SHA1:([0-9a-f]{40})(?: [^<]*)?<\/oc:checksum>/.exec(part)?.[1];
+    if(id&&sum)found.set(id,sum);
+  }
+  return found;
+}
+
 // Collects a stream in pieces which the browser can move out of memory.
 export function createCollector(piece=8*1024*1024){
   const blobs=[];let parts=[],held=0;

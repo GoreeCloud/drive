@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import {checkIntegrity, MAX_BYTES} from "./integrity.mjs";
 import {createUploadEngine} from "./upload.mjs";
-import {MAX_TRANSFER,CHECKSUM_QUERY,createChecksum,createBreather,createCollector,parseChecksum,waitForNetwork} from "./transfer.mjs";
+import {MAX_TRANSFER,CHECKSUM_QUERY,createChecksum,createBreather,createCollector,parseChecksum,parseChecksums,waitForNetwork} from "./transfer.mjs";
 import {createContinuity} from "./continuity.mjs";
 import {createManager} from "./manage.mjs";
 import {createCopier,placeFor} from "./copy.mjs";
+import {compareFolders} from "./compare.mjs";
 import {createSharing} from "./sharing.mjs";
 import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
@@ -335,6 +336,12 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     }
     let text;try{text=await response.text();}catch{fail("network","The stored file could not be checked.");}
     return parseChecksum(text,id);
+  }
+  // The checksums of all files in a folder. Empty if the server does not tell them.
+  async function folderChecksums(id,signal){
+    const response=await uploadRequest("/dav/spaces/"+encodeURIComponent(id),{method:"PROPFIND",signal,auth:true,body:CHECKSUM_QUERY,headers:{Depth:"1","Content-Type":"application/xml"}});
+    if(response.status!==207||Number(response.headers.get("content-length")??0)>MAX_BODY){try{await response.body?.cancel();}catch{}return new Map();}
+    try{return parseChecksums(await response.text());}catch{return new Map();}
   }
   // A large file takes longer to be processed.
   async function processedChecksum(id,size,signal){
@@ -929,6 +936,17 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       try{return await manager.rename(spaceId,itemId,item,name,records,signal);}
       catch(error){unused=error.code==="invalid";throw error;}
       finally{if(!unused)begin();}
+    });},
+    // names: {id,name} in an order in which every name is free when its turn comes.
+    async renameItems(spaceId,itemId,names,signal,onProgress){return serial(async()=>{
+      const {items,begin}=admitMany(spaceId,itemId,names.map(n=>n.id));begin();
+      return manager.renameMany(spaceId,itemId,items.map((item,i)=>({id:item.id,name:item.name,kind:item.kind,next:names[i].name})),signal,onProgress);
+    });},
+    // Reads two folders and what is in them. The open listings stay as they are.
+    async compareFolders(left,right,signal){return serial(async()=>{
+      for(const side of [left,right])if(!spaces.has(side.space)||!allowed.get(side.space)?.has(side.folder))fail("denied","Open both folders first.");
+      return compareFolders(left,right,{list:(space,folder)=>readChildren(space,folder,signal),checksums:(space,folder)=>folderChecksums(folder,signal),
+        stop(){if(closed)fail("session","Session closed.");}});
     });},
     async deleteItem(spaceId,itemId,id,signal){return serial(async()=>{
       const {item,begin}=admitChange(spaceId,itemId,id);begin();
