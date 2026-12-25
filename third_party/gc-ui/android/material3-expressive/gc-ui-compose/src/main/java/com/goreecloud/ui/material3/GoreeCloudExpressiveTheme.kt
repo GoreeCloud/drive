@@ -9,12 +9,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
+/** Legacy compatibility identifiers, not a color allowlist. Prefer the customAccent overload. */
 enum class GoreeAccent(val id: String) {
-    Iris("iris"), Lagoon("lagoon"), Ember("ember"), Moss("moss")
+    Iris("iris"), Lagoon("lagoon"), Ember("ember"), Moss("moss"), Neutral("neutral")
 }
 
+/** The theme's colors, for reading only. The theme creates them, so a later version can add a color safely. */
 @Immutable
-data class GoreeSemanticColors(
+@ConsistentCopyVisibility
+data class GoreeSemanticColors internal constructor(
     val canvas: Color, val surface: Color, val tonalSurface: Color,
     val lensSolid: Color, val positive: Color, val onPositive: Color,
     val warning: Color, val onWarning: Color, val negative: Color,
@@ -30,14 +33,25 @@ object GoreeCloudTheme {
 }
 
 private val GoreeShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(36.dp)
+    extraSmall = RoundedCornerShape(GeneratedGoreePalettes.radiusSM.dp),
+    small = RoundedCornerShape(GeneratedGoreePalettes.radiusSM.dp),
+    medium = RoundedCornerShape(GeneratedGoreePalettes.radiusMD.dp),
+    large = RoundedCornerShape(GeneratedGoreePalettes.radiusLG.dp),
+    extraLarge = RoundedCornerShape(GeneratedGoreePalettes.radiusXL.dp)
 )
 
-private fun paletteScheme(t: Map<String, Long>, dark: Boolean): ColorScheme {
+internal fun paletteScheme(accent: GoreeAccent, dark: Boolean): ColorScheme {
+    val t = GeneratedGoreePalettes.palettes.getValue(accent.id + "/" + if (dark) "dark" else "light")
+    val opposite = GeneratedGoreePalettes.palettes.getValue(accent.id + "/" + if (dark) "light" else "dark")
+    val fixed = GeneratedGoreePalettes.palettes.getValue(accent.id + "/light")
+    return semanticScheme(t, opposite, fixed, dark)
+}
+
+internal fun semanticScheme(
+    t: Map<String, Long>, opposite: Map<String, Long>, fixed: Map<String, Long>, dark: Boolean
+): ColorScheme {
+    fun inverse(role: String) = Color(opposite.getValue(role))
+    fun f(role: String) = Color(fixed.getValue(role))
     fun c(role: String) = Color(t.getValue(role))
     val base = if (dark) darkColorScheme() else lightColorScheme()
     // No invented tertiary/secondary palette: GC UI only publishes brand roles.
@@ -49,6 +63,9 @@ private fun paletteScheme(t: Map<String, Long>, dark: Boolean): ColorScheme {
         secondaryContainer = c("brand-container"),
         onSecondaryContainer = c("on-brand-container"),
         tertiary = c("brand"), onTertiary = c("on-brand"),
+        tertiaryContainer = c("brand-container"), onTertiaryContainer = c("on-brand-container"),
+        inversePrimary = inverse("brand"), inverseSurface = inverse("surface"),
+        inverseOnSurface = inverse("text"),
         background = c("canvas"), onBackground = c("text"),
         surface = c("surface"), onSurface = c("text"),
         surfaceVariant = c("surface-tonal"), onSurfaceVariant = c("text-soft"),
@@ -61,6 +78,16 @@ private fun paletteScheme(t: Map<String, Long>, dark: Boolean): ColorScheme {
         surfaceContainerHighest = c("surface-tonal"),
         outline = c("outline"), outlineVariant = c("outline-soft"),
         error = c("negative"), onError = c("on-negative"),
+        errorContainer = c("negative"), onErrorContainer = c("on-negative"),
+        surfaceBright = if (dark) c("surface-tonal") else c("surface"),
+        surfaceDim = if (dark) c("canvas") else c("surface-tonal"),
+        scrim = c("scrim"),
+        primaryFixed = f("brand-container"), primaryFixedDim = f("brand-container"),
+        onPrimaryFixed = f("on-brand-container"), onPrimaryFixedVariant = f("on-brand-container"),
+        secondaryFixed = f("brand-container"), secondaryFixedDim = f("brand-container"),
+        onSecondaryFixed = f("on-brand-container"), onSecondaryFixedVariant = f("on-brand-container"),
+        tertiaryFixed = f("brand-container"), tertiaryFixedDim = f("brand-container"),
+        onTertiaryFixed = f("on-brand-container"), onTertiaryFixedVariant = f("on-brand-container"),
         surfaceTint = c("brand")
     )
 }
@@ -68,7 +95,8 @@ private fun paletteScheme(t: Map<String, Long>, dark: Boolean): ColorScheme {
 /**
  * Android Material 3 Expressive, driven by canonical GoreeCloud UI semantic tokens.
  * Dynamic wallpaper color is opt-in; reduced motion must be sourced from user/system
- * preferences by the consuming application. No storage, network or tracking here.
+ * preferences by the consuming application. Explicit reduction snaps theme motion
+ * to its final state. No storage, network or tracking here.
  */
 @Composable
 fun GoreeCloudExpressiveTheme(
@@ -82,6 +110,34 @@ fun GoreeCloudExpressiveTheme(
     val t = remember(accent, darkTheme) {
         GeneratedGoreePalettes.palettes.getValue(accent.id + "/" + if (darkTheme) "dark" else "light")
     }
+    val scheme = if (dynamicWallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else remember(accent, darkTheme) { paletteScheme(accent, darkTheme) }
+    GoreeThemeHost(t, scheme, reduceMotion, content)
+}
+
+/** Any opaque sRGB accent seed; derives readable tonal roles without preset membership. */
+@Composable
+fun GoreeCloudExpressiveTheme(
+    customAccent: Color,
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    reduceMotion: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val light = remember(customAccent) { customColorRoles(customAccent, false) }
+    val dark = remember(customAccent) { customColorRoles(customAccent, true) }
+    val t = if (darkTheme) dark else light
+    val scheme = remember(light, dark, darkTheme) {
+        semanticScheme(t, if (darkTheme) light else dark, light, darkTheme)
+    }
+    GoreeThemeHost(t, scheme, reduceMotion, content)
+}
+
+@Composable
+private fun GoreeThemeHost(
+    t: Map<String, Long>, scheme: ColorScheme, reduceMotion: Boolean,
+    content: @Composable () -> Unit
+) {
     fun c(role: String) = Color(t.getValue(role))
     val colors = remember(t) {
         GoreeSemanticColors(
@@ -90,15 +146,12 @@ fun GoreeCloudExpressiveTheme(
             c("negative"), c("on-negative"), c("focus-ring")
         )
     }
-    val scheme = if (dynamicWallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else remember(t, darkTheme) { paletteScheme(t, darkTheme) }
     CompositionLocalProvider(LocalGoreeColors provides colors) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = Typography(),
+            typography = GoreeExpressiveTypography,
             shapes = GoreeShapes,
-            motionScheme = if (reduceMotion) MotionScheme.standard() else MotionScheme.expressive(),
+            motionScheme = GoreeMotion.scheme(reduceMotion),
             content = content
         )
     }

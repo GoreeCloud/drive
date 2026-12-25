@@ -1,5 +1,10 @@
 # First-party Drive clients
 
+The present Android app is described in [Android app](ANDROID.md) and the present web
+client in [Web interface](WEB-INTERFACE.md). What this page and the pages it links to
+say about Android before December 24, 2026 is the record of the development client
+that the new app replaced.
+
 The web and Android development applications are original Drive clients, not wrappers around the upstream OpenCloud UI. The initial implemented feature is private local file integrity: select a file, calculate SHA-256, compare with an independently trusted expected hash, distinguish mismatch from success, and clear results. Both clients additionally include a [development Graph explorer](GRAPH-EXPLORER.md); web uses a same-origin test deployment and Android uses a user-selected HTTPS test origin. Both explorers also support bounded integrity-verified downloads using a separately trusted SHA-256 fingerprint. Web now supports explicit disposable-loopback-only folder creation and bounded resumable create-only test uploads with independent content readback. Android debug builds now offer an explicit HTTPS-loopback-only create-only upload candidate, with a 16 MiB limit, independent readback and memory-only resumption. Device transport and picker behavior remain unqualified. Neither client has production sign-in, production writes, sync, sharing or production release capability yet.
 
 ## Verified shared UI input
@@ -25,7 +30,7 @@ Native Compose explorer adds direct-file counts and exact BigInteger known-byte 
 
 ## Development
 
-Web: Node 24, no package downloads. Run node --test apps/web/test/*.test.mjs and node apps/web/build.mjs, then serve only apps/web/dist on a private local HTTP loopback origin for development or HTTPS for a qualified deployment. WebCrypto needs a secure context. The current 32 MiB cap bounds whole-file browser buffering. No service worker, persistence, external runtime calls or telemetry. The integrity page never connects; the separate development explorer uses only explicit same-origin Graph GET requests.
+Web: Node 24, no package downloads. Run node apps/web/build.mjs followed by node --test apps/web/test/*.test.mjs (or npm --prefix apps/web test). Start the independent local-only development asset host with node apps/web/static-host.mjs; use the printed literal 127.0.0.1 origin. It serves a bounded in-memory inventory, not the repository or a backend. A separately qualified HTTPS deployment is still required. WebCrypto needs a secure context. The current 32 MiB cap bounds whole-file browser buffering. No service worker, persistence, external runtime calls or telemetry. The integrity page never connects; the separate development explorer uses only explicit same-origin Graph GET requests.
 
 Android: JDK 17, Gradle 9.4.1, AGP 9.2.0, Kotlin Compose plugin 2.2.10 (matches the imported library), Android SDK 37.1, min SDK 26. Run gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug. The 1 GiB cap, 64 KiB streaming buffer, coroutine IO dispatcher and cancellation checks bound local processing. The chosen Android document provider may independently fetch a file; Drive now declares INTERNET for the explicitly initiated development Graph explorer only; the local integrity operation does not send data. No persistent URI grant, analytics or broad storage permission is added. Cleartext traffic and Android backup are disabled. The original Drive Apache-2.0 and GC UI MIT license texts are included in the development APK; complete transitive dependency notices remain a release gate. Debug signing is not release signing. AGP emits a compatibility warning for SDK 37.1; do not suppress it as a substitute for qualification.
 
@@ -39,10 +44,39 @@ Both clients offer [Drive Continuity](CONTINUITY.md), a session-only resume-capa
 
 Both clients include [private local organization and verified text previews](ORGANIZATION.md). No external service is contacted for organization or rendering.
 
-The web explorer also supports [opt-in create-only folder management](WORKSPACE.md) on disposable loopback test origins. Non-loopback web and Android sessions remain read-only; Android folder creation is not implemented and production mutation is not qualified.
+After provider sign-in the web client can also [create folders and upload new files](WORKSPACE.md) of up to 2 GiB, and download files without entering a fingerprint. A pasted token can change data only on a loopback test origin. Android sessions remain read-only.
 
 Android verified saving additionally requires a matching reopened document stream after output closure; providers that cannot supply readback are reported as unconfirmed. See [Graph explorer](GRAPH-EXPLORER.md).
 
 Both explorers additionally offer explicit, cancellable [nested folder name search](ORGANIZATION.md#nested-folder-search-web-and-android). It searches only the open subtree, displays containing-folder paths and opens a freshly enumerated parent on demand. Android retains its independent current-folder filter. No server index or production authentication is implied.
 
 Web and Android now assemble [bounded paginated folder inventories](GRAPH-EXPLORER.md#opt-in-backend-folder-pagination-development) through the opt-in Drive backend contract. Both reject incomplete inventories and preserve current-folder transfer admission.
+
+## Independent static development host
+
+The host binds only IPv4 loopback on an OS-assigned port, rejects other Host headers, admits exact allowlisted GET/HEAD asset paths, and refuses Graph, WebDAV, upload and unknown paths without forwarding requests. It snapshots explicit client assets and verifies pinned UI bytes at startup; it never opens request-derived paths. It sets no-store, no-sniff, no-referrer and frame-denial headers while retaining the page-level policies. The build directory is a trusted local developer input, not an adversarial upload location. No backend credentials, proxy, TLS, production hosting or identity integration are provided. The Chromium test uses the same static handler with its existing synthetic API fixture; the fixture is not a deployed backend. Stop the development host with Ctrl+C.
+
+## Browser sign-in
+
+Where the Drive host offers it, the web client signs in at the operator's own
+identity provider with the OpenID Connect authorization code flow and PKCE. It
+learns the provider, client ID and scopes from this Drive's WebFinger endpoint
+([ADR 0003](adr/0003-oidc-client-config-discovery.md)), so nothing is compiled
+in. The form for a test token appears only on hosts without sign-in, such as the
+local development host.
+
+The protocol work is done by the vendored, dependency-free
+[oauth4webapi](../third_party/oauth4webapi/SOURCE.json) 3.8.9 (MIT); the build
+refuses altered files. Access and refresh tokens stay in memory and are gone
+after a reload. Only the single-use state, nonce and PKCE verifier are kept in
+session storage during the redirect, for at most ten minutes, and are removed
+before the response is used. The authorization code is removed from the address
+before any request. With a refresh token the session renews itself; a different
+account, a refusal or an expired token ends it.
+
+The page policy permits HTTPS connections; the web container narrows it to this
+Drive and the provider's origin, and the development host to itself. A host that
+serves these files must send such a policy as well.
+
+Signed-in sessions can create folders and upload new files; existing items are
+never replaced. Android signs in the same way: see [Android app](ANDROID.md).

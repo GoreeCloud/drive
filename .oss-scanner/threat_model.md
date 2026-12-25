@@ -82,7 +82,7 @@ Examples from published advisories:
 
 ## Reports and patches
 - One report per root cause, naming the principal, the boundary crossed, and every affected route (WebDAV, Graph, OCS).
-- The build fills `services/idp/assets` and `services/web/assets` in `/src`. Leave them out of patches.
+- The legacy scanner requires independently reviewed, locally staged IDP assets before building. Drive no longer acquires upstream UI assets. Do not claim runtime scanner qualification until a compatible asset fixture is independently reviewed.
 - Include a reproducer: HTTP requests against the instance above, or a Go test that fails before the fix.
 - For a bug in Reva, patch the file under `vendor/github.com/opencloud-eu/reva/v3` and say so. The fix then goes upstream to opencloud-eu/reva.
 - Patches should be minimal and fix the check where it is enforced, not in one caller. Say whether sibling routes have the same gap. Run `gofmt`, and match the surrounding code.

@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/panva/oauth4webapi",
+  "version": "3.8.9",
+  "revision": "5b5c5a902dc6615508f3d43ad733807b6cdad7bb",
+  "license": "MIT",
+  "package": "https://registry.npmjs.org/oauth4webapi/-/oauth4webapi-3.8.9.tgz",
+  "integrity": "sha512-gyn4jpaxyYFm1epl3mwqc1sFShLjT9eq/63JW+Nvk286Lz6FC72pVv/SyhJHxo+sQiHEcjIHs4TtFKX/+Md07A==",
+  "files": {
+    "index.js": "b06d52a491f3ee602a49537302ea326a1a9b967541092db1b9b23c2c49e67f11",
+    "LICENSE.md": "81e7b4b0196e8caa43cf243131512e5e4ab04fc312623335e783abae6ff46d79"
+  }
+}

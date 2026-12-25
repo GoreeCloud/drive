@@ -58,7 +58,10 @@ func Server(cfg *config.Config) *cobra.Command {
 		Use:   "server",
 		Short: fmt.Sprintf("start the %s service without runtime (unsupervised mode)", cfg.Service.Name),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			return configlog.ReturnFatal(parser.ParseConfig(cfg))
+			if err := parser.ParseConfig(cfg); err != nil {
+				return configlog.ReturnFatal(err)
+			}
+			return configlog.ReturnFatal(parser.ValidateCompiledRoutes(cfg))
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			userInfoCache := store.Create(

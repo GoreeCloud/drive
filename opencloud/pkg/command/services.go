@@ -19,7 +19,6 @@ import (
 	authmachine "github.com/opencloud-eu/opencloud/services/auth-machine/pkg/command"
 	authservice "github.com/opencloud-eu/opencloud/services/auth-service/pkg/command"
 	clientlog "github.com/opencloud-eu/opencloud/services/clientlog/pkg/command"
-	collaboration "github.com/opencloud-eu/opencloud/services/collaboration/pkg/command"
 	eventhistory "github.com/opencloud-eu/opencloud/services/eventhistory/pkg/command"
 	frontend "github.com/opencloud-eu/opencloud/services/frontend/pkg/command"
 	gateway "github.com/opencloud-eu/opencloud/services/gateway/pkg/command"
@@ -46,7 +45,6 @@ import (
 	thumbnails "github.com/opencloud-eu/opencloud/services/thumbnails/pkg/command"
 	userlog "github.com/opencloud-eu/opencloud/services/userlog/pkg/command"
 	users "github.com/opencloud-eu/opencloud/services/users/pkg/command"
-	web "github.com/opencloud-eu/opencloud/services/web/pkg/command"
 	webdav "github.com/opencloud-eu/opencloud/services/webdav/pkg/command"
 	webfinger "github.com/opencloud-eu/opencloud/services/webfinger/pkg/command"
 
@@ -107,11 +105,6 @@ var serviceCommands = []register.Command{
 	func(cfg *config.Config) *cobra.Command {
 		return ServiceCommand(cfg, cfg.Clientlog.Service.Name, clientlog.GetCommands(cfg.Clientlog), func(c *config.Config) {
 			cfg.Clientlog.Commons = cfg.Commons
-		})
-	},
-	func(cfg *config.Config) *cobra.Command {
-		return ServiceCommand(cfg, cfg.Collaboration.Service.Name, collaboration.GetCommands(cfg.Collaboration), func(c *config.Config) {
-			cfg.Collaboration.Commons = cfg.Commons
 		})
 	},
 	func(cfg *config.Config) *cobra.Command {
@@ -250,11 +243,6 @@ var serviceCommands = []register.Command{
 		})
 	},
 	func(cfg *config.Config) *cobra.Command {
-		return ServiceCommand(cfg, cfg.Web.Service.Name, web.GetCommands(cfg.Web), func(c *config.Config) {
-			cfg.Web.Commons = cfg.Commons
-		})
-	},
-	func(cfg *config.Config) *cobra.Command {
 		return ServiceCommand(cfg, cfg.WebDAV.Service.Name, webdav.GetCommands(cfg.WebDAV), func(c *config.Config) {
 			cfg.WebDAV.Commons = cfg.Commons
 		})
@@ -285,7 +273,7 @@ func ServiceCommand(cfg *config.Config, serviceName string, subCommands []*cobra
 }
 
 func init() {
-	for _, c := range serviceCommands {
+	for _, c := range append(append(serviceCommands, officeServiceCommands()...), legacyWebServiceCommands()...) {
 		register.AddCommand(c)
 	}
 }

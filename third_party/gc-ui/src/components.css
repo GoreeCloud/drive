@@ -6,6 +6,8 @@
 .gc-app :is(button,select) { cursor:pointer; }
 .gc-app :is(button,input,select,textarea):disabled, .gc-app [aria-disabled="true"] { cursor:not-allowed; opacity:var(--gc-opacity-disabled); }
 .gc-app a { color:var(--gc-brand); text-underline-offset:3px; }
+/* Flex layout removes the text-baseline gap under the glyph. Zero specificity keeps consumer sizing in charge. */
+:where(gc-icon:not([hidden])) { display:inline-flex; align-items:center; justify-content:center; flex:none; }
 .gc-app [hidden] { display:none !important; }
 .gc-app :is(h1,h2,h3,h4,p) { margin-block-start:0; }
 .gc-app :is(h1,h2,h3,h4) { line-height:1.2; letter-spacing:-.025em; }
@@ -53,7 +55,8 @@
 .gc-card--tonal { background:var(--gc-surface-tonal); box-shadow:none; }
 .gc-card--interactive { transition:transform var(--gc-motion-base) var(--gc-ease),box-shadow var(--gc-motion-base) var(--gc-ease); }
 .gc-card--interactive:hover { transform:translateY(-2px); box-shadow:var(--gc-shadow-2); }
-.gc-button { appearance:none; display:inline-flex; align-items:center; justify-content:center; gap:var(--gc-space-2); min-block-size:var(--gc-control-min); padding:var(--gc-space-2) var(--gc-space-5); background:var(--gc-brand); color:var(--gc-on-brand); border:1px solid transparent; border-radius:var(--gc-radius-sm); font-weight:680; line-height:1.2; text-decoration:none; white-space:nowrap; transition:transform var(--gc-motion-fast) var(--gc-ease),background-color var(--gc-motion-fast) var(--gc-ease); }
+/* Semantic foreground/background pairs switch together; independent color transitions can temporarily break contrast. */
+.gc-button { appearance:none; display:inline-flex; align-items:center; justify-content:center; gap:var(--gc-space-2); min-block-size:var(--gc-control-min); padding:var(--gc-space-2) var(--gc-space-5); background:var(--gc-brand); color:var(--gc-on-brand); border:1px solid transparent; border-radius:var(--gc-radius-sm); font-weight:680; line-height:1.2; text-decoration:none; white-space:nowrap; transition:transform var(--gc-motion-fast) var(--gc-ease); }
 .gc-button:enabled:hover, a.gc-button:hover { filter:brightness(.96); box-shadow:var(--gc-shadow-1); text-decoration:none; }
 .gc-button:enabled:active { transform:scale(.98); }
 .gc-button--secondary { background:var(--gc-brand-container); color:var(--gc-on-brand-container); }
@@ -93,8 +96,10 @@
 .gc-alert[data-kind="negative"] { border-inline-start:4px solid var(--gc-negative); }
 .gc-alert[data-kind="info"] { border-inline-start:4px solid var(--gc-brand); }
 .gc-tabs { display:flex; gap:var(--gc-space-1); border-block-end:1px solid var(--gc-outline-soft); overflow-x:auto; }
-.gc-tabs [role="tab"] { min-block-size:var(--gc-control-min); background:transparent; color:var(--gc-text-soft); border:0; border-block-end:3px solid transparent; padding:var(--gc-space-2) var(--gc-space-4); font-weight:650; white-space:nowrap; }
-.gc-tabs [role="tab"][aria-selected="true"] { color:var(--gc-brand); border-block-end-color:var(--gc-brand); }
+.gc-tabs [role="tab"] { min-block-size:var(--gc-control-min); border-radius:var(--gc-radius-sm); background:transparent; color:var(--gc-text-soft); border:0; border-block-end:3px solid transparent; padding:var(--gc-space-2) var(--gc-space-4); font-weight:650; white-space:nowrap; }
+.gc-tabs [role="tab"][aria-selected="true"] { position:relative; color:var(--gc-brand); }
+/* A separate inset line stays straight while the tab keeps four rounded corners. */
+.gc-tabs [role="tab"][aria-selected="true"]::after { content:""; position:absolute; inset-inline:var(--gc-radius-sm); inset-block-end:-3px; block-size:3px; border-radius:var(--gc-radius-full); background:var(--gc-brand); }
 .gc-tabpanel { padding-block:var(--gc-space-5); }
 .gc-chip { display:inline-flex; align-items:center; gap:var(--gc-space-2); min-block-size:36px; padding:var(--gc-space-1) var(--gc-space-4); border:1px solid var(--gc-outline); border-radius:var(--gc-radius-full); background:var(--gc-surface); color:var(--gc-text); }
 .gc-chip[aria-pressed="true"] { background:var(--gc-brand-container); border-color:var(--gc-brand); color:var(--gc-on-brand-container); }
@@ -119,7 +124,20 @@
 .gc-nav a { display:flex; align-items:center; gap:var(--gc-space-3); min-block-size:var(--gc-touch-min); padding-inline:var(--gc-space-4); border-radius:var(--gc-radius-md); color:var(--gc-text); text-decoration:none; font-weight:600; }
 .gc-nav a:hover { background:var(--gc-surface-tonal); }
 .gc-nav a[aria-current="page"] { background:var(--gc-brand-container); color:var(--gc-on-brand-container); }
-.gc-progress { inline-size:100%; block-size:10px; overflow:hidden; accent-color:var(--gc-brand); border-radius:var(--gc-radius-full); }
+/* Browsers ignore accent-color once a progress bar has rounded corners, so paint the app color directly. */
+.gc-progress { appearance:none; inline-size:100%; block-size:10px; overflow:hidden; border:0; border-radius:var(--gc-radius-full); background:var(--gc-outline-soft); color:var(--gc-brand); }
+.gc-progress::-webkit-progress-bar { background:transparent; }
+.gc-progress::-webkit-progress-value { background:var(--gc-brand); border-radius:var(--gc-radius-full); }
+.gc-progress::-moz-progress-bar { background:var(--gc-brand); border-radius:var(--gc-radius-full); }
+/* Unknown amount: a sliding part, or a still pattern when motion is reduced. Never a full or empty bar. */
+.gc-progress:indeterminate { background:repeating-linear-gradient(135deg,var(--gc-brand) 0 4px,var(--gc-outline-soft) 4px 12px); }
+.gc-progress:indeterminate::-webkit-progress-value { background:transparent; }
+.gc-progress:indeterminate::-moz-progress-bar { background:transparent; }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .gc-progress:indeterminate { background:linear-gradient(var(--gc-brand),var(--gc-brand)) -67% 0/40% 100% no-repeat var(--gc-outline-soft); animation:gc-progress-slide 1.6s var(--gc-ease) infinite; }
+  .gc-progress:indeterminate:dir(rtl) { animation-direction:reverse; }
+}
+@keyframes gc-progress-slide { to { background-position:167% 0; } }
 /* Preserve native progress semantics while giving forced-colors users a visible
  * track, measured fill, and a distinct nonnumeric indeterminate pattern. */
 @media (forced-colors:active) {
@@ -146,9 +164,13 @@
 }
 
 .gc-meter { inline-size:100%; block-size:10px; accent-color:var(--gc-brand); }
-.gc-skeleton { border-radius:var(--gc-radius-sm); min-block-size:1.2em; background:var(--gc-surface-tonal); position:relative; overflow:hidden; }
-.gc-skeleton::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,var(--gc-lens-fill),transparent); transform:translateX(-100%); animation:gc-shimmer 1.8s ease-in-out infinite; }
-@keyframes gc-shimmer { to { transform:translateX(100%); } }
+.gc-skeleton { border-radius:var(--gc-radius-sm); min-block-size:1.2em; background:var(--gc-surface-tonal); }
+/* Three soft pulses (about 2.3 seconds), then a still placeholder. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .gc-skeleton { animation:gc-loading-pulse calc(2 * var(--gc-motion-slow)) var(--gc-ease) 3; }
+}
+@keyframes gc-loading-pulse { 50% { opacity:.6; } }
+@media (forced-colors:active) { .gc-skeleton { border:1px solid CanvasText; } }
 .gc-empty { display:grid; justify-items:center; text-align:center; gap:var(--gc-space-3); padding:var(--gc-space-12) var(--gc-space-6); }
 .gc-toast-region { position:fixed; inset-block-end:max(var(--gc-space-6),env(safe-area-inset-bottom)); inset-inline-end:max(var(--gc-space-6),env(safe-area-inset-right)); z-index:var(--gc-z-toast); display:grid; gap:var(--gc-space-3); inline-size:min(400px,calc(100vw - 32px)); pointer-events:none; }
 /* Resolve newly inserted toast typography against the scalable body token.
@@ -175,7 +197,20 @@
 @media (max-width:600px) { .gc-container { inline-size:calc(100% - 32px); } .gc-topbar { min-block-size:60px; padding-inline:var(--gc-space-4); } .gc-card { padding:var(--gc-space-4); border-radius:var(--gc-radius-md); } .gc-dialog { padding:var(--gc-space-5); } }
 @media (prefers-reduced-motion:reduce) { .gc-app *,.gc-app *::before,.gc-app *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; scroll-behavior:auto!important; transition-duration:.01ms!important; } }
 @media (prefers-reduced-transparency:reduce), (prefers-contrast:more) { .gc-lens { backdrop-filter:none; -webkit-backdrop-filter:none; background:var(--gc-lens-solid); } .gc-dialog::backdrop { backdrop-filter:none; } }
-@media (forced-colors:active) { .gc-button,.gc-input,.gc-select,.gc-textarea,.gc-card,.gc-lens,.gc-chip,.gc-badge { border:1px solid CanvasText; forced-color-adjust:auto; } .gc-tabs [role="tab"][aria-selected="true"] { border-block-end-color:Highlight; } .gc-nav a[aria-current="page"] { outline:2px solid Highlight; } }
+@media (forced-colors:active) { .gc-button,.gc-input,.gc-select,.gc-textarea,.gc-card,.gc-lens,.gc-chip,.gc-badge { border:1px solid CanvasText; forced-color-adjust:auto; } .gc-tabs [role="tab"] { border-block-end-color:Canvas; } .gc-tabs [role="tab"][aria-selected="true"]::after { background:Highlight; } .gc-nav a[aria-current="page"] { outline:2px solid Highlight; } }
+/* Forced colors erase background fills. Controls that show state with a fill must keep it. */
+@media (forced-colors:active) {
+  :is(.gc-button,.gc-chip)[aria-pressed="true"] { forced-color-adjust:none; background:Highlight; border-color:Highlight; color:HighlightText; box-shadow:none; }
+  .gc-switch input[type="checkbox"] { forced-color-adjust:none; background:Canvas; border-color:CanvasText; }
+  .gc-switch input[type="checkbox"]::before { background:CanvasText; }
+  .gc-switch input[type="checkbox"]:checked { background:Highlight; border-color:Highlight; }
+  .gc-switch input[type="checkbox"]:checked::before { background:HighlightText; }
+  .gc-switch input[type="checkbox"]:disabled { opacity:1; border-color:GrayText; }
+  .gc-switch input[type="checkbox"]:disabled::before { background:GrayText; }
+  .gc-switch input[type="checkbox"]:checked:disabled { background:GrayText; }
+  .gc-switch input[type="checkbox"]:checked:disabled::before { background:Canvas; }
+  :is(.gc-button,.gc-chip)[aria-pressed="true"]:focus-visible,.gc-switch input[type="checkbox"]:focus-visible { outline-color:CanvasText; }
+}
 
 
 /* Additional GC UI native-first interaction patterns */
@@ -229,7 +264,7 @@
 }
 .gc-command::backdrop { background:var(--gc-scrim); backdrop-filter:blur(5px); }
 .gc-command__header { display:flex; align-items:center; justify-content:space-between; gap:var(--gc-space-4); margin-block-end:var(--gc-space-3); }
-.gc-command__search { inline-size:100%; min-block-size:var(--gc-control-lg); margin-block:var(--gc-space-2); }
+.gc-command__search { inline-size:100%; border-radius:var(--gc-radius-sm); min-block-size:var(--gc-control-lg); margin-block:var(--gc-space-2); }
 .gc-command__list { display:grid; gap:var(--gc-space-1); list-style:none; margin:var(--gc-space-4) 0 0; padding:0; }
 .gc-command__item { display:flex; align-items:center; gap:var(--gc-space-3); inline-size:100%; min-block-size:var(--gc-touch-min); padding:var(--gc-space-3) var(--gc-space-4); border:1px solid transparent; border-radius:var(--gc-radius-md); color:var(--gc-text); background:transparent; text-align:start; }
 .gc-command__item:hover:not(:disabled),.gc-command__item:focus-visible { color:var(--gc-on-brand-container); background:var(--gc-brand-container); }
@@ -291,6 +326,46 @@
 @media (prefers-contrast:more) { .gc-menu[popover] { border-color:var(--gc-outline); box-shadow:none; } }
 @media (forced-colors:active) { .gc-menu[popover], .gc-menu__item { border:1px solid CanvasText; } }
 
+
+/* Opt-in native overlay entrance motion. Native closing and focus restoration
+   remain synchronous; never transition display/overlay or delay dismissal. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .gc-app :is(.gc-dialog,.gc-command).gc-overlay-motion[open] {
+    animation:gc-overlay-enter var(--gc-motion-base) var(--gc-ease-expressive);
+  }
+  .gc-app .gc-drawer.gc-overlay-motion[open] {
+    animation:gc-drawer-enter var(--gc-motion-base) var(--gc-ease-expressive);
+  }
+  .gc-app .gc-drawer.gc-overlay-motion[open]:dir(rtl) {
+    animation-name:gc-drawer-enter-rtl;
+  }
+  .gc-app .gc-menu.gc-overlay-motion:popover-open {
+    animation:gc-menu-enter var(--gc-motion-fast) var(--gc-ease);
+  }
+}
+@keyframes gc-overlay-enter {
+  from { transform:scale(.985); }
+  to { transform:none; }
+}
+@keyframes gc-drawer-enter {
+  from { transform:translateX(4px); }
+  to { transform:none; }
+}
+@keyframes gc-drawer-enter-rtl {
+  from { transform:translateX(-4px); }
+  to { transform:none; }
+}
+@keyframes gc-menu-enter {
+  from { opacity:.96; }
+  to { opacity:1; }
+}
+
+/* The global .01ms fallback must not leave residual overlay transitions. */
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  .gc-app :is(.gc-dialog,.gc-command,.gc-drawer,.gc-menu).gc-overlay-motion {
+    animation:none!important; transition:none!important;
+  }
+}
 
 /* Native semantic data table sorting */
 .gc-sort-button {
@@ -433,8 +508,15 @@
 .gc-button {
   box-shadow:inset 0 1px 0 color-mix(in srgb,var(--gc-on-brand) 17%,transparent);
 }
-.gc-button--secondary,.gc-button--quiet,.gc-button--outline {
+.gc-button--secondary {
   box-shadow:inset 0 1px 0 color-mix(in srgb,var(--gc-surface) 75%,transparent);
+}
+/* An edge highlight or drop shadow needs a filled surface. On transparent
+   buttons either one reads as a detached line, so hover uses a tonal fill. */
+.gc-button--quiet,.gc-button--outline { box-shadow:none; }
+:is(button.gc-button--quiet,button.gc-button--outline):enabled:not([aria-pressed="true"]):hover,
+:is(a.gc-button--quiet,a.gc-button--outline):not([aria-pressed="true"]):hover {
+  background:color-mix(in srgb,currentColor 8%,transparent); box-shadow:none; filter:none;
 }
 .gc-input,.gc-select,.gc-textarea {
   transition:border-color var(--gc-motion-fast) var(--gc-ease),
@@ -788,6 +870,8 @@
 .gc-app .gc-dialog,.gc-app .gc-command,.gc-app .gc-drawer { border-radius:var(--gc-radius-xl); }
 .gc-drawer {
   inset-block:var(--gc-space-3); inset-inline-end:var(--gc-space-3);
+  border-radius:var(--gc-radius-xl);
+  box-sizing:border-box;
   block-size:calc(100dvh - 2 * var(--gc-space-3));
   max-block-size:calc(100dvh - 2 * var(--gc-space-3));
   inline-size:min(440px,calc(100vw - 2 * var(--gc-space-3)));
@@ -816,9 +900,9 @@
   transform:translateX(-50%);
   display:flex;
   gap:var(--gc-space-1);
-  inline-size:min(620px,calc(100vw - 2 * var(--gc-space-4) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
-  max-inline-size:100%;
-  padding:var(--gc-space-2);
+  inline-size:max-content;
+  max-inline-size:min(480px,calc(100vw - 2 * var(--gc-space-4) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
+  padding:var(--gc-space-1);
   border:1px solid var(--gc-outline-soft);
   border-radius:var(--gc-radius-full);
   color:var(--gc-text);
@@ -832,9 +916,9 @@
   flex-direction:column;
   justify-content:center;
   align-items:center;
-  min-inline-size:0;
+  min-inline-size:max(64px,var(--gc-touch-min));
   min-block-size:var(--gc-control-lg);
-  padding:var(--gc-space-2) var(--gc-space-1);
+  padding:var(--gc-space-1) var(--gc-space-2);
   gap:var(--gc-space-1);
   border-radius:var(--gc-radius-full);
   color:var(--gc-text-soft);
@@ -848,6 +932,7 @@
     transform var(--gc-motion-fast) var(--gc-ease);
 }
 .gc-bottom-nav__link > :first-child { flex-shrink:0; }
+.gc-bottom-nav__link > gc-icon { display:inline-flex; align-items:center; justify-content:center; }
 .gc-bottom-nav__link > span { display:block; max-inline-size:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .gc-bottom-nav__link[aria-current="page"] {
   background:var(--gc-brand-container);
@@ -871,6 +956,21 @@
   .gc-app .gc-bottom-nav-content { padding-block-end:max(calc(160px + env(safe-area-inset-bottom,0px)),var(--gc-bottom-nav-clearance,0px)); }
 }
 @media(prefers-reduced-motion:reduce) { .gc-bottom-nav__link { transition:none; } }
+/* Keeps a bar at the bottom still on phones and tablets. The page stays in place and only this frame scrolls.
+ * Browsers stretch a scrolling page at its ends and hide their address bar, and both push fixed bars up and down.
+ * Use it on the app's root element or on the content beside the bar. Wide screens and print are unchanged. */
+@media screen and (max-width:600px), screen and (pointer:coarse) {
+  .gc-scroll-frame { position:fixed; inset:0; min-block-size:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:none; }
+  /* Without this, a frame on the body element would hand its scrolling back to the page. */
+  :root:has(> .gc-scroll-frame) { overflow:hidden; }
+}
+/* Opt-in with gc-bottom-nav--motion: only the icon moves, never its target. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .gc-bottom-nav--motion .gc-bottom-nav__link[data-gc-dock-motion] > :is(gc-icon,svg) {
+    animation:gc-dock-arrive var(--gc-motion-base) var(--gc-ease-expressive);
+  }
+}
+@keyframes gc-dock-arrive { from { transform:translateY(3px); } }
 @media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
   .gc-bottom-nav { background:var(--gc-lens-solid); backdrop-filter:none; -webkit-backdrop-filter:none; box-shadow:var(--gc-shadow-2); }
 }
@@ -1004,7 +1104,7 @@
   }
   .gc-app .gc-bottom-nav {
     left:50vw; /* fixed to viewport, not a widened body containing block */
-    max-inline-size:calc(100vw - 32px);
+    max-inline-size:min(480px,calc(100vw - 2 * var(--gc-space-4) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
   }
   .gc-app .gc-toast-region {
     inset-inline-end:auto;
@@ -1060,16 +1160,15 @@
   inset-inline-start:auto;
   inset-block-end:auto;
   transform:none;
-  inline-size:min(540px,calc(100% - 2 * var(--gc-space-4)));
-  max-inline-size:calc(100% - 2 * var(--gc-space-4));
+  inline-size:max-content;
+  max-inline-size:min(480px,calc(100% - 2 * var(--gc-space-4)));
   margin:var(--gc-space-3) auto var(--gc-space-4);
-  padding:var(--gc-space-2);
+  padding:var(--gc-space-1);
 }
 @media(max-width:600px) {
   
   .gc-app .gc-window--app-shell > .gc-bottom-nav--window {
-    inline-size:calc(100% - 2 * var(--gc-space-3));
-    max-inline-size:calc(100% - 2 * var(--gc-space-3));
+    max-inline-size:min(480px,calc(100% - 2 * var(--gc-space-3)));
     margin-block-end:var(--gc-space-3);
   }
 }
@@ -1377,12 +1476,16 @@
 .gc-task-feedback { display:flex; flex-wrap:wrap; align-items:center; gap:var(--gc-space-2); }
 .gc-task-feedback .gc-progress { flex:1 1 160px; min-inline-size:80px; }
 .gc-task-feedback__phase { color:var(--gc-text-soft); font-size:var(--gc-type-support); text-transform:capitalize; }
+.gc-task-feedback[data-gc-custom-status] .gc-task-feedback__phase { text-transform:none; }
+@media (prefers-reduced-motion:reduce) {
+  .gc-task-feedback .gc-progress:indeterminate { display:none; }
+}
 .gc-task-feedback[data-gc-phase="failed"] .gc-task-feedback__phase { color:var(--gc-negative); }
 .gc-task-feedback[data-gc-phase="complete"] .gc-task-feedback__phase { color:var(--gc-positive); }
 .gc-async-feedback { display:grid; gap:var(--gc-space-3); min-inline-size:0; }
 .gc-async-feedback__placeholder { display:block; inline-size:100%; min-block-size:var(--gc-space-4); }
 .gc-async-feedback__placeholder:last-child { inline-size:70%; }
-.gc-async-feedback__message { color:var(--gc-text-soft); }
+.gc-async-feedback__message { color:var(--gc-text-soft); overflow-wrap:anywhere; }
 .gc-async-feedback[data-gc-async-state="error"] .gc-async-feedback__message,
 .gc-async-feedback[data-gc-async-state="permission-denied"] .gc-async-feedback__message { color:var(--gc-negative); }
 @media (forced-colors:active) {
@@ -1476,3 +1579,24 @@
   overscroll-behavior-block:contain;
 }
 .gc-app .gc-toast-region:has(> .gc-toast) { pointer-events:auto; }
+
+/* Keep notifications above a floating bottom bar that comes before them in the
+   page. The browser measures the real bar, so larger text and hidden bars work.
+   Above 1343px there is room beside it. Browsers without anchors are unchanged. */
+.gc-bottom-nav:not(.gc-bottom-nav--window) { anchor-name:--gc-bottom-nav; }
+@supports (max-block-size:anchor-size(--gc-bottom-nav height,0px)) {
+  @media (max-width:1343px) {
+    .gc-toast-region {
+      inset-block-end:max(var(--gc-space-6),env(safe-area-inset-bottom),min(40dvh,anchor(--gc-bottom-nav top,0px) + var(--gc-space-3)));
+    }
+    .gc-app .gc-toast-region {
+      max-block-size:max(60dvh - 24px,100dvh - 52px - env(safe-area-inset-bottom,0px) - anchor-size(--gc-bottom-nav height,0px));
+    }
+  }
+}
+
+/* The scrolling region clips the shadow of each notification into gray corners
+   and bands. Cast one soft shadow from the whole stack instead. */
+.gc-app .gc-toast-region > .gc-toast { box-shadow:none; }
+.gc-app .gc-toast-region:has(> .gc-toast) { filter:drop-shadow(var(--gc-shadow-1)); }
+@media (forced-colors:active) { .gc-app .gc-toast-region:has(> .gc-toast) { filter:none; } }

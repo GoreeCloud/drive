@@ -1,0 +1,6 @@
+Libraries in this app besides GoreeCloud Drive and GoreeCloud UI, all under the
+Apache License 2.0 (see Drive-Apache-2.0.txt):
+
+AndroidX and Jetpack Compose  Copyright The Android Open Source Project
+Kotlin, kotlinx.coroutines    Copyright JetBrains s.r.o. and contributors
+OkHttp, Okio                  Copyright Square, Inc.

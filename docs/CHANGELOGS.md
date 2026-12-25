@@ -1,0 +1,51 @@
+# Changelog
+
+There is no release yet. Every entry is a development change on a draft branch.
+"Test instance" means a private test installation, not a release. Dates are US
+Central time. Each change passed the hosted checks for its exact revision unless
+noted. Details are in the linked documents and in the pull requests.
+
+## Unreleased
+
+| Date | Change |
+| --- | --- |
+| December 25, 2026 | Takes over the current GoreeCloud UI (2b80ab4). Drive looks and behaves as before: the new frosted glass and the shared AI settings are not used yet. |
+| December 25, 2026 | Web client on phones: the navigation bar at the bottom keeps its place while the list scrolls. The page itself no longer scrolls, only the frame above the bar does, so the browser cannot stretch the bar or push it with its address bar. |
+| December 25, 2026 | Android 0.2.1-dev: the navigation bar stays at the bottom when the keyboard opens and closes. Before, it slid up onto the keyboard and back. The keyboard closes after a search and when the list is scrolled, and Back and Next keep their place in the welcome steps. |
+| December 24, 2026 | The Android app can have a client of its own at the provider (`DRIVE_OIDC_ANDROID_CLIENT`), so that only the phone stays signed in for long. Rehearsed with GoreeCloud Identity. |
+| December 24, 2026 | New Android app: sign-in in the browser, all lists of the web client, changes, uploads and downloads that continue after a lost connection. It replaces the read-only development client. The server also names the sign-in scopes for Android. |
+| December 23, 2026 | Earlier versions can be deleted after a number of days that the operator sets (`DRIVE_VERSION_DAYS`). The page says how long they are kept. |
+| December 23, 2026 | An upload starts again by itself if the connection breaks before anything was sent. Back no longer needs a second press after something was closed. |
+| December 23, 2026 | A file can get a new version; earlier versions can be downloaded and restored. Fixed in the server: earlier versions had the checksum of the present content, and a wrong date after a restore. |
+| December 23, 2026 | Files and folders can be shared with other people, to view or to edit. The Shared page lists both directions. Fixed: the page did not open for a person with whom something was shared. |
+| December 23, 2026 | A folder or several items can be downloaded together as one ZIP file. Downloads below 32 MiB show their progress. |
+| December 23, 2026 | Several items in the trash can be restored or deleted forever together. Shared UI source updated. The six documents that every GoreeCloud repository keeps are complete. |
+| December 23, 2026 | Drive shows its own icon. |
+| December 22, 2026 | Several items can be starred, moved or moved to the trash together. New **Recent** page. |
+| December 22, 2026 | **Fixed (server):** a search answer never expired for a client that asked more than once a second. |
+| December 22, 2026 | Previews of pictures in the list and the tiles. Stars are kept on the server, with a **Starred** page. |
+| December 22, 2026 | New web interface and sign-in page: navigation, New button, item menus, tiles, viewer for images, audio, video and text, space in use, working Back button. |
+| December 22, 2026 | **Fixed (server):** the space limit that is enforced is also the one that is reported. |
+| December 22, 2026 | Upload of whole folders, and up to 2,000 files at once. Items in the trash can be deleted forever after a question. |
+| December 22, 2026 | Files of up to 2 GiB. Uploads and large downloads continue after a lost connection. A space limit for spaces that already exist. Expired unfinished uploads are removed. |
+| December 22, 2026 | Up to 200 files at once, also by dropping them on the page. |
+| December 22, 2026 | Rename, move, delete to the trash and restore in the web client. |
+| December 22, 2026 | Folders, uploads and downloads after sign-in at the operator's identity provider. |
+| December 21, 2026 | Web sign-in with OpenID Connect and PKCE, and one web container in front of the backend. |
+| December 21, 2026 | Container for the backend alone, which refuses to start with an unsafe configuration. |
+| Until December 17, 2026 | Import of OpenCloud v9.3.0, removal of its user interfaces, first web and Android development clients, headless synchronization commands. |
+
+## Security changes
+
+| Date | Change |
+| --- | --- |
+| December 22, 2026 | **Fixed (server):** a move or a restore could silently replace a file that was created at the same moment. Both now refuse. See [Workspace](WORKSPACE.md). |
+| December 22, 2026 | The service that makes previews checks no permissions itself, so the admission check refuses a configuration that makes it reachable from outside. Previews are never written to the disk. |
+| Until December 17, 2026 | Conditional downloads and create-only uploads are enforced by the server. See [Server consistency](SERVER-CONSISTENCY.md) and [Exclusive upload](EXCLUSIVE-UPLOAD.md). |
+
+## Changes that need an action from operators
+
+| Date | Action |
+| --- | --- |
+| December 22, 2026 | `deploy/backend/compose.yaml` has new settings for previews. The backend refuses to start without them. |
+| December 22, 2026 | The route table has to be created again (`init routes`) for uploads. See the [deployment guide](../deploy/backend/README.md). |

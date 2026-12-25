@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	gateway "github.com/cs3org/go-cs3apis/cs3/gateway/v1beta1"
 	. "github.com/onsi/ginkgo/v2"
@@ -92,5 +93,37 @@ var _ = Describe("OptimizeIndex", func() {
 		err := handler.OptimizeIndex(context.Background(), &searchsvc.OptimizeIndexRequest{}, &searchsvc.OptimizeIndexResponse{})
 		Expect(err).To(MatchError(context.Canceled))
 		Expect(logs.String()).ToNot(ContainSubstring(`"level":"error"`))
+	})
+})
+
+var _ = Describe("the cache of search results", func() {
+	It("lets a result expire although it is asked for all the time", func() {
+		gws := pool.GetSelector[gateway.GatewayAPIClient](
+			"GatewaySelector",
+			"eu.opencloud.api.gateway",
+			func(grpc.ClientConnInterface) gateway.GatewayAPIClient { return nil },
+		)
+		handler, err := service.NewHandler(
+			service.Config(&config.Config{}),
+			service.Logger(log.Logger{Logger: zerolog.Nop()}),
+			service.JWTSecret("not-a-secret"),
+			service.GatewaySelector(gws),
+			service.Searcher(mocks.NewSearcher(GinkgoT())),
+		)
+		Expect(err).ToNot(HaveOccurred())
+		cached := handler.(interface {
+			Cache(string, *searchsvc.SearchResponse)
+			FromCache(string) (*searchsvc.SearchResponse, bool)
+		})
+
+		cached.Cache("query", &searchsvc.SearchResponse{TotalMatches: 1})
+		res, ok := cached.FromCache("query")
+		Expect(ok).To(BeTrue())
+		Expect(res.GetTotalMatches()).To(Equal(int32(1)))
+		// every look used to prolong the life of the result by another second
+		Eventually(func() bool {
+			_, ok := cached.FromCache("query")
+			return ok
+		}).WithTimeout(3 * time.Second).WithPolling(200 * time.Millisecond).Should(BeFalse())
 	})
 })

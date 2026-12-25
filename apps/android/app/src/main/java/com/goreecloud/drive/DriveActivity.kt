@@ -1,129 +1,77 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.drive
 
-import android.os.Bundle
+import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
 import com.goreecloud.ui.material3.GoreeAccent
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import com.goreecloud.ui.material3.GoreeScreenshots
 
-class DriveActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon) {
-                var files by remember { mutableStateOf(false) }
-                if (files) GraphScreen(onIntegrity = { files = false })
-                else DriveIntegrityScreen(onFiles = { files = true })
-            }
-        }
-    }
+class DriveApplication : Application() {
+    /** Drive shows private files, so screenshots start blocked. The person decides in the settings. */
+    lateinit var screenshots: GoreeScreenshots private set
+    override fun onCreate() { super.onCreate(); screenshots = GoreeScreenshots.install(this) }
 }
+class DriveActivity : ComponentActivity() {
+    private val model: DriveModel by viewModels()
 
-@Composable
-private fun DriveIntegrityScreen(onFiles: () -> Unit) {
-    val resolver = LocalContext.current.contentResolver
-    val scope = rememberCoroutineScope()
-    var uri by remember { mutableStateOf<Uri?>(null) }
-    var expected by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<IntegrityResult?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Choose a file to begin.") }
-    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
-        if (selected != null && !busy) {
-            uri = selected
-            result = null
-            status = "File selected."
-        }
-    }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("GoreeCloud Drive", style = MaterialTheme.typography.titleLarge)
-                TextButton(enabled = !busy, onClick = onFiles) { Text("Files") }
-            }
-            Text("Drive Integrity", style = MaterialTheme.typography.labelLarge)
-            Text("Know your files are intact.", style = MaterialTheme.typography.headlineLarge)
-            Text("Calculate or compare a SHA-256 fingerprint. This app does not upload your file. A chosen document provider may retrieve it from its own storage.")
-            OutlinedButton(onClick = { choose.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if (uri == null) "Choose file" else "Choose another file")
-            }
-            OutlinedTextField(
-                value = expected,
-                onValueChange = { if (it.length <= 64) { expected = it; result = null; status = "Ready to check." } },
-                label = { Text("Expected SHA-256 (optional)") },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("64 hexadecimal characters, or leave blank.") }
-            )
-            Button(enabled = uri != null && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                val selected = uri ?: return@Button
-                val wanted = expected
-                result = null
-                busy = true
-                status = "Checking file…"
-                scope.launch {
-                    try {
-                        validateExpected(wanted)
-                        val verified = withContext(Dispatchers.IO) {
-                            val ioScope = this
-                            resolver.openInputStream(selected)?.use { stream ->
-                                checkIntegrity(stream, wanted, checkActive = { ioScope.ensureActive() })
-                            } ?: error("Unable to open the selected file.")
-                        }
-                        result = verified
-                        status = when (verified.matches) {
-                            true -> "Verified — fingerprint matches."
-                            false -> "Mismatch — fingerprint does not match."
-                            null -> "Fingerprint calculated."
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        status = "Unable to verify. Check the file, expected hash and 1 GiB limit."
-                    } finally {
-                        busy = false
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        // Only a new answer is used. After turning the phone the intent is still the old one.
+        if (savedInstanceState == null) answer(intent)
+        setContent {
+            // The system's choice "remove animations" counts here too.
+            val still = remember { Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+            GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, reduceMotion = still) {
+                val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it) }
+                val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { model.saveTo(it) }
+                val doors = remember {
+                    Doors(::browse,
+                        { text -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "GoreeCloud Drive").putExtra(Intent.EXTRA_TEXT, text), null)) },
+                        { try { pick.launch(arrayOf("*/*")) } catch (_: ActivityNotFoundException) { model.message = "This phone has no app for choosing files." to true } },
+                        { item -> try { model.saving = item; save.launch(item.name) } catch (_: ActivityNotFoundException) { model.message = "This phone has no app for saving files." to true } },
+                        (application as DriveApplication).screenshots)
+                }
+                BackHandler(model.phase == Phase.SignedIn && (model.places.size > 1 || model.place.tab != Tab.Files || model.found != null)) { model.back() }
+                val view = LocalView.current
+                val running = model.transfers.any { it.running }
+                DisposableEffect(running) { view.keepScreenOn = running; onDispose { view.keepScreenOn = false } }
+                LaunchedEffect(model.opened) {
+                    model.opened?.let { intent ->
+                        model.opened = null
+                        try { startActivity(intent) } catch (_: ActivityNotFoundException) { model.message = "No app on this phone opens this kind of file. You can save it to the phone." to true }
                     }
                 }
-            }) { Text("Check integrity") }
-            TextButton(enabled = !busy, onClick = {
-                uri = null; expected = ""; result = null; status = "Choose a file to begin."
-            }) { Text("Clear") }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = if (result?.matches == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground)
-            result?.let { value ->
-                Text("Fingerprint", style = MaterialTheme.typography.titleMedium)
-                SelectionContainer { Text(value.digest) }
-                Text("${value.bytes} bytes")
+                DriveApp(model, doors)
             }
-            HorizontalDivider()
-            Text("Local integrity · 1 GiB limit. File browsing is separately available for test sessions; production account access and sync remain unqualified.",
-                style = MaterialTheme.typography.bodySmall)
         }
     }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); answer(intent) }
+    override fun onStart() { super.onStart(); model.resume() }
+    private fun answer(intent: Intent?) {
+        val data = intent?.dataString ?: return
+        if (intent.action != Intent.ACTION_VIEW || !data.startsWith(REDIRECT)) return
+        intent.data = null
+        model.finishSignIn(data)
+    }
+    // The person's own browser: Drive never sees the password, and a session there can be used.
+    private fun browse(address: String): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)); true
+    } catch (_: ActivityNotFoundException) { false }
 }

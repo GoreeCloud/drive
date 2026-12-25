@@ -10,6 +10,7 @@ import (
 	cs3 "github.com/cs3org/go-cs3apis/cs3/identity/user/v1beta1"
 	"github.com/opencloud-eu/opencloud/pkg/log"
 	"github.com/opencloud-eu/opencloud/services/proxy/pkg/config"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractRolesArray(t *testing.T) {
@@ -165,6 +166,27 @@ func TestUpdateUserRoleAssignmentClaimErrors(t *testing.T) {
 			if !errors.Is(err, ErrRoleClaim) {
 				t.Fatalf("want ErrRoleClaim, got %v", err)
 			}
+		})
+	}
+}
+
+func TestAuthorizeClaims(t *testing.T) {
+	ra, ok := NewOIDCRoleAssigner(
+		WithRolesClaim("roles"),
+		WithRoleMapping([]config.RoleMapping{{RoleName: "user", ClaimValue: "driveUser"}}),
+	).(ClaimAuthorizer)
+	require.True(t, ok)
+
+	require.NoError(t, ra.AuthorizeClaims(map[string]any{"roles": []any{"other", "driveUser"}}))
+	require.NoError(t, ra.AuthorizeClaims(map[string]any{"roles": "driveUser"}))
+	for name, claims := range map[string]map[string]any{
+		"missing":   {},
+		"empty":     {"roles": []any{}},
+		"unmapped":  {"roles": []any{"other"}},
+		"malformed": {"roles": []any{1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.ErrorIs(t, ra.AuthorizeClaims(claims), ErrRoleClaim)
 		})
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -19,7 +20,9 @@ import (
 	rpc "github.com/cs3org/go-cs3apis/cs3/rpc/v1beta1"
 	provider "github.com/cs3org/go-cs3apis/cs3/storage/provider/v1beta1"
 	"github.com/go-chi/render"
+	"github.com/google/uuid"
 	revactx "github.com/opencloud-eu/reva/v3/pkg/ctx"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/utils/chunking"
 	"github.com/opencloud-eu/reva/v3/pkg/utils"
 	"golang.org/x/text/unicode/norm"
@@ -27,8 +30,12 @@ import (
 	"github.com/opencloud-eu/opencloud/services/graph/pkg/errorcode"
 )
 
-const maxExclusiveSessionBytes = 32 * 1024 * 1024
+// The content never passes through this service, so this only bounds one transfer.
+const maxExclusiveSessionBytes = 2 * 1024 * 1024 * 1024
 const maxExclusiveSessionBody = 4096
+
+// As long as the links the proxy signs for other uploads.
+const exclusiveCapabilityLifetime = 24 * time.Hour
 
 var errExclusiveRequest = errors.New("invalid exclusive upload session request")
 var errExclusiveReceipt = errors.New("exclusive upload session could not be confirmed")
@@ -161,7 +168,20 @@ func exclusiveBaseOK(base *url.URL) bool {
 		base.RawPath == "" && (base.Path == "" || base.Path == "/")
 }
 
-func exclusiveTusURL(base *url.URL, res *gateway.InitiateFileUploadResponse) (string, error) {
+// exposedTusTarget admits only the upload endpoint of a storage data server, the
+// same targets for which the proxy signs links in responses to TUS requests.
+func exposedTusTarget(endpoint *url.URL) bool {
+	id, ok := strings.CutPrefix(endpoint.Path, "/data/tus/")
+	parsed, err := uuid.Parse(id)
+	return ok && err == nil && parsed.String() == id && endpoint.Host != "" && endpoint.User == nil &&
+		(endpoint.Scheme == "http" || endpoint.Scheme == "https") && endpoint.Opaque == "" && endpoint.RawPath == "" &&
+		endpoint.RawQuery == "" && !endpoint.ForceQuery && endpoint.Fragment == ""
+}
+
+// exclusiveTusURL accepts a receipt the CS3 gateway has signed already. A storage
+// that exposes its data server gets no signature there; its endpoint is internal
+// and never returned, only a capability signed with the existing transfer secret.
+func exclusiveTusURL(base *url.URL, secret string, res *gateway.InitiateFileUploadResponse) (string, error) {
 	if !exclusiveBaseOK(base) || res == nil || res.GetOpaque().GetMap()["created"] == nil ||
 		utils.ReadPlainFromOpaque(res.Opaque, "created") != "true" {
 		return "", errExclusiveReceipt
@@ -183,6 +203,13 @@ func exclusiveTusURL(base *url.URL, res *gateway.InitiateFileUploadResponse) (st
 	}
 	endpoint, e := url.Parse(tus.GetUploadEndpoint())
 	token := tus.GetToken()
+	if e == nil && token == "" && exposedTusTarget(endpoint) {
+		token, e = rhttp.SignTransfer(endpoint.String(), rhttp.TransferTusUpload, secret, time.Now().Add(exclusiveCapabilityLifetime))
+		if e != nil {
+			return "", errExclusiveReceipt
+		}
+		return "/data/" + token, nil
+	}
 	if e != nil || endpoint.Scheme != base.Scheme || endpoint.Host != base.Host || endpoint.User != nil ||
 		endpoint.Opaque != "" || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" ||
 		endpoint.RawPath != "" || (endpoint.Path != "/data" && endpoint.Path != "/data/") ||
@@ -254,7 +281,7 @@ func (g Graph) createExclusiveUploadSession(w http.ResponseWriter, r *http.Reque
 		errorcode.GeneralException.Render(w, r, http.StatusBadGateway, errExclusiveReceipt.Error())
 		return
 	}
-	uploadURL, err := exclusiveTusURL(g.publicBaseURL, res)
+	uploadURL, err := exclusiveTusURL(g.publicBaseURL, g.config.TransferSecret, res)
 	if err != nil {
 		// A session might already exist. Do not retry or delete it.
 		errorcode.GeneralException.Render(w, r, http.StatusBadGateway, errExclusiveReceipt.Error())

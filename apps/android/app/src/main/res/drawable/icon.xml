@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From third_party/brand-assets/app-icon.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.56" android:scaleY="0.56" android:translateX="18.16" android:translateY="16.66">
+        <path android:fillColor="#FFFFFF" android:pathData="M36 98A24 24 0 0 1 29 51A34 34 0 0 1 93 43A28 28 0 0 1 94 98Z"/>
+        <path android:fillColor="#007A8A" android:pathData="M41 60H87A8 8 0 0 1 95 68V78A8 8 0 0 1 87 86H41A8 8 0 0 1 33 78V68A8 8 0 0 1 41 60Z"/>
+        <path android:pathData="M44 73H61" android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M70 73A4 4 0 1 0 78 73A4 4 0 1 0 70 73Z"/>
+        <path android:fillColor="#FFC958" android:pathData="M82 73A4 4 0 1 0 90 73A4 4 0 1 0 82 73Z"/>
+    </group>
+</vector>

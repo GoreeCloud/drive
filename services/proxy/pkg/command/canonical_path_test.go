@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/opencloud-eu/opencloud/pkg/log"
 	"github.com/opencloud-eu/opencloud/pkg/shared"
 	"github.com/opencloud-eu/opencloud/services/proxy/pkg/config"
 	"github.com/opencloud-eu/opencloud/services/proxy/pkg/config/defaults"
 	"github.com/opencloud-eu/opencloud/services/proxy/pkg/metrics"
 	"github.com/opencloud-eu/opencloud/services/proxy/pkg/router"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -103,11 +103,7 @@ func TestProxyRejectsNonCanonicalPaths(t *testing.T) {
 			forwardedService = ""
 			path := tt.path
 			if tt.gatewayTarget != "" {
-				token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-					"target": tt.gatewayTarget,
-					"exp":    time.Now().Add(time.Hour).Unix(),
-				})
-				signed, err := token.SignedString([]byte(cfg.TransferSecret))
+				signed, err := rhttp.SignTransfer(tt.gatewayTarget, rhttp.TransferRead, cfg.TransferSecret, time.Now().Add(time.Hour))
 				if err != nil {
 					t.Fatal(err)
 				}

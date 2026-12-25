@@ -9,7 +9,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 UI = ROOT / "third_party/gc-ui"
-SCOPES = ["LICENSE", "src", "tokens/gc.tokens.json", "android/material3-expressive"]
+SCOPES = ["LICENSE", "package.json", "src", "tokens/gc.tokens.json", "android/material3-expressive"]
 
 def git(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args])

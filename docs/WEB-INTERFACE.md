@@ -1,0 +1,135 @@
+# Web interface
+
+What people see when they open Drive in a browser. How files are transferred and
+changed is described in [Workspace](WORKSPACE.md), and sign-in in
+[Clients](CLIENTS.md).
+
+## Screens
+
+- **Sign-in** has one button. It leads to the operator's own sign-in page.
+- **My files** opens right after sign-in. **Recent**, **Starred**, **Shared** and
+  **Trash** are next to it: at the bottom on phones, at the side on wider
+  screens. **Spaces** appears only if there are other spaces.
+- **New** creates a folder and uploads files or a folder. Files can also be
+  dropped on the page.
+- **⋯** (or a right click) holds what can be done with one item. On phones it
+  opens from the bottom.
+- Files are shown as a list or as tiles, with a symbol for each kind, the date of
+  the last change and the size.
+- Pictures have a small preview, in the list and larger in the tiles. The server
+  makes it ([limits](../deploy/backend/README.md#previews-of-pictures)). Only what
+  is on the screen is loaded, two at a time, and kept in memory until sign-out.
+- **Starred** lists the starred items of all spaces with the folder they are in.
+  Stars are kept on the server for each person; nobody else sees them in this
+  client. The list holds up to 500 items. It comes from the server's search, which
+  learns about a change a moment later; changes made on the page show at once.
+- **Recent** lists the 100 files that were changed last, newest first, with the
+  folder they are in. It comes from the same search. What counts is the date of
+  the last change, not when somebody opened a file; Drive does not record that.
+- **Several items** can be starred, moved or moved to the trash together. The
+  button at the top, a long press on a touch screen, or a click with Control
+  begins to choose; a click with Shift takes everything in between. What a filter
+  hides is not chosen. Each item is changed on its own: one that is refused stays
+  where it is and is named with the reason. If the connection breaks, the rest is
+  not tried. In Recent and Starred only the stars can be changed.
+- **Download** in the ⋯ menu or for chosen items saves a file as it is, and a
+  folder or several items as one ZIP file. The browser builds it from single
+  downloads, which are checked like any other. The server makes no archive and
+  gets no temporary copy. Together they may have 2 GB, 2,000 files and 2,000
+  folders. If one file cannot be read, nothing is saved. Characters that some
+  systems refuse in names become "_", and names that meet get a number.
+- **Share…** in the ⋯ menu gives people with an account access to a file or
+  folder. They "can view" or "can edit"; both can be changed or taken back at any
+  time. Nothing is shared unless somebody does this, and there are no links.
+  Details are [below](#sharing).
+- **Upload new version…** gives a file new content. It keeps its name, place,
+  shares and stars. **Earlier versions…** lists what it had before, to download or
+  to restore. Details are [below](#earlier-versions).
+- **Shared** lists what others share **with me**, with their name and what one may
+  do, and what is shared **by me**, with whom.
+- In the **Trash** several items can be restored or deleted forever together.
+  Folders are restored before what was in them. Deleting forever asks first and
+  names what is lost.
+- The search field filters the open folder while typing. Enter also searches the
+  folders inside it.
+- Uploads have a panel of their own. It closes by itself when everything arrived.
+- The space in use is shown at the side, and under the account on phones.
+
+## Sharing
+
+- People are found by at least three letters of their name. The server knows only
+  people who signed in to Drive once, and tells nothing about them but the name.
+- "Can view" is to look and download. "Can edit" is also to upload, create,
+  rename, move and delete inside the folder. Only the owner can share further.
+- A folder is shared with everything in it. For an item inside of a shared folder
+  the dialog names the people who can open it through that folder.
+- After each change the list is read from the server again, and only this is
+  shown. If a connection breaks, the list decides whether the change was made.
+- Whoever loses access cannot open the item from the next request on. Copies that
+  were downloaded before remain.
+- What somebody deletes in a shared folder goes to the owner's trash. Only the
+  owner can bring it back.
+- Shared folders open by themselves: where they are at the owner's stays hidden.
+  They cannot be starred, and do not appear in Recent and Starred.
+- The page offers only what the person may do. This is a convenience; the server
+  checks every request by itself.
+- Not offered yet: an end date, groups, leaving a share, and messages about new
+  shares. An end date or a right that was set elsewhere is shown.
+
+## Earlier versions
+
+- The server keeps the content that a new version, a restore or another program
+  replaces. The operator sets for how many days; the page says so. The days count from
+  the moment the content was replaced. After that the version is deleted for good.
+- Restoring a version keeps the present content as an earlier version, so it can be
+  undone. Nothing in this page deletes a version.
+- A new version must be the same kind of file. If the file was changed since it
+  appeared on the screen, the upload is refused. If it changes during the upload,
+  both contents are kept and the page says so.
+- A downloaded version has its date in the name. Up to 32 MiB it is compared with
+  the checksum of the server.
+- Only people who own the file or manage its space see its versions. Someone who
+  can edit a shared file can upload a new one, and the owner can bring back the old.
+- Versions take up space on the server, but do not count toward the space of the
+  person.
+- One version stays longer: the content that a restore replaced is kept as long as the
+  file still has the restored content.
+
+Common images, audio and video of up to 32 MiB and plain text of up to 64 KiB
+are shown when they are opened. They are downloaded for this and checked like a
+download. Text is never treated as markup. SVG and PDF files are not shown.
+
+## Browser history
+
+Each folder is an entry in the browser's history, so Back returns to the folder
+before. When a menu, a photo or a question is open or items are chosen, Back
+ends that first. The entries hold only numbers, no names and no identifiers.
+
+## What stays in the browser
+
+| Where | What | Until |
+| --- | --- | --- |
+| Session storage | The values one sign-in needs | The answer arrives |
+| Session storage | A mark that this tab was signed in | Sign-out, or the tab closes |
+| Local storage | "Tiles", if chosen | The list is chosen again |
+
+Tokens and files are never stored. After a reload the mark makes Drive open the
+provider's page by itself; if the provider still knows the person, the files are
+back without a tap. Folder colors last until sign-out.
+
+## Icon
+
+The page, the browser tab and the installed web app show
+[Drive's own icon](../third_party/brand-assets/README.md): a cloud with a storage
+drive inside.
+
+## Tests
+
+`apps/web/test/browser-smoke.mjs` checks the page in Chromium with made-up data.
+It also checks that on a phone the page stays still and only the frame scrolls, so
+that the browser cannot move the navigation bar.
+The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real
+backend. Colors of text have a contrast of at least 4.5, and controls are at
+least 44 pixels high, in light and dark. Not checked: Safari, real screen
+readers, and browsers older than those that support `:has()` and popovers
+(Chrome 114, Firefox 125, Safari 17).

@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+{
+	admin off
+	auto_https off
+	persist_config off
+	# An interrupted upload is logged as an error with its address, which contains
+	# the signed transfer link. Queries may hold sign-in codes.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp (/data/|\?).* [redacted]
+			}
+		}
+	}
+	servers {
+		# The HTTPS proxy in front reports the client address and protocol.
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
+:8080 {
+	# Keep in line with the routes of `opencloud deployment proxy-config`.
+	@protocol path /graph/* /dav/* /remote.php/* /webdav/* /data/* /ocs/* /archiver /api/v0/settings/* /app/* /apps/* /index.php/* /status /status.php /.well-known/openid-configuration /.well-known/webfinger
+	handle @protocol {
+		reverse_proxy backend:9200
+	}
+
+	handle /settings.json {
+		header Content-Type application/json
+		header Cache-Control no-cache
+		header X-Content-Type-Options nosniff
+		header -Server
+		respond `{"versionDays":{$DRIVE_VERSION_DAYS}}`
+	}
+
+	handle / {
+		redir * /explorer.html 302
+	}
+
+	handle {
+		header {
+			Cache-Control no-cache
+			Content-Security-Policy "default-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self' {$DRIVE_OIDC_ORIGIN}; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Cross-Origin-Opener-Policy same-origin
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			-Server
+		}
+		@asset {
+			method GET HEAD
+			file {
+				root /srv
+			}
+		}
+		handle @asset {
+			root * /srv
+			file_server
+		}
+		respond 404
+	}
+}

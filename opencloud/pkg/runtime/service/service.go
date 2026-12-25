@@ -30,7 +30,6 @@ import (
 	authmachine "github.com/opencloud-eu/opencloud/services/auth-machine/pkg/command"
 	authservice "github.com/opencloud-eu/opencloud/services/auth-service/pkg/command"
 	clientlog "github.com/opencloud-eu/opencloud/services/clientlog/pkg/command"
-	collaboration "github.com/opencloud-eu/opencloud/services/collaboration/pkg/command"
 	eventhistory "github.com/opencloud-eu/opencloud/services/eventhistory/pkg/command"
 	frontend "github.com/opencloud-eu/opencloud/services/frontend/pkg/command"
 	gateway "github.com/opencloud-eu/opencloud/services/gateway/pkg/command"
@@ -57,7 +56,6 @@ import (
 	thumbnails "github.com/opencloud-eu/opencloud/services/thumbnails/pkg/command"
 	userlog "github.com/opencloud-eu/opencloud/services/userlog/pkg/command"
 	users "github.com/opencloud-eu/opencloud/services/users/pkg/command"
-	web "github.com/opencloud-eu/opencloud/services/web/pkg/command"
 	webdav "github.com/opencloud-eu/opencloud/services/webdav/pkg/command"
 	webfinger "github.com/opencloud-eu/opencloud/services/webfinger/pkg/command"
 	"github.com/opencloud-eu/reva/v3/pkg/events/stream"
@@ -266,11 +264,9 @@ func NewService(ctx context.Context, options ...Option) (*Service, error) {
 		cfg.Users.Commons = cfg.Commons
 		return users.Execute(cfg.Users)
 	})
-	reg(3, opts.Config.Web.Service.Name, func(ctx context.Context, cfg *occfg.Config) error {
-		cfg.Web.Context = ctx
-		cfg.Web.Commons = cfg.Commons
-		return web.Execute(cfg.Web)
-	})
+	if err := registerLegacyWeb(opts.Config, reg); err != nil {
+		return nil, err
+	}
 	reg(3, opts.Config.WebDAV.Service.Name, func(ctx context.Context, cfg *occfg.Config) error {
 		cfg.WebDAV.Context = ctx
 		cfg.WebDAV.Commons = cfg.Commons
@@ -330,11 +326,9 @@ func NewService(ctx context.Context, options ...Option) (*Service, error) {
 		cfg.Audit.Commons = cfg.Commons
 		return audit.Execute(cfg.Audit)
 	})
-	areg(opts.Config.Collaboration.Service.Name, func(ctx context.Context, cfg *occfg.Config) error {
-		cfg.Collaboration.Context = ctx
-		cfg.Collaboration.Commons = cfg.Commons
-		return collaboration.Execute(cfg.Collaboration)
-	})
+	if err := registerOffice(opts.Config, areg); err != nil {
+		return nil, err
+	}
 	areg(opts.Config.Policies.Service.Name, func(ctx context.Context, cfg *occfg.Config) error {
 		cfg.Policies.Context = ctx
 		cfg.Policies.Commons = cfg.Commons

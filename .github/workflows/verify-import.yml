@@ -25,12 +25,16 @@ jobs:
           cache: false
       - name: Compile vendored backend
         run: go build -mod=vendor -tags disable_crypt -trimpath -o "$RUNNER_TEMP/goreecloud-drive" ./opencloud/cmd/opencloud
+      - name: Full office registration regression
+        run: go test -mod=vendor -tags disable_crypt -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
+      - name: External asset boundary tests
+        run: go test -mod=vendor -tags disable_crypt -count=1 ./services/idp/pkg/assets ./services/web/pkg/assets ./services/web/pkg/theme
       - name: Focused configuration tests
         run: go test -mod=vendor -tags disable_crypt -count=1 ./pkg/config/envdecode/...
       - name: Conditional WebDAV download tests
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/utils/download github.com/opencloud-eu/reva/v3/internal/http/services/owncloud/ocdav
       - name: Exclusive upload and recovery RPC admission tests
-        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery
+        run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/upload github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/noreplace github.com/opencloud-eu/reva/v3/internal/grpc/services/storageprovider github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery
       - name: Transfer capability and gateway admission tests
         run: go test -mod=vendor -tags disable_crypt -count=1 github.com/opencloud-eu/reva/v3/pkg/rhttp github.com/opencloud-eu/reva/v3/internal/grpc/services/gateway github.com/opencloud-eu/reva/v3/internal/http/services/datagateway github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/simple ./services/proxy/pkg/middleware
       - name: Graph folder pagination and exclusive upload initiation tests
@@ -99,6 +103,245 @@ jobs:
           "$bin" sync upload-progress --state-dir "$state" | jq -e '.operation == 0 and .acknowledged == 0'
           if printf fixture | "$bin" sync queue-confirm-upload --state-dir "$state" --operation 1 --confirm-disposable > "$RUNNER_TEMP/drive-negative.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/drive-negative.json"
+  backend-no-office:
+    name: backend-no-office
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify reduced dependency closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          go list -mod=vendor -tags disable_crypt -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/full-deps"
+          go list -mod=vendor -tags disable_crypt,drive_no_office -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/reduced-deps"
+          comm -23 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/reduced-deps" > "$RUNNER_TEMP/removed-deps"
+          test -s "$RUNNER_TEMP/removed-deps"
+          test -z "$(comm -13 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/reduced-deps")"
+          grep -Fx 'github.com/opencloud-eu/opencloud/services/collaboration/pkg/command' "$RUNNER_TEMP/removed-deps"
+          if grep -v '^github.com/opencloud-eu/opencloud/services/collaboration/' "$RUNNER_TEMP/removed-deps"; then exit 1; fi
+          wc -l "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/reduced-deps" "$RUNNER_TEMP/removed-deps"
+      - name: Reduced runtime registration tests and development compile
+        run: |
+          go test -mod=vendor -tags disable_crypt,drive_no_office -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
+          go build -mod=vendor -tags disable_crypt,drive_no_office -trimpath -o "$RUNNER_TEMP/goreecloud-drive-no-office" ./opencloud/cmd/opencloud
+      - name: Reduced CLI smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-no-office"
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          "$bin" --help > "$RUNNER_TEMP/no-office-help"
+          if grep -E '^[[:space:]]+collaboration[[:space:]]' "$RUNNER_TEMP/no-office-help"; then exit 1; fi
+          for command in server graph webdav gateway storage-users integrity sync; do
+            grep -E "^[[:space:]]+$command[[:space:]]" "$RUNNER_TEMP/no-office-help"
+          done
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+  backend-no-legacy-ui:
+    name: backend-no-legacy-ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify independent and combined dependency boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          go list -mod=vendor -tags disable_crypt -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/full-deps"
+          go list -mod=vendor -tags disable_crypt,drive_no_web -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/no-web-deps"
+          go list -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -deps ./opencloud/cmd/opencloud | sort -u > "$RUNNER_TEMP/combined-deps"
+          test -z "$(comm -13 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps")"
+          test -z "$(comm -13 "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps")"
+          comm -23 "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps" > "$RUNNER_TEMP/web-removed"
+          comm -23 "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps" > "$RUNNER_TEMP/office-removed"
+          grep -Fx 'github.com/opencloud-eu/opencloud/services/web/pkg/command' "$RUNNER_TEMP/web-removed"
+          grep -Fx 'github.com/opencloud-eu/opencloud/services/collaboration/pkg/command' "$RUNNER_TEMP/office-removed"
+          if grep -Ev '^(github.com/opencloud-eu/opencloud/services/web(/|$)|golang.org/x/net/html(/atom)?$)' "$RUNNER_TEMP/web-removed"; then exit 1; fi
+          if grep -v '^github.com/opencloud-eu/opencloud/services/collaboration/' "$RUNNER_TEMP/office-removed"; then exit 1; fi
+          wc -l "$RUNNER_TEMP/full-deps" "$RUNNER_TEMP/no-web-deps" "$RUNNER_TEMP/combined-deps"
+          python3 -B scripts/drive/compare_dependency_closure.py --standard "$RUNNER_TEMP/full-deps" --reduced "$RUNNER_TEMP/combined-deps" | tee "$RUNNER_TEMP/dependency-closure.json"
+      - name: Independent and combined registration tests
+        run: |
+          go test -mod=vendor -tags disable_crypt,drive_no_web -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
+          go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
+      - name: Compile and smoke-test combined development profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-no-legacy-ui"
+          go build -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -trimpath -o "$bin" ./opencloud/cmd/opencloud
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          "$bin" --help > "$RUNNER_TEMP/combined-help"
+          "$bin" routing candidate --profile no-legacy-ui > "$RUNNER_TEMP/proxy-candidate.yaml"
+          test -s "$RUNNER_TEMP/proxy-candidate.yaml"
+          grep -F 'service: eu.opencloud.web.graph' "$RUNNER_TEMP/proxy-candidate.yaml"
+          if grep -E 'service: eu.opencloud.web.(web|collaboration)$' "$RUNNER_TEMP/proxy-candidate.yaml"; then exit 1; fi
+          if "$bin" routing candidate --profile invalid > "$RUNNER_TEMP/invalid-candidate.yaml"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/invalid-candidate.yaml"
+          if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/combined-help"; then exit 1; fi
+          for command in server graph webdav gateway storage-users integrity sync; do
+            grep -E "^[[:space:]]+$command[[:space:]]" "$RUNNER_TEMP/combined-help"
+          done
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+      - name: Measure comparable backend development executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          standard="$RUNNER_TEMP/goreecloud-drive-comparison-standard"
+          reduced="$RUNNER_TEMP/goreecloud-drive-no-legacy-ui"
+          go build -mod=vendor -tags disable_crypt -trimpath -o "$standard" ./opencloud/cmd/opencloud
+          "$standard" --version | grep -F "GoreeCloud Drive"
+          python3 -B scripts/drive/measure_backend.py --standard "$standard" --reduced "$reduced" --revision "$(git rev-parse HEAD)" --toolchain "$(go version)" | tee "$RUNNER_TEMP/backend-measurement.json"
+          {
+            printf '### Development executable comparison\n\n'
+            printf 'Same checkout, runner and Go toolchain; unsigned, compile-only evidence.\n\n'
+            printf '```json\n'
+            cat "$RUNNER_TEMP/backend-measurement.json"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+  backend-native-crypt-compat:
+    name: backend-native-crypt-compat
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify native compatibility prerequisite and dependency closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /usr/include/crypt.h
+          dpkg-query -W libcrypt-dev
+          go list -mod=vendor -tags drive_no_office,drive_no_web -deps ./opencloud/cmd/opencloud > "$RUNNER_TEMP/native-crypt-deps"
+          grep -Fx github.com/amoghe/go-crypt "$RUNNER_TEMP/native-crypt-deps"
+          if grep -E '^github.com/opencloud-eu/opencloud/services/(collaboration|web)/pkg/command$' "$RUNNER_TEMP/native-crypt-deps"; then exit 1; fi
+      - name: Synthetic password and reduced registration compatibility
+        run: |
+          go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivecompat
+          go test -mod=vendor -tags drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivecompat ./opencloud/pkg/runtime/service ./services/proxy/pkg/config/parser ./opencloud/pkg/driverouting
+      - name: Compile native-crypt compatibility candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-native-crypt-compat"
+          go build -mod=vendor -tags drive_no_office,drive_no_web -trimpath -o "$bin" ./opencloud/cmd/opencloud
+          "$bin" --version | grep -F "GoreeCloud Drive"
+          go version -m "$bin" > "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F 'github.com/amoghe/go-crypt' "$RUNNER_TEMP/native-crypt-build-info"
+          ldd "$bin" > "$RUNNER_TEMP/native-crypt-linkage"
+          grep -F 'libcrypt.so' "$RUNNER_TEMP/native-crypt-linkage"
+          "$bin" --help > "$RUNNER_TEMP/native-crypt-help"
+          if grep -E '^[[:space:]]+(web|collaboration)[[:space:]]' "$RUNNER_TEMP/native-crypt-help"; then exit 1; fi
+          printf abc | "$bin" integrity digest --max-bytes 3 | jq -e '.bytes == 3 and .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+      - name: Inventory direct native runtime requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-native-crypt-compat"
+          LC_ALL=C readelf --wide --program-headers --dynamic --version-info "$bin" > "$RUNNER_TEMP/native-elf-report.txt"
+          python3 -B scripts/drive/native_runtime_inventory.py --report "$RUNNER_TEMP/native-elf-report.txt" | tee "$RUNNER_TEMP/native-runtime-evidence.json"
+          jq -e '.interpreter == "/lib64/ld-linux-x86-64.so.2" and (.needed | index("libcrypt.so.1") != null) and (.needed | index("libc.so.6") != null) and (.has_embedded_search_path == false)' "$RUNNER_TEMP/native-runtime-evidence.json"
+          dpkg-query -W libc6 libcrypt1
+      - name: Compare native runtime version definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          LC_ALL=C readelf --wide --version-info /usr/lib/x86_64-linux-gnu/libc.so.6 > "$RUNNER_TEMP/libc-versions.txt"
+          LC_ALL=C readelf --wide --version-info /usr/lib/x86_64-linux-gnu/libcrypt.so.1 > "$RUNNER_TEMP/libcrypt-versions.txt"
+          python3 -B scripts/drive/check_native_versions.py --requirements "$RUNNER_TEMP/native-runtime-evidence.json" --libc-report "$RUNNER_TEMP/libc-versions.txt" --libcrypt-report "$RUNNER_TEMP/libcrypt-versions.txt"
+      - name: Inventory retained native module license evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          go list -mod=vendor -tags drive_no_office,drive_no_web -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{"\t"}}{{.Version}}{{"\t"}}{{if .Replace}}{{.Replace.Path}}{{"\t"}}{{.Replace.Version}}{{else}}-{{"\t"}}-{{end}}{{end}}{{end}}' ./opencloud/cmd/opencloud | sed '/^$/d' | sort -u > "$RUNNER_TEMP/native-modules.tsv"
+          python3 -B scripts/drive/module_license_inventory.py --vendor vendor --modules "$RUNNER_TEMP/native-modules.tsv" > "$RUNNER_TEMP/native-license-evidence.json"
+          jq 'del(.modules)' "$RUNNER_TEMP/native-license-evidence.json"
+      - name: Rehearse private third-party notice evidence bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/native-notice-evidence.zip"
+          revision=$(git rev-parse HEAD)
+          python3 -B scripts/drive/package_notice_evidence.py create --vendor vendor --modules "$RUNNER_TEMP/native-modules.tsv" --bundle "$bundle" --revision "$revision"
+          python3 -B scripts/drive/package_notice_evidence.py verify --vendor vendor --modules "$RUNNER_TEMP/native-modules.tsv" --bundle "$bundle" --revision "$revision"
+      - name: Rehearse private native backend packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/goreecloud-drive-native-crypt-compat"
+          bundle="$RUNNER_TEMP/drive-native-development.tar"
+          revision=$(git rev-parse HEAD)
+          toolchain=$(go version)
+          grep -F 'CGO_ENABLED=1' "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F 'GOOS=linux' "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F 'GOARCH=amd64' "$RUNNER_TEMP/native-crypt-build-info"
+          grep -F -- '-tags=drive_no_office,drive_no_web' "$RUNNER_TEMP/native-crypt-build-info"
+          python3 -B scripts/drive/package_backend.py create --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
+          python3 -B scripts/drive/package_backend.py verify --bundle "$bundle" --binary "$bin" --license LICENSE --revision "$revision" --toolchain "$toolchain"
+          digest=$(sha256sum "$bundle" | cut -d' ' -f1)
+          python3 -B scripts/drive/inspect_backend_bundle.py --bundle "$bundle" --expected-sha256 "$digest" --expected-revision "$revision"
+          tar -tvf "$bundle"
+  backend-container:
+    name: backend-container
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Deployment admission and account provisioning tests
+        env:
+          GOWORK: 'off'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor -tags disable_crypt,drive_no_office,drive_no_web -count=1 ./opencloud/pkg/drivedeploy ./opencloud/pkg/command ./services/proxy/... ./services/search/pkg/service/grpc/...
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Isolated container and browser rehearsal
+        run: |
+          export DRIVE_REVISION="$(git rev-parse HEAD)"
+          deploy/backend/rehearse.sh
   client-web:
     name: client-web
     runs-on: ubuntu-latest
@@ -124,9 +367,9 @@ jobs:
           python3 -B scripts/drive/verify_ui.py "$RUNNER_TEMP/gc-ui"
       - name: Web integrity and migration comparison tests
         run: |
+          node apps/web/build.mjs
           node --test apps/web/test/*.test.mjs
           python3 -B -m unittest discover -s scripts/drive -p 'test_*.py' -v
-          node apps/web/build.mjs
       - name: Chromium interaction smoke
         run: node apps/web/test/browser-smoke.mjs
       - name: Require current protected-main UI source
@@ -161,7 +404,7 @@ jobs:
         run: |
           cmp LICENSE apps/android/app/src/main/assets/licenses/Drive-Apache-2.0.txt
           cmp third_party/gc-ui/LICENSE apps/android/app/src/main/assets/licenses/GC-UI-MIT.txt
-          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2
+          python3 -B scripts/drive/android_ci_build.py
       - name: Verify APK and permission boundary
         shell: bash
         run: |

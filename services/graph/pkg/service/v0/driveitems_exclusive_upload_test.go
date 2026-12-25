@@ -11,6 +11,7 @@ import (
 	gateway "github.com/cs3org/go-cs3apis/cs3/gateway/v1beta1"
 	provider "github.com/cs3org/go-cs3apis/cs3/storage/provider/v1beta1"
 	types "github.com/cs3org/go-cs3apis/cs3/types/v1beta1"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 	"github.com/opencloud-eu/reva/v3/pkg/utils"
 )
 
@@ -43,7 +44,7 @@ func TestExclusiveSessionBodyAdmission(t *testing.T) {
 	for _, body := range []string{
 		exclusiveFixtureBody,
 		strings.Replace(exclusiveFixtureBody, "Café.txt", "Report 2026.txt", 1),
-		strings.Replace(exclusiveFixtureBody, "fileSize\":3", "fileSize\":33554432", 1),
+		strings.Replace(exclusiveFixtureBody, "fileSize\":3", "fileSize\":2147483648", 1),
 	} {
 		r := httptest.NewRequest(http.MethodPost, "/createUploadSession", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -61,7 +62,7 @@ func TestExclusiveSessionBodyAdmission(t *testing.T) {
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":null`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":0`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":-1`, 1),
-		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":33554433`, 1),
+		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":2147483649`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":3e0`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fileSize":3`, `"fileSize":9223372036854775808`, 1),
 		strings.Replace(exclusiveFixtureBody, `"fail"`, `"replace"`, 1),
@@ -135,20 +136,20 @@ func TestExclusiveTusReceiptAdmission(t *testing.T) {
 			},
 		}
 	}
-	if u, err := exclusiveTusURL(base, ok()); err != nil || u != "/data/fixture.header.signature" {
+	if u, err := exclusiveTusURL(base, "", ok()); err != nil || u != "/data/fixture.header.signature" {
 		t.Fatalf("valid receipt rejected: %v", err)
 	}
 	for _, endpoint := range []string{"http://drive.example.test/data", "https://other.test/data", "https://u@drive.example.test/data", "https://drive.example.test/data?x=1", "https://drive.example.test/data?", "https://drive.example.test/data#x", "https://drive.example.test/%64ata", "https://drive.example.test/data//", "/data", "https://drive.example.test/provider/tus/id"} {
 		r := ok()
 		r.Protocols[1].UploadEndpoint = endpoint
-		if _, err := exclusiveTusURL(base, r); err == nil {
+		if _, err := exclusiveTusURL(base, "", r); err == nil {
 			t.Fatalf("unsafe endpoint admitted: %q", endpoint)
 		}
 	}
 	for _, token := range []string{"", "x", "a.b.c/d", "a.b.c?x", "a.b.c\n", "a..b", strings.Repeat("a", 8193) + ".b.c"} {
 		r := ok()
 		r.Protocols[1].Token = token
-		if _, err := exclusiveTusURL(base, r); err == nil {
+		if _, err := exclusiveTusURL(base, "", r); err == nil {
 			t.Fatal("invalid token admitted")
 		}
 	}
@@ -166,14 +167,58 @@ func TestExclusiveTusReceiptAdmission(t *testing.T) {
 	} {
 		r := ok()
 		change(r)
-		if _, err := exclusiveTusURL(base, r); err == nil {
+		if _, err := exclusiveTusURL(base, "", r); err == nil {
 			t.Fatal("invalid receipt admitted")
 		}
 	}
-	if _, err := exclusiveTusURL(nil, ok()); err == nil {
+	if _, err := exclusiveTusURL(nil, "", ok()); err == nil {
 		t.Fatal("missing public origin accepted")
 	}
-	if _, err := exclusiveTusURL(base, nil); err == nil {
+	if _, err := exclusiveTusURL(base, "", nil); err == nil {
 		t.Fatal("missing receipt accepted")
+	}
+}
+
+// The usual deployment: the storage exposes its data server to the proxy, and
+// the CS3 gateway passes that internal endpoint on without a signature.
+func TestExclusiveTusReceiptOfExposedDataServer(t *testing.T) {
+	const secret, target = "synthetic-exposed-transfer", "http://localhost:9158/data/tus/00000000-0000-4000-8000-000000000001"
+	base, _ := url.Parse("https://drive.example.test")
+	receipt := func(endpoint string) *gateway.InitiateFileUploadResponse {
+		return &gateway.InitiateFileUploadResponse{
+			Opaque: utils.AppendPlainToOpaque(nil, "created", "true"),
+			Protocols: []*gateway.FileUploadProtocol{
+				{Protocol: "simple", UploadEndpoint: "http://localhost:9158/data/simple/00000000-0000-4000-8000-000000000001"},
+				{Protocol: "tus", UploadEndpoint: endpoint},
+			},
+		}
+	}
+	got, err := exclusiveTusURL(base, secret, receipt(target))
+	token, ok := strings.CutPrefix(got, "/data/")
+	if err != nil || !ok || !exclusiveTokenSyntax.MatchString(token) || strings.Contains(got, "localhost") {
+		t.Fatalf("exposed endpoint not signed: %v", err)
+	}
+	claims, err := rhttp.VerifyTransfer(token, secret, httptest.NewRequest(http.MethodPatch, "/data", nil))
+	if err != nil || claims.Target != target || claims.Scope != rhttp.TransferTusUpload {
+		t.Fatal("capability is not bound to the session")
+	}
+	if _, err := rhttp.VerifyTransfer(token, secret, httptest.NewRequest(http.MethodGet, "/data", nil)); err == nil {
+		t.Fatal("upload capability grants reading")
+	}
+	if _, err := rhttp.VerifyTransfer(token, "other", httptest.NewRequest(http.MethodPatch, "/data", nil)); err == nil {
+		t.Fatal("capability of another deployment accepted")
+	}
+	if _, err := exclusiveTusURL(base, "", receipt(target)); err == nil {
+		t.Fatal("signed without a secret")
+	}
+	for _, endpoint := range []string{
+		"", "/data/tus/00000000-0000-4000-8000-000000000001", "ftp://localhost/data/tus/00000000-0000-4000-8000-000000000001",
+		"http://u@localhost:9158/data/tus/00000000-0000-4000-8000-000000000001", target + "?x=1", target + "?", target + "#x", target + "/x",
+		"http://localhost:9158/data/simple/00000000-0000-4000-8000-000000000001", "http://localhost:9158/data/tus/../x",
+		"http://localhost:9158/data/tus/%30000000-0000-4000-8000-000000000001", "http://localhost:9158/data/tus/session", "http://localhost:9158/data/tus/",
+	} {
+		if _, err := exclusiveTusURL(base, secret, receipt(endpoint)); err == nil {
+			t.Fatalf("signed an unexpected target: %q", endpoint)
+		}
 	}
 }

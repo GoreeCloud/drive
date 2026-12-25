@@ -1,11 +1,13 @@
 /**
  * Neutral light is the default; chromatic accents are opt-in.
- * Consumers may choose per-app presets or authorized custom colors independently.
+ * Any application or user hue is permitted. Named presets are legacy examples.
  */
 /** Browser/SSR safe GoreeCloud UI theme utilities. No telemetry or persistence. */
 export const ACCENTS = Object.freeze(["neutral", "iris", "lagoon", "ember", "moss"]);
 export const MODES = Object.freeze(["light", "dark", "auto"]);
 export const TRANSPARENCY_MODES = Object.freeze(["auto", "reduce"]);
+/** Frosted glass for the whole app: "on", "off" (everything solid), or "auto" (each part keeps its own look). */
+export const GLASS_MODES = Object.freeze(["auto", "on", "off"]);
 
 const LIGHT = Object.freeze({
   neutral: "#303030", iris: "#5146C8", lagoon: "#00697A", ember: "#A43F1D", moss: "#326B42"
@@ -40,20 +42,35 @@ function blend(a, b, portion) {
   const y = rgb(b);
   return hex(x.map((v, i) => v * (1 - portion) + y[i] * portion));
 }
-/** Returns a legible local-only accent; not a Material Color Utilities implementation. */
+// Match the opaque semantic surface values in tokens/gc.tokens.json.
+// The regression suite checks against that source, not duplicated test constants.
+const REFERENCE_SURFACES = Object.freeze({
+  light: Object.freeze(["#F7F7F7", "#FFFFFF", "#EEEEEE"]),
+  dark: Object.freeze(["#121212", "#1C1C1C", "#292929"])
+});
+
+/** Any opaque sRGB seed; derive readable action roles, not a fixed palette. */
 export function deriveAccent(input, mode = "light") {
-  if (!["light", "dark"].includes(mode)) throw new RangeError("Mode must be light or dark");
+  if (!MODES.slice(0, 2).includes(mode)) throw new RangeError("Mode must be light or dark");
   rgb(input);
-  const background = mode === "dark" ? "#121212" : "#FFFFFF";
-  let brand = input.toUpperCase();
+  const backgrounds = REFERENCE_SURFACES[mode];
   const endpoint = mode === "dark" ? "#FFFFFF" : "#000000";
-  for (let i = 0; i < 21 && contrastRatio(brand, background) < 4.5; i++) {
-    brand = blend(brand, endpoint, 0.1);
+  // Preserve readable seeds; minimally mix with an achromatic endpoint otherwise.
+  let brand = endpoint;
+  for (let i = 0; i <= 100; i++) {
+    const candidate = blend(input, endpoint, i / 100);
+    if (backgrounds.every(background => contrastRatio(candidate, background) >= 4.5)) {
+      brand = candidate;
+      break;
+    }
   }
-  const onBrand = contrastRatio(brand, "#FFFFFF") >= 4.5 ? "#FFFFFF" : "#121212";
-  const container = blend(brand, mode === "dark" ? "#1C1C1C" : "#FFFFFF", mode === "dark" ? 0.72 : 0.84);
-  const onContainer = mode === "dark" ? "#F4F4F4" : "#202020";
-  return Object.freeze({ brand, onBrand, brandContainer: container, onBrandContainer: onContainer });
+  const foreground = background => contrastRatio("#000000", background) >= contrastRatio("#FFFFFF", background)
+    ? "#000000" : "#FFFFFF";
+  const container = blend(brand, backgrounds[1], 0.80);
+  return Object.freeze({
+    brand, onBrand: foreground(brand),
+    brandContainer: container, onBrandContainer: foreground(container)
+  });
 }
 export function getAccentColor(name, mode = "light") {
   if (!ACCENTS.includes(name)) throw new RangeError("Unknown GoreeCloud accent");
@@ -64,7 +81,7 @@ export function getAccentColor(name, mode = "light") {
  * Sets theme attributes on a supplied root. Opt-in persistence belongs to consumers.
  * In auto mode CSS resolves prefers-color-scheme without JS event listeners.
  */
-export function applyTheme(root, { mode = "light", accent = "neutral", contrast = "normal", transparency = "auto", customAccent } = {}) {
+export function applyTheme(root, { mode = "light", accent = "neutral", contrast = "normal", transparency = "auto", glass = "auto", customAccent } = {}) {
   if (!root || typeof root.setAttribute !== "function" || !root.style) {
     throw new TypeError("Supply a DOM root element");
   }
@@ -72,13 +89,16 @@ export function applyTheme(root, { mode = "light", accent = "neutral", contrast 
   if (!ACCENTS.includes(accent)) throw new RangeError("Unknown accent family");
   if (!["normal", "more"].includes(contrast)) throw new RangeError("Unknown contrast mode");
   if (!TRANSPARENCY_MODES.includes(transparency)) throw new RangeError("Unknown transparency preference");
+  if (!GLASS_MODES.includes(glass)) throw new RangeError("Unknown frosted glass choice");
   // Validate all user-supplied values before mutating the root.
   const dark = mode === "dark" || (mode === "auto" && typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
   const colors = customAccent === undefined || customAccent === null ? null : deriveAccent(customAccent, dark ? "dark" : "light");
   root.setAttribute("data-gc-theme", mode);
   root.setAttribute("data-gc-accent", accent);
   root.setAttribute("data-gc-contrast", contrast);
-  root.setAttribute("data-gc-transparency", transparency);
+  // Off means solid everywhere, so it uses the same rules as reduced transparency.
+  root.setAttribute("data-gc-transparency", glass === "off" ? "reduce" : transparency);
+  root.setAttribute("data-gc-glass", glass);
   const names = ["--gc-brand", "--gc-on-brand", "--gc-brand-container", "--gc-on-brand-container"];
   for (const key of names) root.style.removeProperty(key);
   if (colors) {
@@ -97,7 +117,7 @@ export function applyTheme(root, { mode = "light", accent = "neutral", contrast 
  * No storage, telemetry, or background polling; dispose on unmount.
  */
 export function createThemeController(root, options = {}) {
-  let state = { mode: "light", accent: "neutral", contrast: "normal", transparency: "auto", ...options };
+  let state = { mode: "light", accent: "neutral", contrast: "normal", transparency: "auto", glass: "auto", ...options };
   let disposed = false;
   const media = typeof globalThis.matchMedia === "function"
     ? globalThis.matchMedia("(prefers-color-scheme: dark)") : null;

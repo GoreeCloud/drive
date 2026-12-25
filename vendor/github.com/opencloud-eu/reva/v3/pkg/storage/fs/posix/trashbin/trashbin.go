@@ -40,6 +40,7 @@ import (
 	"github.com/opencloud-eu/reva/v3/pkg/errtypes"
 	"github.com/opencloud-eu/reva/v3/pkg/storage"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/lookup"
+	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/noreplace"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/options"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/internal/goroutinelock"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs/metadata/prefixes"
@@ -370,8 +371,12 @@ func (tb *Trashbin) RestoreRecycleItem(ctx context.Context, spaceID string, key,
 	}
 
 	// restore the item
-	err = os.Rename(trashPath, restorePath)
+	// Never in place of an item that took the name in the meantime.
+	err = noreplace.Rename(trashPath, restorePath)
 	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil, errtypes.AlreadyExists(filepath.Base(restorePath))
+		}
 		return nil, err
 	}
 	if err := tb.lu.CacheID(ctx, spaceID, id, restorePath); err != nil {

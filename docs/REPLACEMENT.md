@@ -175,3 +175,45 @@ capture, independent credentials and off-host restore. Do not extract
 untrusted archives or replace an existing destination. GNU tar 1.35 and the
 pinned Kopia 0.23.1 were used in the local qualification; no new runtime
 dependency is installed by this script.
+
+## Independently recorded recovery totals
+
+For any existing schema (content, POSIX or visible xattrs), optionally
+supply both --expected-files and --expected-bytes with independently
+recorded frozen-source file count and logical byte total. The comparator
+requires both supplied inventories to match those totals in addition
+to their normal parity gate. Directory sizes are excluded; zero-byte
+files still count as files. Matching incomplete inventories can now
+fail the totals gate. The result includes aggregate counts only; no
+file names or content are emitted. Exit 1 includes a totals mismatch;
+exit 2 includes incomplete or invalid expected arguments. Existing
+output and behavior without these options are unchanged.
+
+Obtain expected totals separately, not by copying numbers from either
+manifest being compared. Even matching totals cannot prove inventory
+completeness, snapshot identity, application metadata, successful
+restoration or authorization to migrate. No live tree is scanned.
+
+### Independent fixture totals in the encrypted drill
+
+The disposable two-revision drill now derives expected file counts and
+logical byte totals from the fixed fixture design, not from the manifest
+or backup output. All three source and restored inventory schemas must
+match the independently known totals (three files; 1,048,590 and 1,048,591
+bytes respectively). The direct snapshot summary uses the same known
+values. The archive transport retains its separate archive-byte and digest
+checks. A totals mismatch is an additional qualification failure; existing
+content, metadata, history and repository-integrity gates remain mandatory.
+This is synthetic recovery evidence, not a production recovery guarantee.
+
+### Sandbox runtime admission
+
+The recovery drill refuses to launch a workload unless the fixed
+/usr/bin/bwrap version probe succeeds with an unambiguous release version
+of at least 0.12.0. This conservative minimum follows the current
+GoreeCloud sandbox qualification hold. The version check is necessary,
+not sufficient: independently verify the installed runtime provenance,
+security status and actual isolation before any positive recovery run.
+No unsandboxed fallback, alternative executable lookup or automatic host
+upgrade is provided. Historical synthetic results do not qualify a
+runtime currently below the minimum.

@@ -1,0 +1,640 @@
+// SPDX-License-Identifier: Apache-2.0
+// Drives a real browser through sign-in, browsing, changes, renewal and sign-out against
+// the isolated rehearsal. Started by rehearse.sh.
+// With "recovered" it only checks that the uploaded file is still intact.
+// Usage: node browser-rehearsal.mjs ADDRESS SPKI_PIN [recovered]
+import {execFile,spawn,spawnSync} from "node:child_process";
+import {promisify} from "node:util";
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {createHash} from "node:crypto";
+import {join} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+
+const [address,pin,phase]=process.argv.slice(2);
+if(!/^[0-9.]+$/.test(address??"")||!/^[A-Za-z0-9+/]{43}=$/.test(pin??"")||![undefined,"recovered"].includes(phase))throw Error("usage: browser-rehearsal.mjs ADDRESS SPKI_PIN [recovered]");
+const origin="https://drive.fixture.test",app=origin+"/explorer.html",provider="https://id.fixture.test:8443";
+const profile=await mkdtemp(join(tmpdir(),"drive-rehearsal-"));
+// The pin admits only the throwaway certificate of this rehearsal.
+const browser=spawn(process.env.GC_CHROME_BIN||"google-chrome",["--headless=new","--disable-gpu","--disable-dev-shm-usage","--disable-background-networking",
+  "--no-proxy-server","--no-first-run","--no-default-browser-check","--disable-extensions","--remote-debugging-port=0","--user-data-dir="+profile,
+  "--host-resolver-rules=MAP *.fixture.test "+address+", MAP * ~NOTFOUND, EXCLUDE 127.0.0.1","--ignore-certificate-errors-spki-list="+pin,"about:blank"],{stdio:"ignore"});
+let failures=0,socket;
+const check=(name,ok,detail="")=>{console.log((ok?"ok   ":"FAIL ")+"browser: "+name+(ok?"":" "+JSON.stringify(detail)));if(!ok)failures++;};
+try{
+  let page;
+  for(let i=0;i<150&&!page;i++){
+    if(browser.exitCode!==null)throw Error("browser exited");
+    try{
+      const port=Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]);
+      page=(await (await fetch("http://127.0.0.1:"+port+"/json/list")).json()).find(p=>p.type==="page");
+    }catch{}
+    await delay(100);
+  }
+  socket=new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail;});
+  let id=0;const pending=new Map(),problems=[];
+  socket.onmessage=({data})=>{
+    const m=JSON.parse(data);
+    if(m.method==="Runtime.exceptionThrown")problems.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);
+    const p=pending.get(m.id);if(!p)return;pending.delete(m.id);m.error?p.fail(Error(m.error.message)):p.ok(m.result);
+  };
+  const cdp=(method,params={})=>new Promise((ok,fail)=>{pending.set(++id,{ok,fail});socket.send(JSON.stringify({id,method,params}));});
+  const evaluate=async expression=>{
+    const r=await cdp("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true});
+    if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);
+    return r.result.value;
+  };
+  // Navigations destroy the evaluation context, so failures are retried until the deadline.
+  const until=async(name,expression,seconds=20)=>{
+    let last;
+    for(const end=Date.now()+seconds*1000;Date.now()<end;await delay(100)){
+      try{last=await evaluate(expression);if(last){check(name,true);return true;}}catch(error){last=error.message;}
+    }
+    let screen="";try{screen=await evaluate('location.href+" | "+(document.getElementById("graph-status")?.textContent??document.body.innerText).slice(0,200)');}catch{}
+    check(name,false,[last,screen]);return false;
+  };
+  const text='document.getElementById("graph-status")?.textContent';
+  const visible=element=>`(e=>!!e&&e.getClientRects().length>0)(document.getElementById("${element}"))`;
+  const open=url=>cdp("Page.navigate",{url});
+  const entries='[...document.querySelectorAll("#entries .drive-entry")].map(e=>e.querySelector(".drive-name").textContent)';
+  const title='document.getElementById("files-title").textContent';
+  const enter=name=>evaluate(`[...document.querySelectorAll("#entries button.drive-open")].find(b=>b.querySelector(".drive-name").textContent===${JSON.stringify(name)}).click()`);
+  const signIn=async(user,name)=>{
+    await evaluate('document.getElementById("signin").click()');
+    if(!await until(name+": provider page",`location.origin==="${provider}"&&!!document.querySelector('button[value="${user}"]')`))return;
+    await evaluate(`document.querySelector('button[value="${user}"]').click()`);
+  };
+  const ready='document.getElementById("file-panel").getAttribute("aria-busy")==="false"&&!document.getElementById("spaces").disabled';
+  // Synthetic content which any run of this script can recalculate.
+  const size=8*1024*1024+3,content='Uint8Array.from({length:SIZE},(_,i)=>(i*31+(i>>8))&255)';
+  const digestOf=length=>createHash("sha256").update(Uint8Array.from({length},(_,i)=>(i*31+(i>>8))&255)).digest("hex");
+  const manage=async(name,button)=>{
+    await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}).click()`);
+    await evaluate(`document.querySelector('#item-menu [data-act="${button}"]').click()`);
+  };
+  const rename=async(name,next)=>{await manage(name,"rename");await evaluate(`document.getElementById("rename-name").value=${JSON.stringify(next)};document.getElementById("rename-form").requestSubmit()`);};
+  const restore=name=>evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Restore "+name)}).click()`);
+  const says=(message,more="true")=>`${text}===${JSON.stringify(message)}&&${ready}&&(${more})`;
+  const upload=(name,length)=>evaluate(`(()=>{const d=new DataTransfer();d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));
+    document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));})()`);
+  const click=element=>evaluate(`document.getElementById("${element}").click()`);
+  const speed=(uploadThroughput)=>cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput});
+  const folderName="From the browser",fileName="R\u00e9sum\u00e9.bin";
+  // Only a mark that this tab was signed in, no token and no name.
+  const stored='localStorage.length===0&&document.cookie===""&&JSON.stringify({...sessionStorage})===\'{"drive-returning":"1"}\'';
+  // Earlier versions of a file: what the dialog lists, and a new version of a file.
+  const versions=async(name,sizes)=>{await manage(name,"versions");await until("versions of "+name,`document.getElementById("versions-dialog").open&&!document.getElementById("versions-dialog").hasAttribute("aria-busy")&&[...document.querySelectorAll("#versions-list .drive-quiet")].map(e=>e.textContent).join()==="Present version · "+${JSON.stringify(sizes)}`);};
+  const versionPress=(n,what)=>evaluate(`document.querySelectorAll("#versions-list li")[${n}].querySelector('button[aria-label^="${what}"]').click()`);
+  const versionSays=start=>`document.getElementById("versions-status").textContent.startsWith(${JSON.stringify(start)})&&!document.getElementById("versions-dialog").hasAttribute("aria-busy")`;
+  const versionsDone=async()=>{await evaluate('document.querySelector("#versions-dialog [data-close]").click()');await delay(300);await until("versions are closed",`!document.getElementById("versions-dialog").open&&${ready}`);};
+  const replaceWith=async(name,length)=>{
+    await evaluate('void(document.getElementById("replace-file").click=()=>{})');await manage(name,"replace");
+    await evaluate(`(()=>{const d=new DataTransfer();d.items.add(new File([${content.replace("SIZE",length)}],"other name"+${JSON.stringify(name)}.slice(${JSON.stringify(name)}.lastIndexOf("."))));const i=document.getElementById("replace-file");i.files=d.files;i.dispatchEvent(new Event("change"));})()`);
+  };
+  const downloadAndCompare=async label=>{
+    await enter(fileName);
+    await click("download-plain");
+    await until(label+": download has the uploaded content",`document.getElementById("download-digest").textContent==="${digestOf(size)}"&&${text}?.startsWith("Downloaded ")`);
+    await click("download-clear");
+  };
+  await cdp("Page.enable");await cdp("Runtime.enable");
+  await cdp("Browser.setDownloadBehavior",{behavior:"deny"});
+
+  if(phase==="recovered"){
+    await open(origin+"/");
+    await until("start page offers sign-in",visible("signin"));
+    await signIn("alice","alice");
+    await until("the created folder is still there",`(${entries}).includes("${folderName}")&&${ready}`);
+    await enter(folderName);
+    await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
+    await downloadAndCompare("recovered");
+    // The other one was deleted by age. This one is what the restore replaced.
+    await versions(fileName,"8.4 MB,6 KB");
+    await versionPress(1,"Download");await until("an earlier version is still there",versionSays("Downloaded: "));await versionsDone();
+    await click("open-trash");
+    await until("the trash is still there",says("2 items in the trash."));
+    await restore("Case");
+    await until("a deleted folder can still be restored",says("Restored: Case"));
+    await click("back");
+    await until("the restored folder is listed",`(${entries}).includes("Case")&&${ready}`);
+    await enter("Case");
+    await until("the restored folder has its content",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
+  }else{
+  await open(origin+"/");
+  await until("start page offers sign-in",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
+  check("test token form is hidden",!await evaluate(visible("connect-panel")));
+  check("secure context",await evaluate("isSecureContext"));
+  const policy=await evaluate(`fetch("${app}").then(r=>r.headers.get("content-security-policy"))`);
+  check("policy names only this origin and the provider",policy?.includes("connect-src 'self' "+provider+";")&&policy.includes("frame-ancestors 'none'"),policy);
+  check("other origins are blocked",await evaluate('fetch("https://other.fixture.test/").then(()=>false,()=>true)'));
+
+  await signIn("","cancel");
+  await until("cancelled sign-in is explained",`${text}?.includes("cancelled or refused")&&${visible("signin")}`);
+
+  await signIn("norole","no role");
+  await until("identity without a role sees no files",`${text}?.includes("access denied")&&(${entries}).length===0`);
+  check("address holds no code",await evaluate("location.href")===app);
+  await evaluate('document.getElementById("disconnect").click()');
+  await until("sign-out returns to Drive",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
+
+  // Observe the response address to replay it later.
+  await cdp("Page.setLifecycleEventsEnabled",{enabled:true});
+  let answer=null;
+  let asked=null,bearer=null;
+  const earlier=socket.onmessage;
+  socket.onmessage=event=>{
+    const m=JSON.parse(event.data);
+    if(m.method==="Network.requestWillBeSent"&&m.params.request.url.startsWith(app+"?"))answer=m.params.request.url;
+    // Kept in this process only: the address of a preview, and who asks at the moment.
+    if(m.method==="Network.requestWillBeSent"){
+      const {url,headers}=m.params.request;
+      if(url.includes("preview=1"))asked=url;
+      if(headers.Authorization)bearer=headers.Authorization;
+    }
+    earlier(event);
+  };
+  // Without copies of the content, which would fill the memory of the browser.
+  await cdp("Network.enable",{maxPostDataSize:0,maxTotalBufferSize:1000000,maxResourceBufferSize:1000000});
+  await signIn("alice","alice");
+  await until("alice opens her files at once",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}`);
+  check("address holds no code",await evaluate("location.href")===app);
+  check("nothing is stored in the browser",await evaluate(stored));
+  check("history holds no code",!(await cdp("Page.getNavigationHistory")).entries.some(e=>e.url.startsWith(app+"?")));
+  check("the used space is shown",await evaluate(`/ of 300 MB used$/.test(document.querySelector(".drive-side .drive-quota p").textContent)&&${visible("go-home")}&&${visible("open-trash")}`),await evaluate('document.querySelector(".drive-side .drive-quota").textContent'));
+  await enter("folder");
+  await until("alice sees the uploaded file",`(${entries}).includes("report.txt")`);
+
+  // Access tokens of the fixture live 20 seconds: this needs at least two renewals.
+  await delay(45000);
+  await evaluate('document.getElementById("refresh-folder").click()');
+  await delay(300);
+  await until("session continues after renewal",`${text}==="1 item in folder"&&(${entries}).includes("report.txt")&&!${visible("signin")}`);
+
+  await evaluate("history.back()");
+  await until("the Back button of the browser opens the folder before",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}`);
+  await enter("folder");
+  await until("the folder is open again",`(${entries}).join()==="report.txt"&&${ready}`);
+
+  // Changes: always new items, never replacements.
+  await click("back");
+  await until("alice can create folders and upload",`(${entries}).includes("folder")&&${visible("new-button")}&&${ready}`);
+  const create=name=>evaluate(`document.getElementById("new-folder-name").value=${JSON.stringify(name)};document.getElementById("folder-create-form").requestSubmit()`);
+  await create(folderName);
+  await until("folder is created",`${text}==="Folder created: ${folderName}"&&(${entries}).includes("${folderName}")&&${ready}`);
+  await create(folderName);
+  await until("existing folder name is refused",`${text}?.includes("already listed")&&${visible("folder-error")}&&${ready}`);
+  await evaluate('document.getElementById("folder-dialog").close()');
+  await enter(folderName);
+  await until("the new folder is empty",`document.getElementById("files-title").textContent==="${folderName}"&&(${entries}).length===0&&${ready}`);
+
+  const partial='(p=>!p.hidden&&p.value>0&&p.value<p.max)(document.getElementById("upload-progress"))';
+  await speed(6*1024*1024);
+  // The server gets the request that starts an upload, but its answer is lost.
+  let dropped=0;const before=socket.onmessage;
+  socket.onmessage=event=>{
+    const m=JSON.parse(event.data);
+    if(m.method==="Fetch.requestPaused"){
+      const {requestId,request}=m.params;
+      if(request.method==="POST"&&m.params.responseStatusCode===200&&dropped<2){dropped++;cdp("Fetch.failRequest",{requestId,errorReason:"ConnectionReset"});}else cdp("Fetch.continueRequest",{requestId});
+    }
+    before(event);
+  };
+  await cdp("Fetch.enable",{patterns:[{urlPattern:"*createUploadSession",requestStage:"Response"}]});
+  await upload("started again.txt",700);
+  await until("an upload whose start got lost is started again by itself",says("Uploaded and verified: started again.txt",`(${entries}).filter(n=>n==="started again.txt").length===1`),40);
+  check("two answers were lost",dropped===2,dropped);
+  await cdp("Fetch.disable");socket.onmessage=before;
+  await manage("started again.txt","delete");await until("it is moved away again",says("Moved to trash: started again.txt"));
+  await click("open-trash");await until("it is in the trash alone",says("1 item in the trash."));
+  await evaluate(`document.querySelector('#trash-entries button[aria-label^="Delete forever"]').click()`);await click("trash-purge");await until("and gone for good",says("Deleted forever: started again.txt",visible("trash-empty")));
+  await click("back");await until("the folder is open again",`${title}==="${folderName}"&&${ready}`);
+  await upload("cancelled.bin",size);
+  await until("upload reports progress",partial);
+  await click("upload-pause");
+  await until("upload pauses",`${visible("upload-cancel")}&&!document.getElementById("upload-cancel").disabled`);
+  check("folders stay locked while an upload is open",await evaluate('document.getElementById("spaces").disabled'));
+  await click("upload-cancel");
+  await until("cancelled upload leaves nothing",`${text}==="Upload cancelled."&&(${entries}).length===0&&${ready}`);
+
+  // As a system with decomposed file names would hand it over.
+  await upload(fileName.normalize("NFD"),size);
+  await until("second upload reports progress",partial);
+  await click("upload-pause");
+  await until("second upload pauses",`${visible("upload-resume")}&&!document.getElementById("upload-resume").disabled`);
+  await speed(-1);
+  await click("upload-resume");
+  await until("resumed upload is stored and verified",`${text}==="Uploaded and verified: ${fileName}"&&(${entries}).join()==="${fileName}"&&${ready}`,40);
+  await upload(fileName,10);
+  await until("existing file name is refused",`${text}?.includes("already exists")&&(${entries}).join()==="${fileName}"&&${ready}`);
+  await downloadAndCompare("alice");
+  // Several files at once, in a folder of their own.
+  const parts=list=>list.map(([name,length])=>`d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));`).join("");
+  const uploadAll=list=>evaluate(`(()=>{const d=new DataTransfer();${parts(list)}
+    document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));})()`);
+  const queue='[...document.querySelectorAll("#upload-list li")].map(e=>e.dataset.state).join()';
+  const atRoot=`document.getElementById("back").disabled&&${ready}`;
+  await click("back");
+  await until("the space is open",atRoot);
+  await create("Many");
+  await until("a folder for several files",says("Folder created: Many"));
+  await enter("Many");
+  await until("it is open",`document.getElementById("files-title").textContent==="Many"&&${ready}`);
+  await uploadAll([["one.txt",10],["two.txt",20],["one.txt",30],["empty.txt",0],["three.bin",2*1024*1024+5]]);
+  await until("a refused file does not stop the others",says("3 of 5 files uploaded and verified. The upload list shows what happened to the others.",`${queue}==="done,done,failed,failed,done"&&(${entries}).length===3`),40);
+  await speed(1.5*1024*1024);
+  await uploadAll([["four.bin",4*1024*1024],["five.txt",50],["six.txt",60]]);
+  await until("the second batch is running",'document.getElementById("upload-progress").value>0');
+  await click("upload-pause");
+  await until("a batch pauses",`!document.getElementById("upload-resume").hidden&&!document.getElementById("upload-resume").disabled&&${queue}==="held,waiting,waiting"`);
+  check("the folder stays locked while files wait",await evaluate('document.getElementById("spaces").disabled&&document.getElementById("new-button").disabled'));
+  await speed(-1);
+  await click("upload-resume");
+  await until("a resumed batch finishes",says("3 files uploaded and verified.",`(${entries}).length===6`),40);
+  await evaluate(`(()=>{const d=new DataTransfer();${parts([["dropped 1.txt",11],["dropped 2.txt",12]])}
+    const e=new DragEvent("drop",{dataTransfer:d,bubbles:true,cancelable:true});document.getElementById("entries").dispatchEvent(e);window.__prevented=e.defaultPrevented;})()`);
+  await until("dropped files are uploaded",says("2 files uploaded and verified.",`(${entries}).length===8&&window.__prevented`),40);
+  // A file that does not fit in memory at once, with the connection cut twice.
+  const large=100*1024*1024+7,online=on=>cdp("Network.emulateNetworkConditions",{offline:!on,latency:0,downloadThroughput:on?60*1024*1024:0,uploadThroughput:on?60*1024*1024:0});
+  await evaluate(`(()=>{const block=Uint8Array.from({length:1048573},(_,i)=>(i*131+(i>>7))&255);
+    window.__large=n=>new Blob([...Array(Math.floor(n/block.length)).fill(block),block.subarray(0,n%block.length)]);
+    window.__send=(name,n)=>{const d=new DataTransfer();d.items.add(new File([__large(n)],name));document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));};})()`);
+  await online(true);
+  await evaluate(`__send("Large.mp4",${large})`);
+  await until("a large upload is running",'document.getElementById("upload-progress").value>20000000',40);
+  await online(false);
+  await until("a lost connection is noticed",`${text}?.startsWith("Connection lost. Trying again")`,40);
+  check("nothing has to be tapped",await evaluate('document.getElementById("upload-resume").hidden&&!document.getElementById("upload-pause").hidden'));
+  await delay(1500);await online(true);
+  await until("a large upload goes on by itself",says("Uploaded and verified: Large.mp4",`(${entries}).length===9`),90);
+  await evaluate('(()=>{const make=URL.createObjectURL;URL.createObjectURL=blob=>{window.__saved=blob;return make.call(URL,blob);};})()');
+  await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:12*1024*1024,uploadThroughput:-1});
+  await enter("Large.mp4");
+  await click("download-plain");
+  await until("a large download is running",`/^Downloading… [2-9][0-9]%/.test(${text})`,40);
+  check("a large download can be cancelled",await evaluate(visible("download-cancel")));
+  // A running download is not cut by the simulated outage above.
+  const cut=promisify(execFile)("docker",["restart","--time","0",process.env.DRIVE_WEB_CONTAINER]);
+  await until("a lost download is noticed",`${text}?.startsWith("Connection lost at")`,40);
+  await cut;
+  await until("a large download goes on by itself",`${text}?.startsWith("Downloaded 105 MB")`,90);
+  await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  check("the large file came back unchanged",await evaluate(`(async()=>{const a=__saved,b=__large(${large});if(a.size!==b.size)return false;
+    for(let i=0;i<a.size;i+=16777216){const [x,y]=await Promise.all([a,b].map(f=>f.slice(i,i+16777216).arrayBuffer().then(v=>crypto.subtle.digest("SHA-256",v))));if(new Uint8Array(x).join()!==new Uint8Array(y).join())return false;}return true;})()`));
+  await evaluate('delete window.__saved;document.getElementById("download-clear").click()');
+  await evaluate('__send("Too much.mp4",400000000)');
+  await until("a file beyond the space limit is refused",`${text}==="There is not enough space left."&&${ready}&&(${entries}).length===9`);
+  // Content that the page shows by itself.
+  await evaluate(`(async()=>{const c=document.createElement("canvas");c.width=40;c.height=30;const b=await new Promise(r=>c.toBlob(r,"image/png"));
+    const d=new DataTransfer();d.items.add(new File([b],"Photo.png"));d.items.add(new File(["<b>Milk</b> and bread"],"List.txt"));
+    document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));})()`);
+  await until("a photo and a text are uploaded",says("2 files uploaded and verified."),40);
+  // The server makes a small preview, which shows up in the list and in the tiles.
+  const small='document.querySelector("#entries .drive-icon img")?.naturalWidth';
+  const look=()=>evaluate(`[...document.querySelectorAll("#entries .drive-entry")].find(e=>e.querySelector(".drive-name").textContent==="Photo.png").scrollIntoView({block:"center"})`);
+  await delay(500);
+  check("what is not on the screen is not loaded",await evaluate('document.querySelectorAll("#entries .drive-icon img").length')===0);
+  await look();
+  await until("the list shows a small preview",`${small}===128`);
+  await click("view-toggle");await look();
+  await until("tiles show a larger preview",`${small}===448`);
+  await click("view-toggle");
+  await until("the list is back",`document.getElementById("entries").dataset.view==="list"&&${ready}`);
+  // Stars are kept on the server, for this person.
+  await manage("Photo.png","star");
+  await until("a photo is starred",says("Starred: Photo.png",'document.querySelectorAll("#entries .drive-star").length===1'));
+  await click("go-starred");
+  await until("it is among the starred items",`${title}==="Starred"&&(${entries}).join()==="Photo.png"&&document.querySelector("#entries .drive-when").textContent==="in My files / Many"&&${ready}`);
+  await until("with its preview",`${small}===128`);
+  // The search of the server learns about it by itself: forget what this page knows.
+  await click("go-home");await until("home again",atRoot);
+  await manage("folder","star");await until("a folder is starred",says("Starred: folder"));
+  await enter("Many");await until("back among the files",`${title}==="Many"&&${ready}`);
+  await enter("Photo.png");
+  await until("a photo is shown",'document.querySelector("#viewer img")?.naturalWidth===40');
+  await evaluate("history.back()");
+  await until("Back closes the photo and stays in the folder",`!document.getElementById("download-panel").open&&${title}==="Many"&&${ready}`);
+  await enter("List.txt");
+  await until("a text is shown as it is",'document.querySelector("#viewer pre")?.textContent==="<b>Milk</b> and bread"');
+  await click("download-clear");
+  await until("the preview is closed",`!document.getElementById("download-panel").open&&document.getElementById("viewer").children.length===0&&${ready}`);
+  await click("back");
+  await until("back from several files",atRoot);
+  await manage("Many","delete");
+  await until("the folder with several files is deleted",says("Moved to trash: Many"));
+  await click("open-trash");
+  await until("it is in the trash",says("1 item in the trash."));
+  await restore("Many");
+  await until("it is restored",says("Restored: Many"));
+  await click("back");
+  await until("it is listed again",`(${entries}).includes("Many")&&${ready}`);
+  await enter("Many");
+  await until("all files came back",`document.getElementById("files-title").textContent==="Many"&&(${entries}).length===11&&${ready}`);
+  await click("back");
+  await until("back in the space",atRoot);
+  // A real folder from the disk, chosen and then dropped.
+  const trip=join(profile,"Trip");
+  await mkdir(join(trip,"Day 1"),{recursive:true});await mkdir(join(trip,"Nothing"));
+  await writeFile(join(trip,"one.txt"),"one");await writeFile(join(trip,"Day 1",".DS_Store"),"x");await writeFile(join(trip,"Day 1","two.bin"),Buffer.alloc(3*1024*1024+1,7));
+  const {root}=await cdp("DOM.getDocument"),{nodeId}=await cdp("DOM.querySelector",{nodeId:root.nodeId,selector:"#upload-folder"});
+  await cdp("DOM.setFileInputFiles",{nodeId,files:[trip]});
+  await until("a chosen folder is uploaded",says("2 files uploaded and verified.",`(${entries}).includes("Trip")`),40);
+  check("the list shows where each file is",await evaluate('[...document.querySelectorAll("#upload-list li")].map(e=>e.firstChild.textContent).sort().join("|")==="Trip / Day 1 / two.bin|Trip / one.txt"'));
+  await writeFile(join(trip,"three.txt"),"three");
+  const drag=type=>cdp("Input.dispatchDragEvent",{type,x:300,y:300,data:{items:[],files:[trip],dragOperationsMask:1}});
+  for(const type of ["dragEnter","dragOver","drop"])await drag(type);
+  await until("a dropped folder is filled up and replaces nothing",says("2 of 4 items uploaded and verified. The upload list shows what happened to the others."),40);
+  await enter("Trip");
+  await until("the folder has its structure",`document.getElementById("files-title").textContent==="Trip"&&(${entries}).slice().sort().join("|")==="Day 1|Nothing|one.txt|three.txt"&&${ready}`);
+  await click("back");await until("the space is shown again",atRoot);
+  // Deleting for good.
+  await enter("Many");
+  await until("the large file is there",`(${entries}).includes("Large.mp4")&&${ready}`);
+  await manage("Large.mp4","delete");await until("the large file goes to the trash",says("Moved to trash: Large.mp4"));
+  await manage("one.txt","delete");await until("a small one too",says("Moved to trash: one.txt"));
+  await click("back");await until("the space is open again",atRoot);
+  await manage("Trip","delete");await until("and a folder",says("Moved to trash: Trip"));
+  await click("open-trash");await until("three items are in the trash",says("3 items in the trash."));
+  const forever=name=>evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Delete forever: "+name)}).click()`);
+  await forever("Large.mp4");
+  await until("deleting for good is asked first",`${visible("trash-confirm")}&&document.getElementById("trash-question").textContent==="Delete “Large.mp4” forever?"&&document.activeElement.id==="trash-keep"`);
+  await click("trash-keep");
+  await until("nothing is deleted without a yes",`!${visible("trash-confirm")}&&document.querySelectorAll("#trash-entries .drive-entry").length===3`);
+  await forever("Large.mp4");await click("trash-purge");
+  await until("one item is deleted for good",says("Deleted forever: Large.mp4",'document.querySelectorAll("#trash-entries .drive-entry").length===2'));
+  await click("trash-all");
+  await until("emptying is asked first",`document.getElementById("trash-question").textContent==="Delete all 2 items listed here forever?"`);
+  await click("trash-purge");
+  await until("the trash is emptied",says("2 items deleted forever.",visible("trash-empty")));
+  await click("back");await until("the files are shown again",`${atRoot}&&!(${entries}).includes("Trip")`);
+  await enter(folderName);
+  await until("the first folder is open again",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}`);
+  // Rename, move, delete and restore, in the folder that holds the uploaded file.
+  await create("Box");
+  await until("a second folder is created",says("Folder created: Box"));
+  await upload("draft.txt",20);
+  await until("a second file is uploaded",says("Uploaded and verified: draft.txt"));
+  await rename("draft.txt",fileName);
+  await until("renaming to an existing name is refused",`${text}?.includes("already there")&&${ready}&&(${entries}).includes("draft.txt")&&(${entries}).includes("${fileName}")`);
+  await rename("draft.txt","Final é.txt".normalize("NFD"));
+  await until("the file is renamed",says("Renamed to: Final é.txt",`(${entries}).includes("Final é.txt")&&!(${entries}).includes("draft.txt")`));
+  await manage("Final é.txt","move");
+  await until("a move waits for its destination",`${visible("move-panel")}&&document.getElementById("move-here").disabled`);
+  await enter("Box");
+  await until("the destination is open",`document.getElementById("files-title").textContent==="Box"&&${ready}&&!document.getElementById("move-here").disabled`);
+  await click("move-here");
+  await until("the file is moved",says("Moved here: Final é.txt",`(${entries}).join()==="Final é.txt"&&!${visible("move-panel")}`));
+  await click("back");
+  await until("the file left its old folder",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}&&!(${entries}).includes("Final é.txt")`);
+  await rename("Box","Case");
+  await until("a folder is renamed",says("Renamed to: Case"));
+  await enter("Case");
+  await until("a renamed folder keeps its content",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
+  await manage("Final é.txt","delete");
+  await until("the file is deleted",says("Moved to trash: Final é.txt",`(${entries}).length===0`));
+  await click("back");
+  await until("back in the parent folder",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}`);
+  await manage("Case","delete");
+  await until("the folder is deleted",says("Moved to trash: Case",`(${entries}).join()==="${fileName}"`));
+  await click("open-trash");
+  await until("the trash lists both",says("2 items in the trash.",`document.getElementById("trash-entries").textContent.includes("${folderName}")&&!${visible("entries")}`));
+  await restore("Final é.txt");
+  await until("a restore without its folder is refused",`${text}?.startsWith("Not restored: its folder")&&${ready}`);
+  await restore("Case");
+  await until("the folder is restored",says("Restored: Case",'document.querySelectorAll("#trash-entries .drive-entry").length===1'));
+  await restore("Final é.txt");
+  await until("the file is restored",says("Restored: Final é.txt",visible("trash-empty")));
+  await click("back");
+  await until("the folder is back",`(${entries}).includes("Case")&&${ready}&&${visible("entries")}`);
+  await upload("Final é.txt",30);
+  await until("a file with a used name exists elsewhere",says("Uploaded and verified: Final é.txt"));
+  await manage("Final é.txt","move");
+  await enter("Case");
+  await until("the restored file is in its folder",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
+  await click("move-here");
+  await until("a move onto an existing name is refused",`${text}?.includes("already there")&&${ready}&&(${entries}).join()==="Final é.txt"`);
+  await click("move-cancel");
+  await click("back");
+  await until("the refused file is where it was",`document.getElementById("files-title").textContent==="${folderName}"&&(${entries}).includes("Final é.txt")&&${ready}`);
+  await manage("Final é.txt","delete");
+  await until("it is deleted",says("Moved to trash: Final é.txt"));
+  await manage("Case","delete");
+  await until("the folder with content is deleted",says("Moved to trash: Case",`(${entries}).join()==="${fileName}"`));
+  check("nothing is stored in the browser after changes",await evaluate(stored));
+
+  // Sign in again: the stars must come from the server.
+  await click("disconnect");
+  await until("alice signs out",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
+  await signIn("alice","alice");
+  await until("alice is back",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}&&document.querySelectorAll("#entries .drive-star").length===1`);
+  for(let i=0;i<30&&!await evaluate(`${title}==="Starred"&&(${entries}).join()==="folder,Photo.png"`);i++){await click("go-starred");await delay(700);}
+  await until("the stars are still there after signing out",`${title}==="Starred"&&(${entries}).join()==="folder,Photo.png"&&${ready}`);
+  await enter("folder");
+  await until("a starred folder opens with its path",`${title}==="folder"&&(${entries}).join()==="report.txt"&&!document.getElementById("back").hidden&&${ready}`);
+  await click("go-starred");await until("the starred items are listed again",`${title}==="Starred"&&(${entries}).length===2&&${ready}`);
+  await manage("Photo.png","show");
+  await until("a starred photo leads to its folder",`${title}==="Many"&&(${entries}).includes("Photo.png")&&${ready}`);
+  await click("go-starred");await until("starred again",`${title}==="Starred"&&(${entries}).length===2&&${ready}`);
+  await manage("Photo.png","star");
+  await until("a star is removed",says("Star removed: Photo.png",`(${entries}).join()==="folder"`));
+  // Several items at once. One of them cannot go to the other folder.
+  const sendNames=names=>evaluate(`(()=>{const d=new DataTransfer();for(const n of ${JSON.stringify(names)})d.items.add(new File([n+" in the test"],n));
+    const input=document.getElementById("upload-file");input.files=d.files;input.dispatchEvent(new Event("change"));})()`);
+  const choose=async names=>{await click("select-start");for(const name of names)await enter(name);};
+  await click("go-home");await until("home before several items",atRoot);
+  await create("Bulk");await until("a folder for them",says("Folder created: Bulk"));await enter("Bulk");await until("it is open",`${title}==="Bulk"&&${ready}`);
+  await create("Target");await until("a folder inside",says("Folder created: Target"));await enter("Target");await until("that is open",`${title}==="Target"&&${ready}`);
+  await sendNames(["B.txt"]);await until("a name is taken there",says("Uploaded and verified: B.txt"),40);
+  await click("back");await until("back in the folder",`${title}==="Bulk"&&${ready}`);
+  await sendNames(["A.txt","B.txt","C.txt"]);await until("three files",says("3 files uploaded and verified.",`(${entries}).length===4`),40);
+  // Together with a folder they arrive as one ZIP file, which Python has to accept.
+  const saved=await mkdtemp(join(tmpdir(),"drive-saved-"));
+  try{
+    const archive=async name=>{
+      for(let i=0;i<150;i++){if((await readdir(saved)).join()===name)break;await delay(100);}
+      const r=spawnSync("python3",["-I","-c",`import sys,json,zipfile,hashlib
+z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None
+print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.infolist()]))`,join(saved,name)],{encoding:"utf8"});
+      await rm(join(saved,name),{force:true});return r.status===0?JSON.parse(r.stdout):r.stderr;
+    };
+    const hash=s=>createHash("sha256").update(s).digest("hex");
+    await cdp("Browser.setDownloadBehavior",{behavior:"allow",downloadPath:saved});
+    await click("select-start");await click("select-all");await click("select-download");
+    await until("four items are downloaded together",`${text}?.startsWith("Downloaded: Bulk - 4 items.zip (4 files, ")&&${ready}`);
+    const first=await archive("Bulk - 4 items.zip");
+    check("the archive has every file with its content",JSON.stringify([...first].sort())===JSON.stringify([["A.txt",hash("A.txt in the test")],["B.txt",hash("B.txt in the test")],["C.txt",hash("C.txt in the test")],["Target/",hash("")],["Target/B.txt",hash("B.txt in the test")]]),first);
+    await click("go-home");await until("home for a folder",atRoot);await manage("folder","download");
+    await until("a folder with a larger file",`${text}?.startsWith("Downloaded: folder.zip (1 file, ")&&${ready}`,60);
+    const second=await archive("folder.zip");check("it is complete as well",second.length===2&&second[0][0]==="folder/"&&second[1][0]==="folder/report.txt",second);
+    await enter("Bulk");await until("back in the folder of the three",`${title}==="Bulk"&&(${entries}).length===4&&${ready}`);
+  }finally{await cdp("Browser.setDownloadBehavior",{behavior:"deny"});await rm(saved,{recursive:true,force:true});}
+  await choose(["A.txt","B.txt","C.txt"]);
+  await until("three are chosen",'document.getElementById("select-count").textContent==="3 selected"&&!document.getElementById("select-delete").disabled');
+  await click("select-star");await until("three stars at once",says("Starred: 3 items",'document.querySelectorAll("#entries .drive-star").length===3'));
+  await choose(["A.txt","B.txt","C.txt"]);await click("select-move");await enter("Target");
+  await until("the target is open",`${title}==="Target"&&!document.getElementById("move-here").disabled&&${ready}`);await click("move-here");
+  await until("two are moved, one is left",says("2 of 3 items moved here. Left: “B.txt”. An item with this name is already there.",`(${entries}).join()==="A.txt,B.txt,C.txt"`));
+  // The search of the server follows a moment later.
+  const place=name=>`[...document.querySelectorAll("#entries .drive-entry")].find(e=>e.querySelector(".drive-name").textContent==="${name}")?.querySelector(".drive-when").textContent`;
+  for(let i=0;i<40&&!await evaluate(`${title}==="Recent"&&(${entries}).slice(0,4).sort().join()==="A.txt,B.txt,B.txt,C.txt"&&!!${place("A.txt")}?.endsWith("My files / Bulk / Target")`);i++){await click("go-recent");await delay(700);}
+  await until("recent files come first, with their place",`${title}==="Recent"&&(${entries}).slice(0,4).sort().join()==="A.txt,B.txt,B.txt,C.txt"&&${place("A.txt")}.endsWith("My files / Bulk / Target")&&${ready}`);
+  await manage("A.txt","show");await until("a recent file leads to its folder",`${title}==="Target"&&(${entries}).length===3&&${ready}`);
+  await click("back");await until("the folder of the rest",`${title}==="Bulk"&&(${entries}).join()==="Target,B.txt"&&${ready}`);
+  await click("select-start");await click("select-all");await click("select-delete");
+  await until("a folder and a file are deleted at once",says("2 items moved to trash.",`(${entries}).length===0`));
+  for(let i=0;i<40&&!await evaluate(`${title}==="Recent"&&!(${entries}).includes("A.txt")`);i++){await click("go-recent");await delay(700);}
+  await until("deleted files are not recent",`${title}==="Recent"&&!(${entries}).some(n=>["A.txt","B.txt","C.txt"].includes(n))&&${ready}`);
+  await click("go-home");await until("home after several items",atRoot);await manage("Bulk","delete");await until("the folder goes too",says("Moved to trash: Bulk"));
+  await click("open-trash");await until("the trash has them",`${text}?.endsWith("items in the trash.")&&${ready}`);
+  // Several items in the trash. Two of them need the third, their folder.
+  const mark=async names=>{await click("select-start");for(const name of names)await evaluate(`[...document.querySelectorAll("#trash-entries .drive-open")].find(b=>b.querySelector(".drive-name").textContent===${JSON.stringify(name)}).click()`);};
+  const binned=await evaluate('document.querySelectorAll("#trash-entries .drive-entry").length');
+  await mark(["B.txt","Target"]);await click("select-restore");
+  await until("without their folder they stay",`${text}?.startsWith("0 of 2 items restored. Left: ")&&${text}.includes("no longer exists")&&${ready}`);
+  await mark(["B.txt","Target","Bulk"]);await click("select-restore");await until("together they all go back",says("3 items restored."));
+  await click("go-home");await until("the folder is back",`${atRoot}&&(${entries}).includes("Bulk")`);await enter("Bulk");
+  await until("with everything that was in it",`${title}==="Bulk"&&(${entries}).join()==="Target,B.txt"&&${ready}`);
+  await click("select-start");await click("select-all");await click("select-delete");await until("deleted once more",says("2 items moved to trash."));
+  await click("go-home");await until("home once more",atRoot);await manage("Bulk","delete");await until("and the folder",says("Moved to trash: Bulk"));
+  await click("open-trash");await until("the trash as before",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned}&&${ready}`);
+  await mark(["B.txt","Target","Bulk"]);await click("select-purge");
+  await until("deleting for good is asked first",'document.getElementById("trash-confirm").open&&document.getElementById("trash-question").textContent==="Delete '+(binned===3?"all 3 items listed here":"3 items")+' forever?"&&["B.txt","Target","Bulk"].every(n=>document.getElementById("trash-names").textContent.includes(n))&&document.activeElement.id==="trash-keep"');
+  await click("trash-keep");await until("nothing happened",`!document.getElementById("trash-confirm").open&&document.getElementById("select-count").textContent==="3 selected"`);
+  await click("select-purge");await click("trash-purge");
+  await until("several items are gone for good",says("3 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
+  // Refused to everyone else, and to nobody at all.
+  asked=null;
+  await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");
+  await until("the tiles are open",`${title}==="Many"&&(${entries}).length===9&&${ready}`);await look();
+  for(let n=0;n<100&&!asked;n++)await new Promise(r=>setTimeout(r,100));
+  check("a preview was asked for",!!asked);
+  const photo=asked;
+  check("a preview needs a sign-in",await evaluate(`fetch(${JSON.stringify(photo)}).then(r=>r.status)`)===401);
+  check("alice gets the preview",await evaluate(`fetch(${JSON.stringify(photo)},{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)===200);
+  await click("view-toggle");await until("the list again",ready);
+
+  check("sign-in response was observed",!!answer,answer);
+  await open(answer??app);
+  await until("replayed response is refused",`location.href==="${app}"&&${text}?.includes("not started here")&&${visible("signin")}`);
+
+  await signIn("bob","bob");
+  await until("bob sees his own files",`${title}==="My files"&&(${entries}).length===0&&${ready}`);
+  // The provider still knows him, so a reload does not ask for a tap in Drive.
+  await cdp("Page.reload");
+  await until("a reload leads back to the provider",`location.origin==="${provider}"&&!!document.querySelector('button[value="bob"]')`);
+  await evaluate(`document.querySelector('button[value="bob"]').click()`);
+  await until("bob is back in his files",`${title}==="My files"&&${ready}`);
+  await click("go-starred");
+  await until("bob has no stars",`${title}==="Starred"&&(${entries}).length===0&&${visible("folder-empty")}&&${ready}`);
+  bearer=null;
+  await click("spaces");
+  await until("bob opens the list of spaces",`${title}==="Spaces"&&(${entries}).length>0&&${ready}`);
+  // The backend adds a virtual space that collects what others shared.
+  const spaces=await evaluate(entries);
+  check("bob sees no space of another user",spaces.every(name=>["My files","Shared with me"].includes(name)),spaces);
+  const refused=!!bearer&&await evaluate(`fetch(${JSON.stringify(photo)},{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`);
+  check("bob gets no preview of a photo of alice",[403,404].includes(refused),refused);
+  await click("go-shared");
+  await until("nobody shares with bob yet",`${title}==="Shared with me"&&(${entries}).length===0&&${ready}&&!${visible("new-button")}`);
+  await evaluate('document.getElementById("disconnect").click()');
+  await until("bob signs out",`${visible("signin")}&&${text}==="Not signed in."&&(${entries}).length===0`);
+
+  // Sharing. Each of them signs in again and again, as the other one changes something.
+  const change=async(user,action)=>{
+    await signIn(user,user);
+    if(await until(user+" opens Drive",`${title}==="My files"&&${ready}`))await action();
+    await click("disconnect");await until(user+" leaves",`${visible("signin")}&&${text}==="Not signed in."`);
+  };
+  const make=async name=>{await evaluate(`document.getElementById("new-folder-name").value=${JSON.stringify(name)};document.getElementById("folder-create-form").requestSubmit()`);await until("folder "+name,`(${entries}).includes("${name}")&&${ready}`);};
+  const people='[...document.querySelectorAll("#share-people .drive-person__text")].map(e=>[...e.children].map(c=>c.textContent).join(": "))',shareSays=message=>`document.getElementById("share-status").textContent===${JSON.stringify(message)}&&!document.getElementById("share-dialog").hasAttribute("aria-busy")`;
+  const share=async(name,count=1)=>{await manage(name,"share");await until("who can open "+name,`document.getElementById("share-dialog").open&&${shareSays("")}&&(${people}).length===${count}`);};
+  const shareDone=async()=>{await evaluate('document.querySelector("#share-dialog [data-close]").click()');await until("sharing is closed",'!document.getElementById("share-dialog").open');};
+  const find=async name=>evaluate(`document.getElementById("share-search").value=${JSON.stringify(name)};document.getElementById("share-form").requestSubmit()`),foundPeople='[...document.querySelectorAll("#share-found .drive-person__text")].map(e=>e.textContent).join()';
+  const about='[...document.querySelectorAll("#entries .drive-when")].map(e=>e.textContent).join("|")',back=()=>evaluate("history.back()");
+  let sharedFile=null;
+  await change("alice",async()=>{
+    await make("For Bob");await enter("For Bob");await until("it is empty",`${title}==="For Bob"&&(${entries}).length===0&&${ready}`);
+    await make("Inner");await upload("note.txt",4000);await until("a file in it",`(${entries}).join()==="Inner,note.txt"&&${ready}`);
+    await click("back");await until("alice is back in her files",`${title}==="My files"&&${ready}`);
+    await share("For Bob");
+    await find("alice");await until("alice does not find herself",`${shareSays("Nobody with this name was found. People appear here after they signed in to Drive once.")}&&${foundPeople}===""`);
+    await find("fixture b");await until("alice finds bob",`${foundPeople}==="Fixture Bob"`);
+    await evaluate(`document.querySelector("#share-found button").click()`);
+    await until("bob may look",`${shareSays("Fixture Bob can open it now.")}&&(${people}).join()==="You: Owner,Fixture Bob"&&document.querySelector("#share-people select").value==="view"`);
+    await shareDone();await enter("For Bob");await until("in it",`${title}==="For Bob"&&${ready}`);
+    await share("note.txt",2);check("the folder above is named",(await evaluate(people))[1]==="Fixture Bob: Can view, through the folder “For Bob”",await evaluate(people));
+    await shareDone();
+    await click("go-shared");await until("with others",`${title}==="Shared with me"&&(${entries}).length===0&&${ready}`);
+    await click("shared-by");await until("alice sees what she shares",`${title}==="Shared by me"&&(${entries}).join()==="For Bob"&&${about}==="with Fixture Bob"&&${ready}`);
+  });
+  await change("bob",async()=>{
+    check("the share is not in his own files",!(await evaluate(entries)).includes("For Bob"));
+    await click("go-shared");await until("bob sees who shares what",`${title}==="Shared with me"&&(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can view"&&${ready}`);
+    await enter("For Bob");await until("bob looks inside",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}&&!${visible("new-button")}`);
+    await enter("note.txt");await click("download-plain");await until("bob gets the content",`document.getElementById("download-digest").textContent==="${digestOf(4000)}"`);await click("download-clear");
+    // The entry of a closed dialog is still ahead in the history. Reaching it must not
+    // cost a step on the way back.
+    await delay(400);await evaluate("history.forward()");await delay(400);
+    await enter("Inner");await until("and further inside",`${title}==="Inner"&&${ready}&&!${visible("new-button")}`);
+    await back();await until("back",`${title}==="For Bob"&&${ready}`);await back();await until("and to the list",`${title}==="Shared with me"&&${ready}`);
+    // What the page does not offer, the server refuses as well.
+    sharedFile=await evaluate(`fetch("/graph/v1beta1/me/drive/sharedWithMe",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json()).then(v=>v.value[0].remoteItem.id)`);
+    check("the server refuses changes of bob",await evaluate(`fetch("/dav/spaces/"+encodeURIComponent(${JSON.stringify(sharedFile)})+"/no",{method:"MKCOL",headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)===403);
+  });
+  await change("alice",async()=>{
+    await share("For Bob",2);await evaluate('(()=>{const s=document.querySelector("#share-people select");s.value="edit";s.dispatchEvent(new Event("change"));})()');
+    await until("bob may change it now",shareSays("Fixture Bob: can edit."));await shareDone();
+  });
+  await change("bob",async()=>{
+    await click("go-shared");await until("bob can edit",`(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can edit"&&${ready}`);
+    await enter("For Bob");await until("bob can add",`${title}==="For Bob"&&${ready}&&${visible("new-button")}`);
+    await make("From Bob");await upload("bob.txt",3000);await until("bob uploads",`(${entries}).includes("bob.txt")&&${ready}`);
+    await replaceWith("bob.txt",3500);await until("bob uploads a new version",says("New version uploaded: bob.txt."));
+    await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")==="Actions for bob.txt").click()`);
+    check("only the owner is offered earlier versions",await evaluate(`document.querySelector('#item-menu [data-act="versions"]').hidden&&!document.querySelector('#item-menu [data-act="replace"]').hidden`));
+    await evaluate('document.getElementById("item-menu").hidePopover()');await delay(300);
+    await rename("bob.txt","bob 2.txt");await until("bob renames",`(${entries}).includes("bob 2.txt")&&!(${entries}).includes("bob.txt")&&${ready}`);
+    await manage("note.txt","delete");await until("bob deletes",says("Moved to the trash of Fixture Alice: note.txt",`!(${entries}).includes("note.txt")`));
+    await click("open-trash");await until("it is not in his trash",`${ready}&&document.querySelectorAll("#trash-entries .drive-entry").length===0&&!document.getElementById("trash-panel").hidden`);
+  });
+  await change("alice",async()=>{
+    await click("open-trash");await until("alice finds it in her trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="note.txt")`);
+    await restore("note.txt");await until("alice gets it back",says("Restored: note.txt"));
+    await click("back");await until("alice is in her files",`${title}==="My files"&&${ready}`);await enter("For Bob");
+    await until("alice sees the work of bob",`(${entries}).join()==="From Bob,Inner,bob 2.txt,note.txt"&&${ready}`);
+    await versions("bob 2.txt","3.5 KB,3 KB");await versionsDone();
+    await click("back");await until("alice is in her files again",`${title}==="My files"&&${ready}`);
+    await share("For Bob",2);await evaluate('document.querySelector("#share-people button").click()');await until("bob is removed",`${shareSays("Fixture Bob can no longer open it.")}&&(${people}).join()==="You: Owner"`);await shareDone();
+  });
+  await change("bob",async()=>{
+    await click("go-shared");await until("nothing is shared any more",`${title}==="Shared with me"&&(${entries}).length===0&&${visible("folder-empty")}&&${ready}`);
+    check("the server refuses it as well",[403,404].includes(await evaluate(`fetch("/dav/spaces/"+encodeURIComponent(${JSON.stringify(sharedFile)}),{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)));
+  });
+  await change("alice",async()=>{
+    await manage("For Bob","delete");await until("alice deletes the folder",says("Moved to trash: For Bob"));
+    await click("open-trash");await until("it is in the trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="For Bob")`);
+    await evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")==="Delete forever: For Bob").click()`);await click("trash-purge");
+    await until("and gone",says("Deleted forever: For Bob"));
+    // Earlier versions. The first content is the present one again at the end, and the
+    // backup has to bring back the version as well.
+    await click("back");await until("alice is back once more",`${title}==="My files"&&${ready}`);await enter(folderName);
+    await until("the first folder once more",`${title}==="${folderName}"&&(${entries}).includes("${fileName}")&&${ready}`);
+    await versions(fileName,"8.4 MB");check("there are no versions yet",await evaluate(versionSays("There are no earlier versions yet.")));await versionsDone();
+    await replaceWith(fileName,5000);await until("the content before is kept",says("New version uploaded: "+fileName+". The earlier one is kept."));
+    await replaceWith(fileName,6000);await until("and once more",says("New version uploaded: "+fileName+". The earlier one is kept.",`document.querySelector("#entries .drive-size").textContent==="6 KB"`));
+    await versions(fileName,"6 KB,5 KB,8.4 MB");
+    await until("the page says how long",'document.getElementById("versions-days").textContent===" for 90 days"');
+    await versionPress(2,"Download");await until("a version has the content it had",versionSays("Downloaded: "),60);
+    await versionPress(2,"Restore");await until("the first content is restored",versionSays("Restored: the version of "),60);await versionsDone();
+    await downloadAndCompare("restored version");
+    await versions(fileName,"8.4 MB,6 KB,5 KB");await versionsDone();
+  });
+  }
+  check("no script errors",problems.length===0,problems);
+}catch(error){check("completed",false,error.message);}
+finally{
+  socket?.close();
+  if(browser.exitCode===null){const gone=new Promise(ok=>browser.once("exit",ok));browser.kill();await gone;}
+  await rm(profile,{recursive:true,force:true,maxRetries:5});
+}
+if(failures){console.error("error: "+failures+" browser checks failed");process.exit(1);}

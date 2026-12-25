@@ -43,6 +43,21 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
   }
   let disposed = false;
   let selected = null;
+  // Optional decoration only: selection is always immediate, and the class
+  // gc-bottom-nav--motion opts in. Read live preferences on every selection.
+  const motion = Boolean(nav.classList?.contains("gc-bottom-nav--motion"));
+  let moving = null;
+  const stopMotion = () => {
+    moving?.removeAttribute("data-gc-dock-motion");
+    moving = null;
+  };
+  const startMotion = link => {
+    if (!motion || typeof win.matchMedia !== "function" ||
+        win.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        win.matchMedia("(forced-colors: active)").matches) return;
+    moving = link;
+    link.setAttribute("data-gc-dock-motion", "");
+  };
   const enabled = link => Boolean(link && links.includes(link) && !link.hidden &&
     !link.closest?.("[hidden]") && link.getAttribute("aria-disabled") !== "true");
   const choices = () => links.filter(enabled);
@@ -50,6 +65,8 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
 
   const select = link => {
     if (disposed || !enabled(link)) return false;
+    const previous = selected;
+    if (previous !== link) stopMotion();
     selected = link;
     for (const item of links) {
       if (item === link) {
@@ -60,6 +77,7 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
         item.removeAttribute("data-gc-active");
       }
     }
+    if (previous && previous !== link) startMotion(link);
     return true;
   };
   const syncFromLocation = () => {
@@ -73,6 +91,7 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
     else {
       // Browser history can leave the dock's route set. Never present a stale
       // selection as the current page, even when it was selected earlier.
+      stopMotion();
       selected = null;
       for (const item of links) {
         item.removeAttribute("aria-current");
@@ -114,12 +133,16 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
     select(link); // Navigation remains native; callback must not claim backend success.
   };
   const onKey = event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // Leave input methods, handled events and modified keys alone.
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const item = event.target?.closest?.("a[href]");
     const available = choices();
     const index = available.indexOf(item);
     if (index < 0) return;
-    const rtl = nav.dir === "rtl" || doc.documentElement?.dir === "rtl";
+    // A left-to-right bar inside a right-to-left page follows its own direction.
+    const direction = win.getComputedStyle?.(nav)?.direction;
+    const rtl = (direction || nav.dir || doc.documentElement?.dir) === "rtl";
     const forward = rtl ? "ArrowLeft" : "ArrowRight";
     const backward = rtl ? "ArrowRight" : "ArrowLeft";
     let next = -1;
@@ -150,6 +173,7 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
   // Reserve actual viewport space for the floating capsule at any font scale.
   // A ResizeObserver is local-only: no polling, storage, or remote telemetry.
   let clearanceObserver = null;
+  let clearanceFrame = null;
   let previousClearance = "";
   let lastClearance = "";
   const updateClearance = () => {
@@ -160,14 +184,21 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
     const bottom = Number.parseFloat(win.getComputedStyle(nav).bottom);
     const padding = Number.isFinite(bottom) ? Math.max(0, bottom) : 0;
     const px = Math.ceil(height + padding + 16) + "px";
-    content.style.setProperty("--gc-bottom-nav-clearance", px);
+    if(content.style.getPropertyValue("--gc-bottom-nav-clearance") !== px) content.style.setProperty("--gc-bottom-nav-clearance", px);
     lastClearance = px;
   };
   if (content) {
     previousClearance = content.style.getPropertyValue("--gc-bottom-nav-clearance");
     updateClearance();
     if (typeof win.ResizeObserver === "function") {
-      clearanceObserver = new win.ResizeObserver(updateClearance);
+      clearanceObserver = new win.ResizeObserver(() => {
+        if(disposed || clearanceFrame !== null) return;
+        if(typeof win.requestAnimationFrame !== "function") { updateClearance(); return; }
+        clearanceFrame = win.requestAnimationFrame(() => {
+          clearanceFrame = null;
+          updateClearance();
+        });
+      });
       clearanceObserver.observe(nav);
     }
     // Resize fallback and device orientation updates.
@@ -176,6 +207,7 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
   nav.addEventListener("click", onClick);
   nav.addEventListener("keydown", onKey);
   nav.addEventListener("focusin", onFocusIn);
+  if (motion) nav.addEventListener("animationend", stopMotion);
   win.addEventListener("hashchange", syncFromLocation);
   win.addEventListener("popstate", syncFromLocation);
   const current = links.find((link,i)=>enabled(link) &&
@@ -197,6 +229,8 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      stopMotion();
+      nav.removeEventListener("animationend", stopMotion);
       nav.removeEventListener("click", onClick);
       nav.removeEventListener("keydown", onKey);
       nav.removeEventListener("focusin", onFocusIn);
@@ -204,6 +238,8 @@ export function initBottomNavigation(nav, { onNavigate, content } = {}) {
       win.removeEventListener("popstate", syncFromLocation);
       if (content) {
         clearanceObserver?.disconnect();
+        if(clearanceFrame !== null) win.cancelAnimationFrame?.(clearanceFrame);
+        clearanceFrame = null;
         win.removeEventListener("resize", updateClearance);
         if (content.style.getPropertyValue("--gc-bottom-nav-clearance") === lastClearance) {
           if (previousClearance) content.style.setProperty("--gc-bottom-nav-clearance", previousClearance);

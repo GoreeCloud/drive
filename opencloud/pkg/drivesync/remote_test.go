@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const testSpace = "storage$space"
@@ -33,6 +35,7 @@ func remoteFixture(t *testing.T, mode string) *httptest.Server {
 	t.Helper()
 	var lists atomic.Int32
 	var actors atomic.Int32
+	var early atomic.Int32
 	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+testBearer || r.Header.Get("Cookie") != "" || r.Header.Get("Accept-Encoding") != "identity" || r.Header.Get("Cache-Control") != "no-store" {
 			t.Error("incorrect request")
@@ -130,6 +133,10 @@ func remoteFixture(t *testing.T, mode string) *httptest.Server {
 			id := strings.TrimPrefix(r.URL.Path, "/dav/spaces/")
 			if r.Header.Get("If-Match") != testTag || r.URL.RawQuery != "" {
 				t.Error("incorrect conditional request")
+			}
+			if mode == "processing-forever" || (mode == "processing" && early.Add(1) <= 2) {
+				w.WriteHeader(http.StatusTooEarly)
+				return
 			}
 			content := "abc"
 			if id == testEmpty {
@@ -233,5 +240,35 @@ func TestRemoteInventoryActorBinding(t *testing.T) {
 				t.Fatal("incorrect actor admitted")
 			}
 		})
+	}
+}
+
+func TestRemoteInventoryWaitsForProcessing(t *testing.T) {
+	delay := processingDelay
+	t.Cleanup(func() { processingDelay = delay })
+	processingDelay = time.Millisecond
+
+	read := func(ctx context.Context, mode string) (Inventory, error) {
+		s := remoteFixture(t, mode)
+		defer s.Close()
+		return remoteInventory(ctx, s.URL, testSpace, testRoot, testBearer, 3, s.Client().Transport)
+	}
+	want, e := read(context.Background(), "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, e := read(context.Background(), "processing")
+	if e != nil || !reflect.DeepEqual(got.Entries, want.Entries) {
+		t.Fatalf("published content not read: %v", e)
+	}
+	if _, e = read(context.Background(), "processing-forever"); e == nil {
+		t.Fatal("unpublished content accepted")
+	}
+	processingDelay = time.Hour
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if _, e = read(ctx, "processing-forever"); e == nil || time.Since(started) > 5*time.Second {
+		t.Fatal("cancellation did not end the wait")
 	}
 }

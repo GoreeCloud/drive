@@ -70,6 +70,20 @@ func extractRoles(rolesClaim string, claims map[string]any) (map[string]struct{}
 	return claimRoles, nil
 }
 
+// AuthorizeClaims checks that the claims contain at least one value that is mapped to a role
+func (ra oidcRoleAssigner) AuthorizeClaims(claims map[string]any) error {
+	claimRoles, err := extractRoles(ra.rolesClaim, claims)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrRoleClaim, err)
+	}
+	for _, mapping := range ra.Options.roleMapping {
+		if _, ok := claimRoles[mapping.ClaimValue]; ok {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: no role in claim maps to an OpenCloud role", ErrRoleClaim)
+}
+
 // UpdateUserRoleAssignment assigns the role "User" to the supplied user. Unless the user
 // already has a different role assigned.
 func (ra oidcRoleAssigner) UpdateUserRoleAssignment(ctx context.Context, user *cs3.User, claims map[string]any) (*cs3.User, error) {
