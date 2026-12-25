@@ -84,6 +84,15 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     /** The work under way may be stopped without leaving anything half done. */
     var canStop by mutableStateOf(false); private set
 
+    /** The item whose details lie over the list. */
+    var details by mutableStateOf<Item?>(null); private set
+    var access by mutableStateOf<Access?>(null); private set
+    var accessProblem by mutableStateOf(""); private set
+    /** Earlier contents of that file. Below 0: they could not be read. */
+    var versions by mutableStateOf<Int?>(null); private set
+    private var versionsHidden by mutableStateOf(false)
+    private var explaining: Job? = null
+
     private var spaces: List<Space> = emptyList()
     private var client: DriveClient? = null
     private var tokens: Tokens? = null
@@ -158,14 +167,14 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
             val done = io { val wipe = { outside.vault.keep(null as Account?) }; if (ended == null) { wipe(); true } else if (chosen) ended.revoke(wipe) else { ended.forget(wipe); true } }
             if (!done && phase == Phase.SignedOut && signInText == why) signInText = "You are signed out on this phone. Drive was not reachable, so the session ends on the server by itself later."
         }
-        items = emptyList(); trash = emptyList(); spaces = emptyList(); home = null; places = listOf(Place(Tab.Files)); found = null; moving = null; opened = null
+        items = emptyList(); trash = emptyList(); spaces = emptyList(); home = null; places = listOf(Place(Tab.Files)); found = null; moving = null; opened = null; closeDetails()
         message = null; working = ""; loading = false; ready = false; problem = ""; person = ""
         pictures.evictAll(); clearCopies(); signInText = why; phase = Phase.SignedOut
     }
 
     // Reading ---------------------------------------------------------------------------
 
-    private fun show(next: List<Place>) { places = next; items = emptyList(); trash = emptyList(); ready = false; found = null; reload() }
+    private fun show(next: List<Place>) { closeDetails(); places = next; items = emptyList(); trash = emptyList(); ready = false; found = null; reload() }
     fun select(tab: Tab) { moving?.let { if (tab != Tab.Files) moving = null }; show(listOf(Place(tab))) }
     fun enter(item: Item, fromSearch: Boolean = false) {
         val here = place
@@ -223,6 +232,11 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
                     items = if (here.tab == Tab.Recent && here.space == null) list else arrange(list, order)
                 }
                 ready = true; readAt = System.currentTimeMillis()
+                // What was changed is shown as it is now. What went away takes its page along.
+                details?.takeIf { found == null && place == here }?.let { d ->
+                    val now = items.find { it.id == d.id }
+                    if (now == null) closeDetails() else { details = now; if (now.modified != d.modified || now.name != d.name) showDetails(now) }
+                }
             } catch (e: DriveFailure) { if (e.code == "session") leave(e.message.orEmpty()) else problem = e.message.orEmpty() }
             loading = false
         }
@@ -236,13 +250,57 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
             null
         }
     }
-    suspend fun picture(item: Item): Bitmap? {
+    // Details ---------------------------------------------------------------------------
+
+    fun showDetails(item: Item) {
+        details = item; versions = null; versionsHidden = false; access = null; explain(item)
+        val c = client ?: return
+        if (canListVersions(item)) viewModelScope.launch {
+            val n = try { io { c.earlier(item) } } catch (e: DriveFailure) { if (e.code == "session") { leave(e.message.orEmpty()); return@launch }; -1 }
+            if (details?.id == item.id) { versions = n; versionsHidden = n == null }
+        }
+    }
+    fun closeDetails() { details = null; explaining?.cancel(); access = null; accessProblem = ""; versions = null }
+    private fun own(item: Item) = item.by == null && place.space?.received != true && spaces.any { it.id == item.space }
+    fun canExplain(item: Item) = own(item) && item.kind != Kind.Other
+    fun canListVersions(item: Item) = own(item) && item.kind == Kind.File && !versionsHidden
+    fun whereIs(item: Item): List<String>? = when {
+        item.by != null -> null
+        found != null -> place.trail.map { it.name } + item.path.orEmpty()
+        place.space != null -> place.trail.map { it.name }
+        else -> spaces.find { it.id == item.space }?.let { listOf(rootName(it)) + item.path.orEmpty() }
+    }
+    /** Reads the rights of the item and of every folder above it. */
+    fun explain(item: Item) {
+        val c = client ?: return
+        explaining?.cancel(); access = null; accessProblem = ""
+        if (!canExplain(item)) return
+        val trail = place.trail.takeIf { place.space != null && found == null }?.drop(1)
+        val members = spaces.find { it.id == item.space }?.takeIf { !it.personal }?.name
+        explaining = viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                access = io {
+                    val above = trail ?: c.wayTo(item.space, item.id)
+                    if (above.size > 32) fail("invalid", "This is too deep in other folders to show.")
+                    explainAccess(item, c.rights(item.space, item.id), above.map { it to c.rights(item.space, it.id) }, members) { dayText(app, it) }
+                }
+            } catch (e: DriveFailure) { if (e.code == "session") leave(e.message.orEmpty()) else accessProblem = if (e.code == "network") "This could not be read. Try again." else e.message.orEmpty() }
+        }
+    }
+    fun stopSharing(item: Item, person: Reach, way: Way) = launchWork("Stopping…") { c ->
+        // Also after a failure: the server knows what is true now.
+        try { io { c.revoke(item.space, way.place, way.permission) } } finally { if (details?.id == item.id) explain(item) }
+        stopQuestion(person, way)
+    }
+
+    suspend fun picture(item: Item, pixels: Int = 160): Bitmap? {
         val c = client ?: return null
-        val key = item.id + "@" + item.modified
+        val key = item.id + "@" + item.modified + "@" + pixels
         pictures.get(key)?.let { return it }
         return try {
             pictureGate.withPermit {
-                val bytes = io { c.picture(item, 160) } ?: return null
+                val bytes = io { c.picture(item, pixels) } ?: return null
                 io {
                     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
                     if (size.outWidth !in 1..2000 || size.outHeight !in 1..2000) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -284,6 +342,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         io { c.star(item, !item.starred) }
         // The search of the server learns about it a moment later.
         items = if (place.tab == Tab.Starred && place.space == null && item.starred) items.filter { it.id != item.id } else items.map { if (it.id == item.id) it.copy(starred = !item.starred) else it }
+        details?.takeIf { it.id == item.id }?.let { details = it.copy(starred = !item.starred) }
         if (item.starred) "Star removed: ${item.name}" else "Starred: ${item.name}"
     }
     fun restore(entry: Trashed) = launchWork("Restoring…") { c -> io { c.restore(home!!.id, entry) }; reload(); "Restored: ${entry.name}" }

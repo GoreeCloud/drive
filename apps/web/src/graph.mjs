@@ -158,6 +158,9 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   const rights=new Map();
   // "collected" are the items of the last list that is not a folder.
   let continuity=null, currentFolder=null, collected=[], starTouched=new Map();
+  // Items whose rights were read, with the folders on the way to them.
+  const explained=new Map();
+  const shareable=(space,id)=>listed(id)??(allowed.get(space)?.has(id)?{id,kind:"folder"}:explained.get(space+" "+id));
   const listed=id=>currentFolder?.records.find(r=>r.id===id)??collected.find(r=>r.id===id)??starTouched.get(id);
   function clearContinuity(){continuity?.transfer.discard();continuity=null;}
   async function serial(action) {
@@ -493,7 +496,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       }
   }
   function close() {
-    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; collected=[]; starTouched.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear(); rights.clear(); sharing.clear(); history=null;
+    closed=true; upload.discard(); manager.clear(); secret=""; currentFolder=null; collected=[]; starTouched.clear(); explained.clear(); session.abort(); clearContinuity(); spaces.clear(); allowed.clear(); files.clear(); rights.clear(); sharing.clear(); history=null;
   }
   return Object.freeze({
     close,
@@ -507,7 +510,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     canDownload(spaceId,itemId) { return !closed && files.get(itemId)?.spaceId===spaceId; },
     async listSpaces(signal) { return serial(async()=>{
       // Reset all traversal permissions before starting a new discovery.
-      clearContinuity(); currentFolder=null; collected=[]; spaces.clear(); allowed.clear(); files.clear(); rights.clear();
+      clearContinuity(); currentFolder=null; collected=[]; explained.clear(); spaces.clear(); allowed.clear(); files.clear(); rights.clear();
       const {body}=await request("/me/drives",signal);
       const {records}=validateList(body,true);
       if(closed||signal?.aborted)fail("session","Request was cancelled.");
@@ -806,7 +809,32 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       return items;
     });},
     knowsFolder(spaceId,itemId){return !closed&&spaces.has(spaceId)&&allowed.get(spaceId)?.has(itemId)===true;},
-    canShare(spaceId,itemId){const s=spaces.get(spaceId);return writesEnabled&&!closed&&!!s&&!s.virtual&&!s.received&&itemId!==spaceId&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(listed(itemId)?.kind);},
+    canShare(spaceId,itemId){const s=spaces.get(spaceId);return writesEnabled&&!closed&&!!s&&!s.virtual&&!s.received&&itemId!==spaceId&&itemId!==s.root&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(shareable(spaceId,itemId)?.kind);},
+    // Who can open one item, and the folders on the way to it. These only read, and get
+    // in the way of no other request.
+    canExplain(spaceId,itemId){const s=spaces.get(spaceId);return !closed&&!!s&&!s.virtual&&!s.received&&itemId!==spaceId&&itemId!==s.root&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(shareable(spaceId,itemId)?.kind);},
+    async accessOf(spaceId,itemId,signal){
+      if(!this.canExplain(spaceId,itemId))fail("denied","Open the folder of this item first.");
+      return sharing.people(spaceId,itemId,signal);
+    },
+    async wayTo(spaceId,itemId,signal){
+      if(!this.canExplain(spaceId,itemId))fail("denied","Open the folder of this item first.");
+      const {root}=spaces.get(spaceId),found=[],seen=new Set();
+      for(let id=itemId;;){
+        const {body:item}=await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(id),signal),parent=item?.parentReference?.id;
+        if(!object(item)||item.id!==id||seen.has(id)||typeof parent!=="string"||!(parent===root||parent.startsWith(spaceId+"!"))||found.length>=64)fail("invalid","The folders above this item could not be read.");
+        // The server names the top of a space here in another way than in the list of spaces.
+        if(object(item.root))return found;
+        seen.add(id);
+        if(id!==itemId){const folder=Object.freeze({id:validId(id),name:label(item.name)});found.unshift(folder);explained.set(spaceId+" "+id,Object.freeze({...folder,kind:"folder"}));}
+        if(parent===root)return found;
+        id=parent;
+      }
+    },
+    async countVersions(spaceId,itemId,signal){
+      if(!this.canListVersions(spaceId,itemId))fail("denied","Open the folder of this file first.");
+      return (await versions.list(itemId,signal)).length;
+    },
     async readAccess(spaceId,itemId,ancestors,signal){return serial(async()=>{
       if(!this.canShare(spaceId,itemId))fail("denied","Open the folder of this item first.");
       const people=await sharing.people(spaceId,itemId,signal);
@@ -815,7 +843,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     async findPeople(text,signal){return serial(()=>sharing.find(text,signal));},
     async changeAccess(spaceId,itemId,change,signal){return serial(async()=>{
       if(!this.canShare(spaceId,itemId))fail("denied","Open the folder of this item first.");
-      const item=listed(itemId);
+      const item=shareable(spaceId,itemId);
       return change.account?sharing.grant(spaceId,item,change.account,change.role,signal):
         change.role?sharing.setRole(spaceId,item,change.permission,change.role,signal):sharing.revoke(spaceId,item,change.permission,signal);
     });},

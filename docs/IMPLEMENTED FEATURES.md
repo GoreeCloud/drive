@@ -12,7 +12,7 @@ client in Chromium with made-up accounts and files.
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
 | Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
-| Android | Daily work with own files, version 0.2.1-dev. Tested on one phone with made-up files, not yet with a real account |
+| Android | Daily work with own files, version 0.3.0-dev. Tested on one phone with made-up files, not yet with a real account |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 
@@ -27,7 +27,8 @@ client in Chromium with made-up accounts and files.
 | Download of a folder or several items as one ZIP file | 2 GB, 2,000 files and 2,000 folders together. The page has to stay open | Rehearsal, Chromium and Firefox, unpacked with Python |
 | Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
 | Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
-| Sharing with single people who can view or edit; **Shared** page with both directions | People who signed in once. No end date, groups or links | Rehearsal with two people, unit tests, Chromium and Firefox |
+| **Details** of a file or folder, and **Who can open this** with the reason for each person and an end to it | Own spaces, 32 folders deep. Not who changed a file, and not if it is in a backup | Rehearsal with two people, unit tests, Chromium |
+| Sharing with single people who can view or change; **Shared** page with both directions | People who signed in once. No end date, groups or links | Rehearsal with two people, unit tests, Chromium and Firefox |
 | New versions of a file; list, download and restore of earlier ones | Same kind of file. Only owners and managers see versions. Deleted after the number of days that the operator sets, or kept | Rehearsal, also after a backup was restored; driver and unit tests; Chromium and Firefox |
 | Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
@@ -59,6 +60,7 @@ they were not verified here.
 | --- | --- | --- |
 | Sign-in in the phone's browser; the session survives a restart and is encrypted on the phone; signing out ends it at the provider too | The provider has to know the app's redirect address | Unit tests, real server with the test provider |
 | My files, Recent, Starred, Shared and Trash, with previews, sorting and search by name | 5,000 items per folder | Unit tests, real server, one phone |
+| **Details** of a file or folder, and **Who can open this** with the reason for each person and an end to it | Own spaces, 32 folders deep. No sharing with someone new yet; earlier versions are only counted | Unit tests, real server, one phone |
 | New folder, rename, move, star, trash, restore, delete forever | One item at a time | Unit tests, real server |
 | Uploads and saving to the phone that continue after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open | Unit tests, real server with broken connections, one phone |
 | Choice for screenshots, reporting a problem, first steps | Reports go through an app that the person chooses | One phone |

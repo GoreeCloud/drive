@@ -27,6 +27,9 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
     val nodes = LinkedHashMap<String, Node>()
     val trash = mutableListOf<Gone>()
     val sessions = HashMap<String, Session>()
+    /** Rights by item, and how many earlier versions a file has. */
+    val rights = HashMap<String, MutableList<JSONObject>>()
+    val versions = HashMap<String, Int>()
     val calls = mutableListOf<String>()
     /** Called before each request: may throw IOException, or give the answer itself. */
     var fault: ((HttpAsk) -> HttpAnswer?)? = null
@@ -39,6 +42,9 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
 
     fun add(name: String, parent: String = space, folder: Boolean = false, data: ByteArray = byteArrayOf(), modified: Long = clock(), id: String? = null): Node =
         Node(id ?: "${parent.substringBefore('!')}!n${++number}", name, parent, folder, data, modified).also { nodes[it.id] = it }
+    fun share(node: Node, id: String, name: String, edit: Boolean = false, at: Long = clock()) = rights.getOrPut(node.id) { mutableListOf() }.add(JSONObject().put("id", "share:${++number}")
+        .put("roles", JSONArray().put(if (!edit) "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5" else if (node.folder) "fb6c3e19-e378-47e5-b277-9732f9de6e21" else "2d00ce52-1fc2-4dbc-8b95-a73b73395f5a"))
+        .put("createdDateTime", Instant.ofEpochMilli(at).toString()).put("grantedToV2", JSONObject().put("user", JSONObject().put("id", id).put("displayName", name))))
     private fun inside(parent: String) = nodes.values.filter { it.parent == parent }.sortedBy { it.id }
     private fun json(value: Any, status: Int = 200) = HttpAnswer(status, mapOf("Content-Type" to listOf("application/json")), value.toString().toByteArray())
     private fun empty(status: Int, vararg h: Pair<String, String>) = HttpAnswer(status, h.associate { it.first to listOf(it.second) })
@@ -46,7 +52,7 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
     private fun adler(b: ByteArray) = "%08x".format(Adler32().also { it.update(b) }.value)
     private fun pathOf(id: String): String = nodes[id]?.let { n -> pathOf(n.parent).trimEnd('/') + "/" + n.name } ?: "/"
     private fun item(n: Node) = JSONObject().put("id", n.id).put("name", n.name).put("eTag", tag(n)).put("lastModifiedDateTime", Instant.ofEpochMilli(n.modified).toString())
-        .put("@libre.graph.me.following", n.starred).put("parentReference", JSONObject().put("driveId", n.parent.substringBefore('!')).put("path", pathOf(n.parent)))
+        .put("@libre.graph.me.following", n.starred).put("parentReference", JSONObject().put("driveId", n.parent.substringBefore('!')).put("id", if (n.parent == space) "$space!top" else n.parent).put("path", pathOf(n.parent)))
         .also { if (n.folder) it.put("folder", JSONObject()) else it.put("file", JSONObject()).put("size", n.data.size) }
     private fun list(items: List<JSONObject>) = JSONObject().put("value", JSONArray(items))
     private fun decode(s: String) = URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
@@ -88,6 +94,18 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
             val all = inside(folder); val at = Regex("""([0-9]+)\.""").find(q["gc-page-token"].orEmpty())?.groupValues?.get(1)?.toInt() ?: 0
             val page = all.drop(at).take(pageSize)
             return json(list(page.map(::item)).also { if (at + page.size < all.size) it.put("@odata.nextLink", "?gc-page-size=200&gc-page-token=${at + page.size}.${"a".repeat(64)}") })
+        }
+        // The top of a space has another name here than in the list of spaces, as on the real server.
+        if (path == "/graph/v1.0/drives/$space/items/$space!top") return json(JSONObject().put("id", "$space!top").put("name", "Alex").put("root", JSONObject()))
+        Regex("/graph/v1.0/drives/[^/]+/items/([^/]+)").matchEntire(path)?.let { m -> return nodes[m.groupValues[1]]?.let { json(item(it)) } ?: empty(404) }
+        Regex("/graph/v1beta1/drives/[^/]+/items/([^/]+)/permissions(?:/(.+))?").matchEntire(path)?.let { m ->
+            val list = rights[m.groupValues[1]] ?: mutableListOf()
+            if (ask.method == "DELETE") return empty(if (list.removeAll { it.getString("id") == m.groupValues[2] }) 204 else 404)
+            return json(if (list.isEmpty()) JSONObject() else list(list))
+        }
+        Regex("/dav/meta/([^/]+)/v").matchEntire(path)?.let { m ->
+            val id = m.groupValues[1]; if (id !in nodes) return empty(404)
+            return xml("<d:response><d:href>/dav/meta/$id/</d:href></d:response>" + (1..(versions[id] ?: 0)).joinToString("") { "<d:response><d:href>/dav/meta/$id/v/${id.substringAfter('!')}.REV.2026-12-0${it}T10:00:00Z</d:href></d:response>" })
         }
         if (path.endsWith("/createUploadSession")) {
             val folder = Regex(".*/items/(.+)/createUploadSession").matchEntire(path)!!.groupValues[1]; val i = JSONObject(String(ask.body!!)).getJSONObject("item")

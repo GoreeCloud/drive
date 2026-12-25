@@ -25,6 +25,12 @@ async function setup({writes=true,mine=[],drop=null,open=true}={}){
     if(path==="/graph/v1beta1/me/drive/sharedByMe")return json({value:[...rights].filter(([,l])=>l.length).map(([id])=>({...Object.values(tree).flat().find(e=>e.id===id),parentReference:{driveId:S,path:id===S+"!inner"?"/docs":"/"},permissions:show(id)}))});
     let m=/items\/(.+)\/children$/.exec(path);
     if(m)return tree[m[1]]?json({value:tree[m[1]]}):json(null,404);
+    m=/^\/graph\/v1\.0\/drives\/[^/]+\/items\/([^/]+)$/.exec(path);
+    if(m){
+      if(m[1]===S+"!top")return json({id:m[1],name:"Me",root:{},parentReference:{driveId:S,id:m[1],path:"/"}});
+      const own=Object.entries(tree).find(([,list])=>list.some(e=>e.id===m[1])),id={circle:m[1],elsewhere:A+"!x",none:undefined}[state.way];
+      return own?json({...own[1].find(e=>e.id===m[1]),parentReference:{driveId:S,...(state.way?{id}:{id:own[0]===S?S+"!top":own[0]})}}):json(null,404);
+    }
     m=/^\/graph\/v1beta1\/drives\/(.+?)\/items\/(.+?)\/(invite|permissions)(?:\/(.+))?$/.exec(path);
     if(m){
       const [,space,id,what,pid]=m,list=rights.get(id)??[];assert.equal(space,S);
@@ -77,6 +83,29 @@ test("rights on folders above are named",async()=>{
   await client.listChildren(S,S+"!docs");
   const {people:own,inherited}=await client.readAccess(S,S+"!inner",[{id:S+"!docs",name:"docs"},{id:"storage$x!y",name:"unknown"}]);
   assert.deepEqual(own,[]);assert.deepEqual(inherited.map(p=>[p.id,p.role,p.via]),[["bob","view","docs"]]);
+});
+test("who can open an item is read beside other work, and only for own items that were seen",async()=>{
+  const {client,calls}=await setup();
+  await client.changeAccess(S,S+"!docs",{account:"bob",role:"view"});
+  const [people]=await Promise.all([client.accessOf(S,S+"!docs"),client.listChildren(S,S)]);assert.deepEqual(people.map(p=>p.name),["Bob Baker"]);
+  await client.listChildren(S,S+"!docs");
+  // The folder that is open is not in its own list.
+  assert.equal(client.canExplain(S,S+"!docs"),true);assert.equal(client.canShare(S,S+"!docs"),true);assert.equal((await client.accessOf(S,S+"!docs")).length,1);
+  const before=calls.length;
+  for(const [space,id] of [[S,S],[S,S+"!other"],[V,V+"!x"],["storage$no","storage$no!x"]]){assert.equal(client.canExplain(space,id),false,id);await assert.rejects(client.accessOf(space,id),code("denied"));await assert.rejects(client.wayTo(space,id),code("denied"));}
+  assert.equal(calls.length,before);
+  const seen=await setup({mine:[received("pics",true,VIEW)]});await seen.client.listShared();assert.equal(seen.client.canExplain(A,A+"!pics"),false);
+});
+test("the way to an item is followed up to its space, and odd ways are refused",async()=>{
+  const {client,state}=await setup();await client.listChildren(S,S+"!docs");
+  assert.deepEqual((await client.wayTo(S,S+"!inner")).map(f=>({...f})),[{id:S+"!docs",name:"docs"}]);
+  await client.listChildren(S,S);assert.deepEqual(await client.wayTo(S,S+"!docs"),[]);
+  for(const way of ["circle","elsewhere","none"]){state.way=way;await assert.rejects(client.wayTo(S,S+"!docs"),code("invalid"),way);}
+});
+test("when something was shared is read, and an odd date is left out",()=>{
+  const share=created=>({entry:{},parentReference:{driveId:S},permissions:[{id:"a",roles:[VIEW],createdDateTime:created,grantedToV2:{user:{id:"bob",displayName:"Bob"}}}]});
+  assert.equal(sharedItems({value:[share("2026-12-02T10:00:00Z")]})[0].people[0].created,Date.UTC(2026,11,2,10));
+  assert.equal("created" in sharedItems({value:[share("soon")]})[0].people[0],false);
 });
 test("lost answers are resolved by the list of the server",async()=>{
   const {client,rights,state}=await setup({drop:"after"});

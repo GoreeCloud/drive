@@ -39,9 +39,16 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   folders. If one file cannot be read, nothing is saved. Characters that some
   systems refuse in names become "_", and names that meet get a number.
 - **Share…** in the ⋯ menu gives people with an account access to a file or
-  folder. They "can view" or "can edit"; both can be changed or taken back at any
+  folder. They "can view" or "can change"; both can be changed or taken back at any
   time. Nothing is shared unless somebody does this, and there are no links.
   Details are [below](#sharing).
+- **Details** in the ⋯ menu, or the ⓘ button above the files on a wide screen,
+  shows a picture, when the file was changed, its earlier versions and its size.
+  On a wide screen the details stay beside the files: the first click shows an item
+  there and the second opens it. The keyboard opens at once. On a phone they are a
+  page of their own. The browser remembers only if they were open.
+- **Who can open this** in the details names every person, on which folder they
+  come in, and when that was shared. Details are [below](#who-can-open-this).
 - **Upload new version…** gives a file new content. It keeps its name, place,
   shares and stars. **Earlier versions…** lists what it had before, to download or
   to restore. Details are [below](#earlier-versions).
@@ -59,7 +66,7 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 
 - People are found by at least three letters of their name. The server knows only
   people who signed in to Drive once, and tells nothing about them but the name.
-- "Can view" is to look and download. "Can edit" is also to upload, create,
+- "Can view" is to look and download. "Can change" is also to upload, create,
   rename, move and delete inside the folder. Only the owner can share further.
 - A folder is shared with everything in it. For an item inside of a shared folder
   the dialog names the people who can open it through that folder.
@@ -75,6 +82,22 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   checks every request by itself.
 - Not offered yet: an end date, groups, leaving a share, and messages about new
   shares. An end date or a right that was set elsewhere is shown.
+
+## Who can open this
+
+- The page reads the rights of the item and of each folder above it, and shows
+  where each person comes in. What it shows is what the server enforces.
+- **Stop sharing** names the folder or file it ends and what follows from it, and
+  asks first. If somebody can still open the item in another way, it says so.
+- The people who can open the present folder are shown beside its name.
+- In a space of several people it says "Everyone in" that space. It does not name
+  them.
+- In what others share, only who shares it and what one may do is shown.
+- If the rights cannot be read, it says that, and never that nobody else has access.
+- The person who runs the server can reach the files stored on it. The page says
+  that too.
+- Not shown yet: who changed a file, and whether it is in a backup. The server does
+  not tell this.
 
 ## Earlier versions
 
@@ -125,7 +148,8 @@ drive inside.
 
 ## Tests
 
-`apps/web/test/browser-smoke.mjs` checks the page in Chromium with made-up data.
+`apps/web/test/browser-smoke.mjs` and `details-smoke.mjs` check the page in Chromium
+with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
 that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real

@@ -62,6 +62,9 @@ class FixtureActivity : Activity() {
         add("Grandma's recipes.pdf", data = ByteArray(2_400_000), modified = now - 3 * day)
         add("Notes for the meeting with the school about the summer trip.txt", data = "Bring the form.\n".toByteArray(), modified = now - 4 * day)
         add("Birthday song.m4a", data = ByteArray(1_200_000), modified = now - 80 * day)
+        val kitchen = add("Kitchen renovation", house.id, true, modified = now - day); val plan = add("Floor plan.pdf", kitchen.id, data = ByteArray(4_200_000), modified = now - 2 * 3_600_000)
+        add("Oak and sage.jpg", kitchen.id, data = photo(0xFFE7D9BC.toInt(), 0xFF7E8F6B.toInt()), modified = now - 6 * day); versions[plan.id] = 3
+        share(house, "robin", "Robin Lane", true, now - 23 * day); share(plan, "sam", "Sam Patel", false, now - 4 * day)
         add("Rental contract.pdf", house.id, data = ByteArray(310_000), modified = now - 50 * day)
         val trip = add("Our holiday", other, true, modified = now - day)
         add("Packing list.txt", trip.id, data = "Tent\n".toByteArray(), modified = now - day)

@@ -112,9 +112,11 @@
 <div class="drive-bar" id="title-bar">
 <button class="gc-button gc-button--quiet gc-button--icon" id="back" type="button" aria-label="Back" hidden disabled><span data-icon="arrowLeft"></span></button>
 <h1 id="files-title" tabindex="-1" dir="auto">My files</h1>
+<button id="folder-faces" class="drive-faces" type="button" aria-label="Who can open this folder" hidden></button>
 <div class="drive-tools">
 <button class="gc-button gc-button--quiet gc-button--icon" id="select-start" type="button" aria-label="Select items" title="Select items" hidden><span data-icon="select"></span></button>
 <button class="gc-button gc-button--quiet gc-button--icon" id="view-toggle" type="button"></button>
+<button class="gc-button gc-button--quiet gc-button--icon" id="lens-toggle" type="button" aria-label="Details" title="Details" aria-pressed="false" hidden><span data-icon="info"></span></button>
 <button class="gc-button gc-button--quiet gc-button--icon" type="button" id="refresh-folder" aria-label="Refresh" title="Refresh" hidden><span data-icon="sync"></span></button>
 </div>
 </div>
@@ -142,6 +144,30 @@
 </section>
 <p class="drive-quiet drive-foot">Development version. Keep another copy of important files.</p>
 </main>
+<dialog id="lens" class="drive-lens" aria-labelledby="lens-name">
+<section id="lens-details" class="drive-lens__page">
+<div class="drive-lens__bar"><button id="lens-leave" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Back to the files"><span data-icon="arrowLeft"></span></button>
+<button id="lens-star" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Star"><span data-icon="star"></span></button><button id="lens-menu" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Actions"><span data-icon="more"></span></button></div>
+<h2 id="lens-name" tabindex="-1" dir="auto">Details</h2>
+<button id="lens-close" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Close details" title="Close details"><span data-icon="close"></span></button>
+<p id="lens-where" class="drive-quiet" dir="auto"></p>
+<div id="lens-art" class="drive-lens__art"></div>
+<div id="lens-actions" class="drive-lens__actions"><button id="lens-open" class="gc-button gc-button--round" type="button">Open</button><button id="lens-share" class="gc-button gc-button--secondary gc-button--round" type="button">Share</button><button id="lens-download" class="gc-button gc-button--secondary gc-button--icon" type="button" aria-label="Download" title="Download"><span data-icon="download"></span></button><button id="lens-more" class="gc-button gc-button--secondary gc-button--icon" type="button" aria-label="Actions"><span data-icon="more"></span></button></div>
+<button id="lens-access" class="drive-lens__access" type="button"><span id="lens-faces" class="drive-faces"></span><span class="drive-lens__access-text"><strong id="lens-access-title">Who can open this</strong><span id="lens-access-text" class="drive-quiet" dir="auto"></span></span><span data-icon="chevronRight"></span></button>
+<dl id="lens-facts" class="drive-facts"></dl>
+<p id="lens-empty" class="drive-quiet" hidden>Choose a file or folder to see its details here.</p>
+</section>
+<section id="lens-trust" class="drive-lens__page" hidden>
+<div class="drive-lens__bar"><button id="lens-back" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Back to details" title="Back to details"><span data-icon="arrowLeft"></span></button><span id="lens-trust-of" dir="auto"></span></div>
+<h2 id="lens-trust-title" tabindex="-1">Who can open this</h2>
+<button id="lens-trust-close" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Close details" title="Close details"><span data-icon="close"></span></button>
+<p id="lens-trust-status" class="drive-quiet" role="status" aria-live="polite"></p>
+<ol id="lens-levels" class="drive-levels" aria-label="Where people come in"></ol>
+<ul id="lens-people" class="drive-reaches" aria-label="People"></ul>
+<p id="lens-note" class="drive-lens__note drive-quiet"><span data-icon="lock"></span><span id="lens-note-text"></span></p>
+<button id="lens-trust-share" class="gc-button gc-button--round" type="button">Share with someone</button>
+</section>
+</dialog>
 
 <section id="upload-panel" class="drive-tray" hidden aria-labelledby="upload-title">
 <div class="drive-tray__head"><h2 id="upload-title">Upload</h2><button class="gc-button gc-button--quiet gc-button--icon" id="upload-close" type="button" aria-label="Close upload list"><span data-icon="close"></span></button></div>
@@ -167,6 +193,7 @@
 <button class="gc-menu__item" role="menuitem" type="button" data-act="open"><span data-icon="eye"></span>Open</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="download"><span data-icon="download"></span>Download</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="share"><span data-icon="users"></span>Share…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="details"><span data-icon="info"></span>Details</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="replace"><span data-icon="upload"></span>Upload new version…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="versions"><span data-icon="clock"></span>Earlier versions…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="rename"><span data-icon="edit"></span>Rename</button>
@@ -199,7 +226,7 @@
 <form id="share-form" autocomplete="off">
 <div class="gc-field"><label for="share-search">Add a person</label><div class="drive-share__search"><input id="share-search" class="gc-input" type="search" enterkeyhint="search" minlength="3" maxlength="200" placeholder="Name" required aria-describedby="share-hint"><button class="gc-button" type="submit">Search</button></div>
 <span id="share-hint" class="gc-field__hint">At least three letters. Only people who signed in to Drive once can be found.</span></div>
-<div id="share-access" class="gc-field" hidden><label for="share-role">What they can do</label><select id="share-role" class="gc-select"><option value="view">Can view</option><option value="edit">Can edit</option></select></div>
+<div id="share-access" class="gc-field" hidden><label for="share-role">What they can do</label><select id="share-role" class="gc-select"><option value="view">Can view</option><option value="edit">Can change</option></select></div>
 </form>
 <ul id="share-found" class="drive-people" aria-label="People found"></ul>
 <p id="share-status" tabindex="-1" role="status" aria-live="polite"></p>
@@ -214,6 +241,10 @@
 <p id="versions-status" tabindex="-1" role="status" aria-live="polite"></p>
 <ul id="versions-list" class="drive-people" aria-label="Versions"></ul>
 <div class="gc-dialog__actions"><button class="gc-button gc-button--outline" type="button" data-close>Done</button></div>
+</dialog>
+<dialog id="stop-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="stop-title" aria-describedby="stop-text">
+<h2 id="stop-title" dir="auto"></h2><p id="stop-text" dir="auto"></p>
+<div class="gc-dialog__actions"><button id="stop-keep" class="gc-button gc-button--outline" type="button">Keep</button><button id="stop-run" class="gc-button gc-button--danger" type="button">Stop sharing</button></div>
 </dialog>
 <dialog id="trash-confirm" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="trash-question">
 <h2 id="trash-question" dir="auto"></h2><p id="trash-names" class="drive-quiet" dir="auto"></p><p>This cannot be undone.</p>

@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -123,7 +124,7 @@ private sealed interface Ask {
     LaunchedEffect(place) { searching = false }
     val tabs = remember { Tab.entries.map { t -> GoreeDestination(t.name, t.label) { Sign(when (t) { Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }) } } }
     // The bar keeps its place at the bottom. Without this it would ride up and down on the keyboard.
-    GoreeAdaptiveNavigation(tabs, place.tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime)) {
+    GoreeAdaptiveNavigation(tabs, place.tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null) Modifier.clearAndSetSemantics { } else Modifier)) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Top(model, searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
@@ -139,6 +140,7 @@ private sealed interface Ask {
             }
         }
     }
+    model.details?.let { d -> DetailsPage(model, doors, d) { ask = Ask.Menu(d) } }
     val close = { ask = null }
     when (val a = ask) {
         null -> Unit
@@ -281,11 +283,12 @@ internal fun shortDate(time: Long): String {
             GoreeSettingsAction("Open with another app", { close(); model.open(item) }, icon = { Sign(Glyph.open) })
             GoreeSettingsAction("Save to phone", { close(); doors.save(item) }, icon = { Sign(Glyph.download) })
         }
+        if (model.details == null && item.kind != Kind.Other) GoreeSettingsAction("Details", { close(); model.showDetails(item) }, icon = { Sign(Glyph.info) }, description = if (model.canExplain(item)) "Also who can open it, and why." else null)
         if (model.canStar(item)) GoreeSettingsAction(if (item.starred) "Remove star" else "Star", { close(); model.star(item) }, icon = { Sign(if (item.starred) Glyph.starred else Glyph.star) })
         if (item.path != null && item.by == null && model.found == null) GoreeSettingsAction("Show in its folder", { close(); model.showInFolder(item) }, icon = { Sign(Glyph.folder) })
         if (model.canChange(item)) {
             GoreeSettingsAction("Rename", { ask(Ask.Rename(item)) }, icon = { Sign(Glyph.edit) })
-            GoreeSettingsAction("Move", { close(); model.moving = item }, icon = { Sign(Glyph.move) }, description = "Then open the folder it should go to.")
+            GoreeSettingsAction("Move", { close(); model.closeDetails(); model.moving = item }, icon = { Sign(Glyph.move) }, description = "Then open the folder it should go to.")
             GoreeSettingsAction("Move to trash", { ask(Ask.Remove(item)) }, icon = { Sign(Glyph.trash) })
         }
         Spacer(Modifier.navigationBarsPadding())
@@ -303,8 +306,8 @@ internal fun shortDate(time: Long): String {
             shape = RoundedCornerShape(16.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (ready) done(value.text.trim()) }))
     })
 }
-@Composable private fun Confirm(title: String, text: String, action: String, close: () -> Unit, done: () -> Unit) =
-    AlertDialog(close, { TextButton(done, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(action) } }, dismissButton = { TextButton(close) { Text("Cancel") } }, title = { Text(title) }, text = { Text(text) })
+@Composable internal fun Confirm(title: String, text: String, action: String, close: () -> Unit, keep: String = "Cancel", done: () -> Unit) =
+    AlertDialog(close, { TextButton(done, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(action) } }, dismissButton = { TextButton(close) { Text(keep) } }, title = { Text(title) }, text = { Text(text) })
 
 // Bars above the list --------------------------------------------------------------------
 
@@ -312,7 +315,7 @@ internal fun shortDate(time: Long): String {
     Surface(Modifier.fillMaxWidth().widthIn(max = 560.dp), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
         Row(Modifier.heightIn(min = 56.dp).padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, content = content)
     }
-@Composable private fun Notice(model: DriveModel) {
+@Composable internal fun Notice(model: DriveModel) {
     val message = model.message
     LaunchedEffect(message) { if (message != null && !message.second) { kotlinx.coroutines.delay(5000); if (model.message === message) model.message = null } }
     if (model.working.isNotEmpty()) Bar {

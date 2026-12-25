@@ -78,6 +78,36 @@ class DriveClientTest {
         fails("conflict") { client.place(get("b.txt"), s, "late.txt") }
         assertTrue("b.txt" in names())
     }
+    @Test fun rightsAreReadAndEnded() {
+        val house = server.add("House", folder = true); val plan = server.add("Plan.pdf", house.id, data = bytes(4)); server.share(house, "robin", "Robin Lane", true, 1_764_662_400_000); server.share(plan, "sam", "Sam Patel")
+        val (r) = client.rights(s, house.id); assertEquals(listOf("edit", "person", "robin", "Robin Lane", 1_764_662_400_000), listOf(r.role, r.kind, r.id, r.name, r.created))
+        assertEquals("view", client.rights(s, plan.id).single().role); assertTrue(client.rights(s, server.add("alone").id).isEmpty())
+        server.lost = { if (it.method == "DELETE") FixtureDrive.offline() }
+        client.revoke(s, house.id, r.permission); assertTrue(client.rights(s, house.id).isEmpty()); server.lost = null
+        client.revoke(s, house.id, r.permission)
+        server.fault = { if (it.method == "DELETE") HttpAnswer(403, emptyMap()) else null }
+        fails("denied") { client.revoke(s, plan.id, client.rights(s, plan.id).single().permission) }; assertEquals(1, client.rights(s, plan.id).size)
+        server.fault = { if (it.method == "DELETE") FixtureDrive.offline() else null }
+        fails("uncertain") { client.revoke(s, plan.id, client.rights(s, plan.id).single().permission) }
+        for (body in listOf("""{"value":[{"id":"a b","roles":[]}]}""", """{"value":[{"id":"a","roles":[]}]}""", """{"value":{}}""")) { server.fault = { json(body) }; fails("invalid") { client.rights(s, plan.id) } }
+        server.fault = { json("""{"value":[{"id":"a","link":{}},{"id":"b","roles":["x"],"grantedToV2":{"group":{"id":"g","displayName":"Fam\u202eily"}}}]}""") }
+        assertEquals(listOf("link" to "Link", "group" to "Family"), client.rights(s, plan.id).map { it.kind to it.name })
+        server.fault = null; for (id in listOf("storage\$other!x", "..")) fails("invalid") { client.rights(s, id) }
+    }
+    @Test fun theWayToAnItemEndsAtItsSpace() {
+        val house = server.add("House", folder = true); val room = server.add("Room", house.id, true); val plan = server.add("Plan.pdf", room.id)
+        assertEquals(listOf("House", "Room"), client.wayTo(s, plan.id).map { it.name }); assertTrue(client.wayTo(s, house.id).isEmpty())
+        for (parent in listOf(room.id, plan.id, "storage\$other!x", "")) {
+            server.fault = { if (it.url.path.endsWith("/items/${room.id}")) json("""{"id":"${room.id}","name":"Room","folder":{},"parentReference":{"id":"$parent"}}""") else null }
+            fails("invalid") { client.wayTo(s, plan.id) }
+        }
+    }
+    @Test fun earlierVersionsAreCounted() {
+        val a = server.add("a.txt", data = bytes(3)); assertEquals(0, client.earlier(get("a.txt"))); server.versions[a.id] = 3; assertEquals(3, client.earlier(get("a.txt")))
+        server.fault = { if (it.method == "PROPFIND") HttpAnswer(403, emptyMap()) else null }; assertNull(client.earlier(get("a.txt")))
+        server.fault = { if (it.method == "PROPFIND") HttpAnswer(207, emptyMap(), """<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/meta/other/v/1</d:href></d:response></d:multistatus>""".toByteArray()) else null }
+        fails("invalid") { client.earlier(get("a.txt")) }
+    }
     @Test fun aLostAnswerIsResolvedByLooking() {
         server.lost = { if (it.method == "MKCOL") FixtureDrive.offline() }
         assertEquals("New", client.createFolder(s, s, "New").name)

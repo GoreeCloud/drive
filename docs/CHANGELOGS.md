@@ -9,6 +9,9 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 25, 2026 | Takes over the current GoreeCloud UI (8288795). Its new sidebar for phones is not used: on a phone, Drive has its bar at the bottom. |
+| December 25, 2026 | Android 0.3.0-dev: **Details** in the menu of a file or folder, and **Who can open this**, as in the web client. A share can be ended there after a question. |
+| December 25, 2026 | Web client: **Details** beside the files, with a picture, when a file was changed, its earlier versions and its size. **Who can open this** shows on which folder each person comes in, why, and ends that share after a question. The people who can open a folder are shown beside its name. The right to change something is now called "Can change" everywhere. |
 | December 25, 2026 | The import and all work on the server and the clients are on `main`. |
 | December 25, 2026 | Takes over the current GoreeCloud UI (2b80ab4). Drive looks and behaves as before: the new frosted glass and the shared AI settings are not used yet. |
 | December 25, 2026 | Web client on phones: the navigation bar at the bottom keeps its place while the list scrolls. The page itself no longer scrolls, only the frame above the bar does, so the browser cannot stretch the bar or push it with its address bar. |
