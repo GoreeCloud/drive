@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 25, 2026 | Takes over the current GoreeCloud UI (9bb55128). It changes the sidebar for Android, which Drive does not use. |
 | December 25, 2026 | Web client, in two folders side by side: **Rename** for several items at once, with all new names shown first, and **Compare folders**, with copying of what is missing or newer in either direction. |
 | December 25, 2026 | Web client: **Two folders side by side**, with copying and moving from one to the other. A file with the same name gets a new version, and what it had is kept. Copies are compared afterwards. |
 | December 25, 2026 | Web client: a single request that is lost while the page opens no longer leaves it without a way to sign in. |
