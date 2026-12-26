@@ -6,6 +6,7 @@ import {createContinuity} from "./continuity.mjs";
 import {createManager} from "./manage.mjs";
 import {createCopier,placeFor} from "./copy.mjs";
 import {compareFolders} from "./compare.mjs";
+import {MAX_FOUND} from "./find.mjs";
 import {createSharing} from "./sharing.mjs";
 import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
@@ -66,6 +67,20 @@ function searchHits(body, spaces, wanted) {
     return Object.freeze({...record, space:driveId, path:Object.freeze(names.map(label))});
   });
   return {records:records.filter(r=>r.kind!=="other"), more:containers[0].moreResultsAvailable===true};
+}
+// Hits of the search window. What others share comes with the shared folder it is in: its
+// way starts there, because nothing above is known.
+function foundItems(body, spaces) {
+  const {records,more}=searchHits(body,spaces,r=>object(r.file)||object(r.folder)),seen=new Set(records.map(r=>r.id)),place=new Map(),shared=[];
+  body.value[0].hitsContainers[0].hits?.forEach((hit,i)=>{
+    const r=object(hit)?hit.resource:null;if(!object(r))return;
+    if(!place.has(r.id))place.set(r.id,i);if(!object(r.remoteItem)||seen.has(r.id))return;
+    const cut=typeof r.id==="string"?r.id.indexOf("!"):-1,path=r.parentReference?.path,names=typeof path==="string"?path.split("/").filter(Boolean):[];
+    if(cut<1||names.length>64||typeof r.remoteItem.id!=="string")fail("invalid","Invalid search result.");
+    const [record]=validateList({value:[{...r,remoteItem:undefined}]},false).records;if(record.kind==="other")return;
+    seen.add(r.id);shared.push(Object.freeze({...record,starred:false,space:r.id.slice(0,cut),path:Object.freeze(names.map(label)),shared:Object.freeze({root:validId(r.remoteItem.id),name:label(r.remoteItem.name??record.name)})}));
+  });
+  return Object.freeze({records:Object.freeze([...records,...shared].sort((a,b)=>place.get(a.id)-place.get(b.id))),more});
 }
 function validateList(body, spaces) {
   // OpenCloud v1 GetDrivesV1 can emit null; ListResponse omits empty value.
@@ -139,7 +154,7 @@ async function readJSON(response) {
     reader.releaseLock();
   }
 }
-export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500, parseTrash, parseVersions, authorize=null}) {
+export function createGraphClient({origin, token, fetcher=globalThis.fetch, accountWrites=false, developmentWrites=false, processingDelay=500, lostDelay=300, parseTrash, parseVersions, authorize=null}) {
   let base;
   try { base=new URL(origin); } catch { fail("invalid","Invalid application origin."); }
   const loopback = base.protocol==="http:" && ["127.0.0.1","localhost","[::1]"].includes(base.hostname);
@@ -183,6 +198,16 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     if(closed)fail("session","Session is closed.");
     if(!ready)fail("network","The sign-in could not be renewed yet.");
   }
+  // Another Wi-Fi, or a VPN that connects, makes a browser drop every request under way.
+  // What only reads, or does no harm twice, is asked for again. Changes never are.
+  async function send(url,options,again){
+    for(let n=0;;n++){
+      try{return await fetcher(url,options);}
+      catch(error){if(!again||n===2||closed||options.signal.aborted)throw error;}
+      await waitForNetwork(lostDelay*3**n,options.signal);
+      if(closed||options.signal.aborted)throw new Error("stopped");
+    }
+  }
   async function requestResponse(path, signal, binary=false, range=null, size=0) {
     if (closed) fail("session","Session is closed.");
     if(authorize)await authorized();
@@ -192,8 +217,8 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     const requestSignal=AbortSignal.any([session.signal,answer.signal,AbortSignal.timeout(transferTime(size)),...(signal?[signal]:[])]);
     let response;
     try {
-      response=await fetcher(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret,...(range?{Range:"bytes="+range.start+"-"+range.end,...(range.etag?{"If-Range":range.etag,"If-Match":range.etag}:{})}:{})},
-        credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});
+      response=await send(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret,...(range?{Range:"bytes="+range.start+"-"+range.end,...(range.etag?{"If-Range":range.etag,"If-Match":range.etag}:{})}:{})},
+        credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal},!binary);
     } catch { fail("network","Graph request failed or was cancelled."); }
     finally { clearTimeout(timer); }
     if (closed || requestSignal.aborted) {
@@ -272,15 +297,15 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     if(closed)fail("session","Session closed.");
     if(signal?.aborted)fail("network","Upload paused.");
   }
-  async function uploadRequest(path,{method,signal,body,headers,auth=false,work=0}){
+  async function uploadRequest(path,{method,signal,body,headers,auth=false,work=0,again=["GET","PROPFIND"].includes(method)}){
     uploadGuard(signal);
     const url=new URL(path,base);
     if(url.origin!==origin)fail("invalid","Unexpected transfer destination.");
     if(auth&&authorize){await authorized();uploadGuard(signal);}
     const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(transferTime(body?.size??work)),...(signal?[signal]:[])]);
     let r;
-    try{r=await fetcher(url.href,{method,body,headers:{...(auth?{Accept:"application/json"}:{}),...headers,...(auth?{Authorization:"Bearer "+secret}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal});}
-    catch{if(closed)fail("session","Session closed.");fail("network","Transfer request interrupted.");}
+    try{r=await send(url.href,{method,body,headers:{...(auth?{Accept:"application/json"}:{}),...headers,...(auth?{Authorization:"Bearer "+secret}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal},again);}
+    catch{if(closed)fail("session","Session closed.");fail("network","The connection was interrupted. Try again.");}
     if(closed||requestSignal.aborted||r.redirected||(r.url&&r.url!==url.href)){
       try{await r.body?.cancel();}catch{}
       uploadGuard(signal);fail("network","Transfer response not confirmed.");
@@ -410,7 +435,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   }
   async function collect(query,signal){
     clearContinuity();currentFolder=null;collected=[];files.clear();
-    const r=await uploadRequest("/graph/v1beta1/search/query",{method:"POST",signal,auth:true,headers:{"Content-Type":"application/json"},
+    const r=await uploadRequest("/graph/v1beta1/search/query",{method:"POST",again:true,signal,auth:true,headers:{"Content-Type":"application/json"},
       body:JSON.stringify({requests:[{entityTypes:["driveItem"],from:0,...query.request}]})});
     if(r.status!==200){try{await r.body?.cancel();}catch{}fail("network",query.problem);}
     const {records,more}=searchHits((await readJSON(r)).body,spaces,query.wanted);
@@ -829,7 +854,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     // Setting or removing one twice does no harm.
     async setStar(spaceId,itemId,on,signal){return serial(async()=>{
       if(!this.canStar(spaceId,itemId))fail("denied","Open the folder of this item first.");
-      const item=listed(itemId),id=encodeURIComponent(itemId),r=await uploadRequest("/graph/v1.0/me/drive/"+(on?"items/"+id+"/follow":"following/"+id),{method:on?"POST":"DELETE",signal,auth:true});
+      const item=listed(itemId),id=encodeURIComponent(itemId),r=await uploadRequest("/graph/v1.0/me/drive/"+(on?"items/"+id+"/follow":"following/"+id),{method:on?"POST":"DELETE",again:true,signal,auth:true});
       try{await r.body?.cancel();}catch{}
       if(on?r.status!==201:![204,400,404].includes(r.status))fail(r.status===403?"denied":"network",on?"The star could not be set.":"The star could not be removed.");
       // A star that was just set can be taken back from any list.
@@ -916,9 +941,19 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       return change.account?sharing.grant(spaceId,item,change.account,change.role,signal):
         change.role?sharing.setRole(spaceId,item,change.permission,change.role,signal):sharing.revoke(spaceId,item,change.permission,signal);
     });},
-    // Finds the folders with these names, one inside the other, from the root of a space.
-    async findPath(spaceId,names,signal){
-      let id=spaces.get(spaceId)?.root;const found=[];
+    // Looks for names in everything this person may open. It changes nothing here, and gets
+    // in the way of no other request.
+    async search(query,signal){
+      const r=await uploadRequest("/graph/v1beta1/search/query",{method:"POST",again:true,signal,auth:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({requests:[{entityTypes:["driveItem"],from:0,size:MAX_FOUND,
+        query:{queryString:query},sortProperties:[{name:"lastModifiedDateTime",isDescending:true}]}]})});
+      if(r.status!==200){try{await r.body?.cancel();}catch{}fail(r.status===400?"invalid":"network",r.status===400?"The server does not understand this search.":"The search did not work. Try again.");}
+      const {body}=await readJSON(r);if(closed)fail("session","Session closed.");
+      return foundItems(body,spaces);
+    },
+    // Finds the folders with these names, one inside the other, from the root of a space
+    // or from a folder which is known.
+    async findPath(spaceId,names,signal,start=null){
+      let id=start??spaces.get(spaceId)?.root;const found=[];
       for(const name of names){
         const next=(await this.listChildren(spaceId,id,signal)).find(r=>r.kind==="folder"&&r.name===name);
         if(!next)fail("conflict","This was moved or renamed. Open the list again.");

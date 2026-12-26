@@ -16,6 +16,7 @@ import {createDetails} from "./details.mjs";
 import {createPair} from "./pair.mjs";
 import {createCompareView} from "./compare-view.mjs";
 import {createRenamer} from "./rename.mjs";
+import {createFinder} from "./finder.mjs";
 import {createGuide} from "./guide.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
 import {versionName,sameKind,versionDays} from "./versions.mjs";
@@ -82,7 +83,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["folder-dialog","rename-dialog","rename-many","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","folder-dialog","rename-dialog","rename-many","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -195,6 +196,8 @@ function clearListingSummary(){
   $("folder-count").textContent="";$("folder-empty").hidden=true;$("folder-empty-text").textContent="";$("folder-empty-hint").textContent="";
   $("clear-filters").hidden=true;$("entries-head").hidden=true;
 }
+// On a phone the field leads to the search window; elsewhere it filters the open folder.
+const phone=matchMedia("(max-width:760px)"),searchHint=name=>phone.matches?"Search in Drive":name?"Search in "+name:"Search";
 let gridView=false;
 try{gridView=localStorage.getItem("drive-view")==="grid";}catch{}
 function showView(){
@@ -253,7 +256,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   clearDownload();clearSubtree();folderColors.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;clearTrash();closeDialog("folder-dialog");
   for(const id of ["account-menu","new-menu","item-menu"])if($(id).matches(":popover-open"))$(id).hidePopover();
-  difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();
+  difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();finder.reset();
   generation++; client?.close(); client=null; stack=[];space=home=null;others=0;busy=false;views=new Map();at=null;
   $("entries").replaceChildren(); $("files-title").textContent="My files";renderPath();showQuota();showAccount();
   $("file-panel").hidden=true; showEntrance();
@@ -411,7 +414,7 @@ async function load(title,fn,render,collectionNext=null) {
   pictures.restart();collection=collectionNext;dropSelection();
   details.forget();clearDownload();clearSubtree();clearTrash();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-folder").value="";$("new-folder-name").value="";clearListingSummary();
   busy=true; listNode().replaceChildren(); $("files-title").textContent=title;renderPath();controls();status("Loading…","info",true);
-  $("folder-search").placeholder=space||collection?"Search in "+title:"Search";
+  $("folder-search").placeholder=searchHint(space||collection?title:"");
   try {
     const records=await fn(active);
     if(current!==generation||client!==active)return;
@@ -766,7 +769,7 @@ async function openCollected(record,inside){
   catch(error){
     if(current!==generation||client!==active)return;
     if(error.code==="session"){endSession();return;}
-    busy=false;await showCollection(kind);status(error.message||"This could not be opened.","negative");return;
+    busy=false;await (kind?showCollection(kind):space?showFolder():showSpaces());status(error.message||"This could not be opened.","negative");return;
   }
   if(current!==generation||client!==active)return;
   busy=false;space=target;stack=[{id:target.root,name:spaceLabel(target)},...trail,...(inside?[{id:record.id,name:record.name}]:[])];
@@ -854,7 +857,7 @@ function changeSides(){
   const other=pair.rest,quick=client.switchSides();
   clearDownload();details.forget();pair.flip({space,stack,inventory});generation++;
   space=ownSpace(other.space);stack=[...other.stack];inventory=other.inventory;marked.clear();anchor=null;resetFilters();
-  const name=stack.at(-1).name;$("files-title").textContent=name;$("folder-search").placeholder="Search in "+name;renderPath();
+  const name=stack.at(-1).name;$("files-title").textContent=name;$("folder-search").placeholder=searchHint(name);renderPath();
   renderEntry=folderRow(space);
   if(!quick){showFolder();return false;}
   repaint();pair.showRest();controls();remember();return true;
@@ -1244,9 +1247,48 @@ const details=createDetails({$,host:{
   // Only what is inside the panel can be reached and seen while it lies over the page.
   overlay:on=>{const home=on?$("lens"):document.body;for(const id of ["item-menu","toast"])home.append($(id));overlayChanged();},
 }});
+// The search window. What it finds is opened in its folder.
+async function openFound(record){
+  if(busy||!client||pendingUpload())return null;
+  const inside=record.kind==="folder",listed=()=>inventory.find(r=>r.id===record.id)??null;
+  if(!record.shared)return await openCollected(record,inside)?inside?record:listed():null;
+  const active=client,current=++generation,still=()=>current===generation&&client===active,back={space,stack:[...stack],collection};
+  let root=null,trail=[],problem="";busy=true;controls();status("Opening…","info",true);
+  try{
+    root=(await active.listShared()).find(r=>r.id===record.shared.root)??null;
+    if(!root)problem="This is not shared with you any more.";else if(root.kind==="folder")trail=await active.findPath(root.space,record.path,undefined,root.id);
+  }catch(error){if(!still())return null;if(error.code==="session"){endSession();return null;}problem=error.message||"This could not be opened.";}
+  if(!still())return null;
+  busy=false;
+  if(problem){if(back.collection)await showCollection(back.collection);else if(back.space){space=back.space;stack=back.stack;await showFolder();}else await showSpaces();status(problem,"negative");return null;}
+  // A single file has no folder that this person could see.
+  if(root.kind==="file")return await showCollection("shared")?listed():null;
+  space=root.origin;stack=[{id:root.id,name:root.name},...trail,...(inside&&record.id!==root.id?[{id:record.id,name:record.name}]:[])];
+  return await showFolder()?inside?record:listed():null;
+}
+const afterFound=async(record,then)=>{const found=await openFound(record);if(found)then(found);else if(record.kind==="file"&&client&&$("graph-status").dataset.kind!=="negative")status("“"+record.name+"” is not in this folder any more.","negative");};
+const finder=createFinder({$,store:()=>localStorage,host:{
+  openDialog,ended:error=>{if(error?.code!=="session")return false;if(client)endSession();return true;},
+  folder:()=>space&&!space.received&&stack.length&&!trashOpen?{id:stack.at(-1).id,name:stack.at(-1).name}:null,
+  // The search of the server learns a moment later what was moved or deleted here.
+  async search(query,signal){const found=await client.search(query,signal);return {...found,records:found.records.filter(r=>!gone.has(r.id))};},
+  where:r=>r.shared?["Shared with me",...(r.id===r.shared.root?[]:[r.shared.name]),...r.path].join(" / "):[...(r.space===home?.id&&r.path.length?[]:[spaceLabel(spaceNamed(r.space))]),...r.path].join(" / "),
+  mayShare:r=>!r.shared&&!!client?.canUseTrash(r.space),
+  open:r=>r.kind==="folder"?openFound(r):afterFound(r,found=>{if(client.canDownload(spaceOf(found),found.id))selectDownload(found);else details.open(found);}),
+  // The people of a folder are asked for where it is, not inside.
+  share:r=>afterFound({...r,kind:"file"},found=>openShare(found)),
+  who:r=>afterFound({...r,kind:"file"},found=>details.open(found,"trust")),
+}});
+const openFinder=(text="")=>{if(client&&!$("file-panel").hidden&&!busy&&!pendingUpload()&&!DIALOGS.some(id=>$(id).open)&&!guide.isOpen())finder.open(text);};
+if(/^(Mac|iP)/.test(navigator.platform))$("find-key").textContent="⌘ K";
+$("find-open").addEventListener("click",()=>openFinder());
+$("folder-search").addEventListener("click",()=>{if(phone.matches){$("folder-search").blur();openFinder();}});
+addEventListener("keydown",event=>{
+  if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==="k"&&client){event.preventDefault();openFinder();}
+});
 // The setup guide and the tips.
 const guide=createGuide({$,store:()=>localStorage,host:{
-  tiles:()=>gridView,setTiles,still:subject=>account?.subject===subject,overlay:()=>overlayChanged(),
+  named:key=>finder.owner(key),tiles:()=>gridView,setTiles,still:subject=>account?.subject===subject,overlay:()=>overlayChanged(),
   calm:()=>!!client&&!busy&&!pendingUpload()&&!selecting&&!pair.on()&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!$("toast").hasAttribute("data-show"),
   focus:()=>{if(!$("file-panel").hidden)titleNode().focus({preventScroll:true});},
   choose:folder=>{if(!busy&&!pendingUpload()&&client?.canUpload(space?.id,stack.at(-1)?.id))$(folder?"upload-folder":"upload-file").click();else status("Open one of your folders first, then use New.");},
@@ -1369,7 +1411,7 @@ async function useTrash(progress,action=null){
   if(action&&selecting){dropSelection();renderTrash(trashed);}
   const active=client,selected=space,current=++generation,entered=!trashOpen;
   pictures.restart();collection=null;dropSelection();clearDownload();clearSubtree();dropPurge();clearListingSummary();$("entries").replaceChildren();inventory=[];renderEntry=null;$("folder-search").value="";
-  trashOpen=true;$("trash-panel").hidden=false;$("folder-search").placeholder="Search";$("files-title").textContent="Trash";renderPath();busy=true;controls();status(progress,"info",!action);
+  trashOpen=true;$("trash-panel").hidden=false;$("folder-search").placeholder=searchHint("");$("files-title").textContent="Trash";renderPath();busy=true;controls();status(progress,"info",!action);
   const still=()=>current===generation&&client===active;
   let refreshSoon=false;
   try{

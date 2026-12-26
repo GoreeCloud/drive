@@ -37,6 +37,7 @@ client in Chromium with made-up accounts and files.
 | Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
 | Stars kept for each person, **Starred** and **Recent** pages | 500 starred items, 100 recent files | Rehearsal |
+| **Search window** (Ctrl+K) for all of Drive and what others share, by words, type, date and folder; searches can be kept | Names only, not what is written in files. 100 results. Kept in one browser | Rehearsal with two people, unit tests, Chromium |
 | Search in the open folder and below it | File names only; 32 folders, 100 matches | Rehearsal, unit tests |
 | Folder colors | Until sign-out | Unit and browser tests |
 

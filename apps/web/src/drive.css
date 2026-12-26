@@ -385,6 +385,47 @@ button.drive-faces { min-inline-size:44px; min-block-size:44px; margin-inline-st
 .drive-newname[data-problem] .drive-quiet { color:var(--gc-negative); font-weight:600; }
 .gc-app .drive-renames p { margin-block:var(--gc-space-2) 0; } #rename-more:empty { display:none; }
 
+/* The search window */
+.drive-search__all { position:absolute; inset-inline-end:8px; display:grid; place-items:center; min-inline-size:44px; min-block-size:44px; padding:0 6px; border:0; background:none; cursor:pointer; }
+.drive-search:has(.drive-search__all) input { padding-inline-end:84px; }
+kbd { padding:2px 8px; border-radius:6px; background:color-mix(in srgb,var(--gc-brand-container) 58%,var(--gc-surface)); color:var(--gc-text-soft); font:500 .8125rem/20px var(--gc-font-ui); white-space:nowrap; }
+.drive-search__all:hover kbd { color:var(--gc-text); }
+.drive-find { box-sizing:border-box; inline-size:min(760px,calc(100vw - 48px)); max-inline-size:none; max-block-size:min(720px,calc(100dvh - 108px)); margin:84px auto auto; padding:10px 10px 8px; border:0; border-radius:var(--gc-radius-lg); background:var(--gc-surface); color:var(--gc-text); box-shadow:var(--gc-shadow-4),inset 0 0 0 1px var(--gc-outline-soft); overflow:hidden; }
+.drive-find[open] { display:flex; flex-direction:column; }
+.drive-find::backdrop { background:var(--gc-scrim); }
+.drive-find__field { flex:none; display:flex; align-items:center; gap:14px; min-block-size:56px; padding-inline:14px 6px; }
+.drive-find__field > [data-icon] { color:var(--gc-brand); }
+.drive-find__field > input { appearance:none; flex:1; min-inline-size:0; min-block-size:48px; padding:0; border:0; outline:none; background:none; color:var(--gc-text); font:inherit; font-size:1.25rem; font-weight:500; }
+.gc-app .drive-find__field > input:is(:focus,:focus-visible) { outline:none; box-shadow:none; }
+.drive-find__field > input::placeholder { color:var(--gc-text-soft); opacity:1; }
+#find-close { display:grid; place-items:center; min-inline-size:44px; min-block-size:44px; padding:0 6px; border:0; background:none; color:var(--gc-text-soft); cursor:pointer; } #find-close > [data-icon] { display:none; }
+.drive-find__pills { flex:none; display:flex; flex-wrap:wrap; gap:8px; padding:4px 14px 12px; border-block-end:1px solid var(--gc-outline-soft); }
+.drive-find__pills > .drive-pill[hidden] { display:none; }
+.drive-find__pills > button.drive-pill,.drive-find__pills select { padding-inline:16px; border-color:var(--gc-outline-soft); background:none; color:var(--gc-brand); font-size:.9375rem; font-weight:650; }
+.drive-find__pills select { appearance:none; field-sizing:content; max-inline-size:220px; text-overflow:ellipsis; } .drive-find__pills option { background:var(--gc-surface); color:var(--gc-text); font-weight:400; }
+.drive-find__pills > button.drive-pill { gap:8px; } .drive-find__pills > [aria-pressed="true"]:not(#find-keep) { border-color:transparent; background:var(--gc-brand); color:var(--gc-on-brand); }
+.drive-find__pills > [data-set] > select { border-color:var(--gc-brand); background:var(--gc-brand-container); color:var(--gc-on-brand-container); }
+#find-keep { margin-inline-start:auto; } #find-keep[aria-pressed="true"] svg { fill:currentColor; }
+.drive-find__body { flex:1 1 auto; min-block-size:88px; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; padding-block-end:8px; }
+.gc-app .drive-find__group { margin:14px 14px 4px; color:var(--gc-text-soft); font-size:.875rem; line-height:20px; font-weight:600; }
+.gc-app #find-status { margin:14px 14px 0; } #find-status:empty { display:none; } .gc-app #find-status[data-none] { padding-block:18px; text-align:center; font-size:1rem; }
+.drive-hit { display:flex; align-items:center; gap:14px; min-block-size:60px; padding:4px 14px; border-radius:14px; cursor:pointer; }
+.drive-hit[data-now] { background:var(--gc-brand-container); color:var(--gc-on-brand-container); } .drive-hit[data-now] .drive-quiet { color:inherit; }
+.drive-hit > .drive-icon { flex:none; inline-size:30px; block-size:30px; } .drive-hit__sign { flex:none; display:grid; place-items:center; inline-size:30px; block-size:30px; color:var(--gc-brand); } .drive-hit[data-now] > .drive-hit__sign { color:inherit; }
+.drive-hit__text { flex:1; min-inline-size:0; display:grid; } .drive-hit__text > * { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:22px; } .drive-hit__name { font-weight:600; white-space:pre !important; }
+.drive-hit__where { display:flex; } .drive-hit__where > :first-child { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; } .drive-hit__where > :last-child:not(:first-child) { flex:none; white-space:pre; }
+.drive-hit mark { padding:0; border-radius:3px; background:#ffc958; color:#1b1f20; }
+.drive-hit__enter { flex:none; font-size:.875rem; visibility:hidden; } .drive-hit[data-now] > .drive-hit__enter { visibility:visible; }
+.drive-hit > .gc-button { flex:none; color:inherit; margin-inline:-6px -10px; }
+.gc-app .drive-find__help { flex:none; margin:0; padding:10px 14px 6px; border-block-start:1px solid var(--gc-outline-soft); font-size:.875rem; line-height:20px; } .drive-find__help > span { color:var(--gc-text); }
+@media (max-width:760px) {
+  .drive-search__all,#find-close > kbd,.drive-hit__enter { display:none; } .drive-search:has(.drive-search__all) input { padding-inline-end:var(--gc-space-5); } #find-close > [data-icon] { display:grid; }
+  .drive-find { inline-size:100vw; block-size:100dvh; max-block-size:none; margin:0; padding:calc(6px + env(safe-area-inset-top)) 6px calc(6px + env(safe-area-inset-bottom)); border-radius:0; box-shadow:none; }
+  .drive-find__field { padding-inline:12px 0; } .drive-find__pills { gap:6px; padding-inline:10px; } .drive-find__pills > button.drive-pill,.drive-find__pills select { padding-inline:12px; } #find-keep { margin-inline-start:0; }
+  .drive-hit { padding-inline:10px; }
+}
+@media (forced-colors:active) { .drive-hit[data-now] { outline:2px solid Highlight; } .drive-find { border:1px solid CanvasText; } }
+
 /* Setup guide: one landscape which goes on behind a long wave, and words beside it */
 .gc-app .drive-guide { box-sizing:border-box; inline-size:100vw; block-size:100dvh; max-inline-size:none; max-block-size:none; margin:0; padding:0; border:0; overflow:hidden auto; background:var(--gc-surface); color:var(--gc-text); font-size:1.0625rem; line-height:1.53; }
 .drive-guide[open] { display:grid; grid-template-columns:minmax(0,4fr) minmax(0,5fr); }
