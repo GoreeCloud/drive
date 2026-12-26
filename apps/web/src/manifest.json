@@ -1,5 +1,5 @@
 {
-  "name": "GoreeCloud Drive",
+  "name": "Drive",
   "short_name": "Drive",
   "start_url": "./explorer.html",
   "scope": "./",
