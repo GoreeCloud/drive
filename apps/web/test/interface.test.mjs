@@ -64,8 +64,12 @@ test("the pages and the installed app show Drive's own icon, from files that exi
   const {icons}=JSON.parse(await read("manifest.json"));
   const pages=(await Promise.all(["index.html","explorer.html"].map(read))).join("");
   const used=[...pages.matchAll(/"\.\/(brand\/[^"]+)"/g)].map(m=>m[1]);
-  assert.ok(used.length>=5);assert.deepEqual([...new Set(used)],["brand/app-icon.svg"]);
-  assert.deepEqual(icons.map(i=>i.sizes),["192x192","512x512","any"]);
+  assert.ok(used.length>=7);assert.deepEqual([...new Set(used)].sort(),["brand/app-icon-small.svg","brand/app-icon.svg","brand/favicon.svg","brand/maskable-192.png"]);
+  for(const name of used)assert.ok((await read(name)).length);
+  // Up to 48 pixels the letters cannot be read; the simpler drawing has symbols instead.
+  for(const [,name,width] of pages.matchAll(/<img src="\.\/brand\/([^"]+)"[^>]* width="(\d+)"/g))assert.equal(name,width<=48?"app-icon-small.svg":"app-icon.svg");
+  assert.equal(pages.match(/href="\.\/favicon\.ico"/g).length,2);assert.deepEqual(await read("favicon.ico"),await read("brand/favicon.ico"));
+  assert.deepEqual(icons.map(i=>i.purpose+" "+i.sizes),["any 192x192","any 512x512","any any","maskable 192x192","maskable 512x512","monochrome any"]);
   for(const {src,sizes,type} of icons){
     const bytes=await read(src);
     if(type==="image/png")assert.equal(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`,sizes);

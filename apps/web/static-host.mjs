@@ -17,7 +17,7 @@ const oauthSource = fileURLToPath(new URL("../../third_party/oauth4webapi/SOURCE
 const brandSource = fileURLToPath(new URL("../../third_party/brand-assets/SOURCE.json", import.meta.url));
 const types = {".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8",
   ".js":"text/javascript; charset=utf-8", ".mjs":"text/javascript; charset=utf-8",
-  ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml", ".png":"image/png"};
+  ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml", ".png":"image/png", ".ico":"image/x-icon"};
 const maxBytes = 2 * 1024 * 1024;
 
 // Snapshot an explicit asset inventory from a trusted local build directory.
@@ -31,7 +31,7 @@ export async function loadStaticHandler(root = dist) {
   const oauth = JSON.parse(await readFile(oauthSource,"utf8")).files;
   names.set("vendor/oauth4webapi.js",oauth["index.js"]);
   names.set("vendor/oauth4webapi.LICENSE.md",oauth["LICENSE.md"]);
-  for (const [name,digest] of Object.entries(JSON.parse(await readFile(brandSource,"utf8")).files)) names.set("brand/"+name,digest);
+  for (const [name,digest] of Object.entries(JSON.parse(await readFile(brandSource,"utf8")).files)) { names.set("brand/"+name,digest); if (name==="favicon.ico") names.set(name,digest); }
   names.set("gc-ui/LICENSE",pin.files.LICENSE);
   names.set("gc-ui/SOURCE.json",null);
   for (const [name,digest] of Object.entries(pin.files)) {

@@ -1,10 +1,16 @@
 {
   "repository": "https://github.com/GoreeCloud/brand-assets",
-  "revision": "86d734effbf25f6b80fff0fdc5d6edc4a836ad54",
+  "revision": "07d868948a9de577cf6ea29d701ddf565e813956",
   "path": "products/drive",
   "files": {
-    "app-icon.svg": "5c38766b5c3496e4a8d80d33cef5760e15598727d6c0e852399cc10ad4a53801",
-    "icon-192.png": "e91c4e84f88bf57f4142d0b622bc5c492f5478ef26c38afcd5063c95fe36f5ed",
-    "icon-512.png": "d8eeee29d3cd4099659ae9e5057f51ac75e0d87d66d9eb764893948f9d75a71d"
+    "app-icon-small.svg": "458339638df179a3070853019e2c6807f4c5c94aeaf63deffe16d5f0f0017f52",
+    "app-icon.svg": "818f93f929379f884d0e1151bcfc2cc11f7c54df38b94361156d312fe2b4cef1",
+    "favicon.ico": "efb47b50a3cdbc21187bfe1080032ecd4bd7c8cde74cc69f46212129184a16d6",
+    "favicon.svg": "035e7c735295938795134a460e1d61b49a9cabc09513c1d4e4130ddf63fcec72",
+    "icon-192.png": "f11d902fab96ce3d26b300ddacbe7d5dbf8f992b9ec618e055e0adeb329386ce",
+    "icon-512.png": "7d8ce88fa20fe56e68d7c7dabf3bc8f4bbcb3e269028d16aa8de630a17bad992",
+    "maskable-192.png": "de43fd627130e2a428f4ba401fa2b2b70028914edf94dfb3877008ade65aea1d",
+    "maskable-512.png": "e2b33a9945bcb4c370a383143da32c36f1dbd5f1d5ac0e04441ec13b226a16b5",
+    "monochrome.svg": "4c97eb50d1c9cb3448463a54d68484a8adf1e48bcfe33f22dfd19ff35328c128"
   }
 }

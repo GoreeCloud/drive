@@ -8,7 +8,9 @@
 <meta name="theme-color" content="#e3f3f5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101a1c" media="(prefers-color-scheme: dark)">
 <title>GoreeCloud Drive</title>
-<link rel="icon" href="./brand/app-icon.svg" type="image/svg+xml">
+<link rel="icon" href="./favicon.ico" sizes="32x32">
+<link rel="icon" href="./brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./brand/maskable-192.png">
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="./gc-ui/tokens.css">
 <link rel="stylesheet" href="./gc-ui/components.css">
@@ -53,7 +55,7 @@
 <div id="file-panel" class="drive-shell" hidden>
 <a class="gc-link-skip" href="#files-title">Skip to files</a>
 <header class="drive-top">
-<div class="drive-brand"><img src="./brand/app-icon.svg" alt="" width="36" height="36"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
+<div class="drive-brand"><img src="./brand/app-icon-small.svg" alt="" width="36" height="36"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
 <form id="subtree-form" class="drive-search" role="search" autocomplete="off">
 <span data-icon="search"></span>
 <label class="drive-hidden" for="folder-search">Search</label>
@@ -320,7 +322,7 @@
 
 <dialog id="guide" class="drive-guide" aria-labelledby="guide-title-1">
 <div class="drive-guide__words">
-<div class="drive-brand"><img src="./brand/app-icon.svg" alt="" width="38" height="38"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
+<div class="drive-brand"><img src="./brand/app-icon-small.svg" alt="" width="38" height="38"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
 <div class="drive-guide__main">
 <div class="drive-guide__progress"><svg width="150" height="28" viewBox="0 0 150 28" aria-hidden="true"><rect class="guide-slot" width="150" height="28" rx="10"/><rect class="guide-rail" x="12" y="11" width="64" height="6" rx="3"/><rect id="guide-bar" class="guide-fill" x="12" y="11" width="16" height="6" rx="3"/><g id="guide-lights"><circle cx="92" cy="14" r="4"/><circle cx="106" cy="14" r="4"/><circle cx="120" cy="14" r="4"/><circle cx="134" cy="14" r="4"/></g></svg><span id="guide-count" class="drive-quiet"></span></div>
 <section data-step="1"><h2 id="guide-title-1" tabindex="-1">All your files, in one private place</h2><p>Drive keeps them on your own server. Set it up in about a minute. You can skip this and find it again in the settings, under Support.</p></section>

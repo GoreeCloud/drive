@@ -32,6 +32,8 @@ await cp(join(oauth, "index.js"), join(output, "vendor", "oauth4webapi.js"));
 await cp(join(oauth, "LICENSE.md"), join(output, "vendor", "oauth4webapi.LICENSE.md"));
 await mkdir(join(output, "brand"), { recursive: true });
 for (const name of Object.keys(brandSource.files)) await cp(join(brand, name), join(output, "brand", name));
+// Some programs ask for this address only.
+await cp(join(brand, "favicon.ico"), join(output, "favicon.ico"));
 await cp(join(root, "../../LICENSE"), join(output, "LICENSE"));
 await writeFile(join(output, "gc-ui", "SOURCE.json"), JSON.stringify(source, null, 2)+"\n");
 // What the page says about itself. Without a known revision it says so.

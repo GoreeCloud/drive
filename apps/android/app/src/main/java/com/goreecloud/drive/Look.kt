@@ -2,6 +2,7 @@
 package com.goreecloud.drive
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudTheme
@@ -96,18 +98,9 @@ private fun DrawScope.fit(width: Float, height: Float, draw: DrawScope.() -> Uni
 }
 private fun path(d: String): Path = PathParser().parsePathString(d).toPath()
 
-/** Drive's own icon (third_party/brand-assets/app-icon.svg). */
-@Composable internal fun DriveMark(modifier: Modifier = Modifier, size: Dp = 48.dp) = Canvas(modifier.size(size)) {
-    fit(120f, 120f) {
-        drawRoundRect(Color(0xFF00505E), size = Size(120f, 120f), cornerRadius = CornerRadius(28f))
-        translate(-4f, -4f) {
-            drawPath(path("M36 98A24 24 0 0 1 29 51A34 34 0 0 1 93 43A28 28 0 0 1 94 98Z"), Color.White)
-            drawRoundRect(Color(0xFF007A8A), Offset(33f, 60f), Size(62f, 26f), CornerRadius(8f))
-            drawLine(Color.White, Offset(44f, 73f), Offset(61f, 73f), 6f, StrokeCap.Round)
-            drawCircle(Color.White, 4f, Offset(74f, 73f)); drawCircle(Color(0xFFFFC958), 4f, Offset(86f, 73f))
-        }
-    }
-}
+/** Drive's own icon, a copy of icon-256.png in brand-assets, products/drive/raster. */
+@Composable internal fun DriveMark(modifier: Modifier = Modifier, size: Dp = 48.dp) =
+    Image(painterResource(R.drawable.icon_whole), null, modifier.size(size))
 /** The picture of the sign-in page: things people keep, in a folder with a lock. The same as on the web. */
 @Composable internal fun Artwork(modifier: Modifier = Modifier) {
     val brand = MaterialTheme.colorScheme.primary
