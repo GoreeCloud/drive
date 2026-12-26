@@ -119,8 +119,8 @@ export function createGuide({$,host,store}){
       owner=key;const at=memory.get(owner,"guide");
       if(at!=="done")open(Math.min(STEPS,Math.max(1,Number(at)||1)));else look();
     },
-    replayGuide(){asked=true;open();},
-    replayTips(){asked=true;memory.set(owner,"tips","");look();},
+    // Both again: the tips follow when the guide is closed.
+    replay(){asked=true;memory.set(owner,"tips","");open();},
     reset(){clearTimeout(due);hideTip();owner=null;asked=false;memory.forget();if(dialog.open)dialog.close();},
   });
 }

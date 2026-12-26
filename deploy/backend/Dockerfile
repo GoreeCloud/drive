@@ -44,7 +44,10 @@ WORKDIR /src
 COPY LICENSE ./
 COPY third_party ./third_party
 COPY apps/web ./apps/web
-RUN --network=none node apps/web/build.mjs
+# The page tells which revision it is, and when it was built (UTC, 2026-12-25T20:00:00Z).
+ARG REVISION=unknown
+ARG BUILT=
+RUN --network=none REVISION="$REVISION" BUILT="$BUILT" node apps/web/build.mjs
 
 # Serves the web client and forwards the protocol paths to the backend, so that
 # both share one origin.
