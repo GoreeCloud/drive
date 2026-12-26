@@ -55,6 +55,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 26, 2026 | Updates the compression library klauspost/compress from 1.20.1 to 1.20.2. A damaged Zstandard file could make the program that reads it stop (GHSA-fpmh-frq8-7rj8). Only this package was replaced. The changes that Drive made to its other server libraries stay as they are. |
 | December 22, 2026 | **Fixed (server):** a move or a restore could silently replace a file that was created at the same moment. Both now refuse. See [Workspace](WORKSPACE.md). |
 | December 22, 2026 | The service that makes previews checks no permissions itself, so the admission check refuses a configuration that makes it reachable from outside. Previews are never written to the disk. |
 | Until December 17, 2026 | Conditional downloads and create-only uploads are enforced by the server. See [Server consistency](SERVER-CONSISTENCY.md) and [Exclusive upload](EXCLUSIVE-UPLOAD.md). |
