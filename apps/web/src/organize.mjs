@@ -88,14 +88,14 @@ function matchesTerm(record,term,colors,space){
   }
   return fold(record.name).includes(term.value)!==term.exclude;
 }
-export function organize(records,{query="",type="all",sort="name",onlyFavorites=false,favorites=new Set(),space="",colors=new Map()}={}){
+export function organize(records,{query="",type="all",sort="name",onlyFavorites=false,favorites=new Set(),space="",colors=new Map(),foldersFirst=true}={}){
   const terms=parseNameQuery(query);
   if(terms===null)return [];
   const filtered=records.filter(r=>matchesType(r,type)&&
     (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&terms.every(t=>matchesTerm(r,t,colors,space)));
   return filtered.sort((a,b)=>{
     const group=Number(classify(b)==="folders")-Number(classify(a)==="folders");
-    if(group)return group;
+    if(group&&(foldersFirst||[a,b].some(r=>r.kind==="space")))return group;
     if(sort==="newest"||sort==="oldest"){
       const av=a.modified??null,bv=b.modified??null;
       if(av===null&&bv!==null)return 1;if(bv===null&&av!==null)return -1;

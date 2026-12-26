@@ -34,4 +34,9 @@ await mkdir(join(output, "brand"), { recursive: true });
 for (const name of Object.keys(brandSource.files)) await cp(join(brand, name), join(output, "brand", name));
 await cp(join(root, "../../LICENSE"), join(output, "LICENSE"));
 await writeFile(join(output, "gc-ui", "SOURCE.json"), JSON.stringify(source, null, 2)+"\n");
+// What the page says about itself. Without a known revision it says so.
+const {REVISION="",BUILT=""}=process.env;
+const info=JSON.stringify({revision:/^[0-9a-f]{40}$/.test(REVISION)?REVISION:"unknown",built:/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(BUILT)?BUILT:null});
+await writeFile(join(output, "build.json"), info+"\n");
+await writeFile(join(output, "build-info.mjs"), "// SPDX-License-Identifier: Apache-2.0\nexport default "+info+";\n");
 console.log("Built Drive web client against GC UI " + source.revision);

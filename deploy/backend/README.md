@@ -28,7 +28,7 @@ points to GoreeCloud infrastructure, and missing values stop the start.
 2. Copy `.env.example` to `.env` and replace every value.
 3. Build and create the internal secrets once, then start:
 
-       docker compose build --build-arg REVISION="$(git rev-parse HEAD)" backend web
+       docker compose build --build-arg REVISION="$(git rev-parse HEAD)" --build-arg BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" backend web
        docker compose run --rm init
        docker compose up -d web
 

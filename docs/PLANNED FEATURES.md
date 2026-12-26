@@ -20,6 +20,8 @@ daily use better. Priority 3 comes later.
 | 2 | Moves between spaces | Server | Interrupted moves leave one complete copy |
 | 2 | Folder colors and settings that are kept | Identity, Open Sync | Kept for each person, never changes the folder for others, can be removed |
 | 2 | Tags, kept searches on every device, duplicate finder | Server index | Works without sending names or content elsewhere |
+| 2 | Settings for the look, transfers, storage, sharing, notifications, privacy and backup; the same settings on every device | Drawings, Open Sync | Every setting works, or is not shown |
+| 2 | Sending a report of a problem to the person who runs the server | Server | It arrives, or the page says that it did not |
 | 3 | Editing documents together, comments, mentions | A qualified editor | Simultaneous changes are never lost silently |
 | 3 | Clients for Windows, macOS and iOS | Shared synchronization core | Installed, updated and removed on real devices |
 | 3 | Optional private space with end-to-end encryption | Reviewed library and threat model | Keys can be recovered by the owner; limits for search and previews are explained |

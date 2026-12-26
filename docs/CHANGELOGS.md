@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 25, 2026 | Web client: **Settings** with files and folders, AI, support and about. An uploaded file whose name exists already now becomes a new version of it, or is kept under a second name or left out, as chosen. The same content is not sent twice. The page says which revision it is, and when the server has a newer one. |
 | December 25, 2026 | Web client: a list, a search or a star no longer fails when the network changes at that moment. Chromium drops all requests of a secure connection then; it was also why single requests were lost in the rehearsal. |
 | December 25, 2026 | Web client: a **search window** (Ctrl+K) that finds names in all of Drive and in what others share, by words, type, date and folder. It opens the result, shares it or shows who can open it. Searches can be kept in this browser. It cannot look inside files yet. |
 | December 25, 2026 | Takes over the current GoreeCloud UI (9bb55128). It changes the sidebar for Android, which Drive does not use. |

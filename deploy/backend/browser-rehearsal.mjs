@@ -107,7 +107,7 @@ try{
     await until("start page offers sign-in",visible("signin"));
     await signIn("alice","alice");
     await until("the created folder is still there",`(${entries}).includes("${folderName}")&&${ready}`);
-    await until("a new browser shows the guide",'document.getElementById("guide").open');await click("guide-skip");await click("show-tips");await delay(700);await click("tip-off");
+    await until("a new browser shows the guide",'document.getElementById("guide").open');await click("guide-skip");await delay(700);await click("tip-off");
     await enter(folderName);
     await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
     await downloadAndCompare("recovered");
@@ -238,8 +238,23 @@ try{
   await speed(-1);
   await click("upload-resume");
   await until("resumed upload is stored and verified",`${text}==="Uploaded and verified: ${fileName}"&&(${entries}).join()==="${fileName}"&&${ready}`,40);
-  await upload(fileName,10);
-  await until("existing file name is refused",`${text}?.includes("already exists")&&(${entries}).join()==="${fileName}"&&${ready}`);
+  // A name that exists already. First with the choice to leave such a file out.
+  const setting=async(name,value)=>{
+    await click("settings-open");await until("the settings are open",visible("settings"));await click("settings-go-files");
+    await evaluate(`(()=>{const e=document.querySelector('[data-row="${name}"] :is(select,input)');if(e.type==="checkbox")e.click();else{e.value="${value}";e.dispatchEvent(new Event("change",{bubbles:true}));}})()`);
+    await click("settings-open");await until("the settings are closed",`!${visible("settings")}`);await delay(200);
+  };
+  await setting("same","skip");await upload(fileName,10);
+  await until("a file whose name exists is left out",`${text}==="Left out: this name is already there."&&(${entries}).join()==="${fileName}"&&${ready}`);
+  await setting("same","both");await upload(fileName,10);const second=fileName.replace(".bin"," (2).bin");
+  await until("both files are kept",`${text}===${JSON.stringify("Uploaded and verified as “"+second+"”.")}&&(${entries}).length===2&&(${entries}).includes(${JSON.stringify(second)})&&${ready}`,40);
+  await setting("same","version");await upload(second,10);await until("the same content is not sent again",`${text}===${JSON.stringify("Already there, with the same content: "+second)}&&(${entries}).length===2&&${ready}`,40);
+  await upload(second,20);await until("other content becomes a new version",`${text}===${JSON.stringify("New version uploaded: "+second+". The earlier one is kept.")}&&(${entries}).length===2&&${ready}`,40);
+  check("usual settings leave nothing in the browser",await evaluate('localStorage.getItem("drive-settings")===null'));
+  await setting("ask");await manage(second,"delete");await until("it asks before the trash",`document.getElementById("trash-ask").open&&document.getElementById("ask-title").textContent===${JSON.stringify("Move “"+second+"” to the trash?")}`);await evaluate('document.getElementById("trash-ask").close()');await delay(300);check("nothing was moved",(await evaluate(entries)).length===2);
+  await manage(second,"delete");await until("asked again",'document.getElementById("trash-ask").open');await click("ask-run");await until("moved after the yes",says("Moved to trash: "+second));await setting("ask");
+  await click("open-trash");await until("the second file is in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length>=1&&${ready}`);await evaluate(`document.querySelector('#trash-entries button[aria-label=${JSON.stringify("Delete forever: "+second)}]').click()`);await click("trash-purge");await until("the second file is gone",says("Deleted forever: "+second));
+  await click("back");await until("back at the file",`(${entries}).join()==="${fileName}"&&${ready}`);
   await downloadAndCompare("alice");
   // Several files at once, in a folder of their own.
   const parts=list=>list.map(([name,length])=>`d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));`).join("");
@@ -254,7 +269,7 @@ try{
   await enter("Many");
   await until("it is open",`document.getElementById("files-title").textContent==="Many"&&${ready}`);
   await uploadAll([["one.txt",10],["two.txt",20],["one.txt",30],["empty.txt",0],["three.bin",2*1024*1024+5]]);
-  await until("a refused file does not stop the others",says("3 of 5 files uploaded and verified. The upload list shows what happened to the others.",`${queue}==="done,done,failed,failed,done"&&(${entries}).length===3`),40);
+  await until("a refused file does not stop the others",says("4 of 5 files uploaded and verified. The upload list shows what happened to the others.",`${queue}==="done,done,done,failed,done"&&document.querySelectorAll("#upload-list li")[2].lastChild.textContent==="Added as a new version"&&(${entries}).length===3`),40);
   await speed(1.5*1024*1024);
   await uploadAll([["four.bin",4*1024*1024],["five.txt",50],["six.txt",60]]);
   await until("the second batch is running",'document.getElementById("upload-progress").value>0');
@@ -356,7 +371,7 @@ try{
   await writeFile(join(trip,"three.txt"),"three");
   const drag=type=>cdp("Input.dispatchDragEvent",{type,x:300,y:300,data:{items:[],files:[trip],dragOperationsMask:1}});
   for(const type of ["dragEnter","dragOver","drop"])await drag(type);
-  await until("a dropped folder is filled up and replaces nothing",says("2 of 4 items uploaded and verified. The upload list shows what happened to the others."),40);
+  await until("a dropped folder is filled up, and what is there already is not sent again",says("2 items uploaded and verified. 2 were already there, with the same content."),40);
   await enter("Trip");
   await until("the folder has its structure",`document.getElementById("files-title").textContent==="Trip"&&(${entries}).slice().sort().join("|")==="Day 1|Nothing|one.txt|three.txt"&&${ready}`);
   await click("back");await until("the space is shown again",atRoot);
@@ -582,7 +597,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await signIn("bob","bob");
   await until("bob sees his own files",`${title}==="My files"&&(${entries}).length===0&&${ready}`);
   await until("bob sees the guide too",'document.getElementById("guide").open');await click("guide-skip");
-  await click("show-tips");await until("and a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");
+  await until("and a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");
   // The provider still knows him, so a reload does not ask for a tap in Drive.
   await cdp("Page.reload");
   await until("a reload leads back to the provider",`location.origin==="${provider}"&&!!document.querySelector('button[value="bob"]')`);
@@ -610,7 +625,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await signIn(user,user);
     if(await until(user+" opens Drive",`${title}==="My files"&&${ready}`)){
       if(met.has(user)){await delay(400);check(user+" sees no guide again",!await evaluate(guide));}
-      else{met.add(user);await until(user+" sees the guide",guide);await click("guide-skip");await click("show-tips");await until(user+" sees a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");}
+      else{met.add(user);await until(user+" sees the guide",guide);await click("guide-skip");await until(user+" sees a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");}
       await action();
     }
     await click("disconnect");await until(user+" leaves",`${visible("signin")}&&${text}==="Not signed in."`);

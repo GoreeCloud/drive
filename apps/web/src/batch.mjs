@@ -35,15 +35,18 @@ export function describe(item,progress=null){
   if(item.state==="retrying")return "Connection lost. Trying again…";
   if(item.state==="held")return "Paused";
   if(item.state==="unclear")return "Not confirmed. Check whether it is in the folder.";
-  return item.state==="done"?item.only?"Folder ready":"Uploaded":item.note;
+  if(item.state!=="done")return item.note;
+  return item.only?"Folder ready":item.how==="same"?"Already there, with the same content":item.how==="version"?"Added as a new version":item.how==="both"?"Uploaded as “"+item.as+"”":"Uploaded";
 }
 export function summarize(batch){
   const total=batch.items.length,done=batch.items.filter(i=>i.state==="done").length,[only]=batch.items;
   const kind=done===total?"positive":done?"warning":"negative";
   const files=batch.items.some(i=>i.only)?"items":"files";
+  const same=batch.items.filter(i=>i.how==="same").length,versions=batch.items.filter(i=>i.how==="version").length;
+  if(total===1&&done&&only.how)return {kind,text:{same:"Already there, with the same content: "+only.name,version:"New version uploaded: "+only.name+".",both:"Uploaded and verified as “"+only.as+"”."}[only.how]};
   if(total===1)return {kind,text:done?(only.only?"Folder ready: ":"Uploaded and verified: ")+only.name:describe(only)};
-  if(done===total)return {kind,text:total+" "+files+" uploaded and verified."};
-  return {kind,text:done+" of "+total+" "+files+" uploaded and verified. The upload list shows what happened to the others."};
+  if(done===total)return {kind,text:(same===total?"All "+total+" "+files+" were already there, with the same content.":total-same+" "+files+" uploaded and verified."+(versions?" "+versions+(versions===1?" is a new version":" are new versions")+" of what was there.":"")+(same?" "+same+(same===1?" was":" were")+" already there, with the same content.":""))};
+  return {kind,text:done+" of "+total+" "+files+(same?" are in the folder now.":" uploaded and verified.")+" The upload list shows what happened to the others."};
 }
 
 // Opens the folder of an item, which every write needs. Looking and creating a
@@ -79,7 +82,7 @@ export async function runBatch(batch,io){
     let started=!!open,received=open?.received??-1,phase=open?.phase,tries=0;
     for(;;){
       set(item,"sending");
-      try{await (started?resume():start(item.file,target));set(item,"done");break;}
+      try{const end=await (started?resume():start(item.file,target));item.how=end?.how??"";item.as=end?.as??"";set(item,"done");break;}
       catch(error){
         if(error.code==="session")throw error;
         const left=pending();

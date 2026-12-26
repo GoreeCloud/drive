@@ -61,13 +61,12 @@
 <button id="find-open" class="drive-search__all" type="button" aria-label="Search all of Drive" title="Search all of Drive" aria-keyshortcuts="Control+K Meta+K"><kbd id="find-key">Ctrl K</kbd></button>
 <span id="search-help" class="drive-hidden">Filters this folder while you type. Press Enter to search the folders inside it as well.</span>
 </form>
-<button id="account" class="gc-avatar drive-avatar" type="button" popovertarget="account-menu" aria-label="Account"></button>
+<div class="drive-top__tools"><button id="settings-open" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Settings" title="Settings"><span data-icon="settings"></span></button><button id="account" class="gc-avatar drive-avatar" type="button" popovertarget="account-menu" aria-label="Account"></button></div>
 </header>
 <div id="account-menu" class="drive-account" popover="auto" aria-label="Account">
 <p id="account-name" class="drive-account__name" dir="auto"></p>
 <div class="drive-quota" hidden><meter class="gc-meter" min="0" max="1" value="0" aria-label="Storage used"></meter><p></p></div>
-<button class="gc-menu__item" id="show-guide" type="button"><span data-icon="sparkle"></span>Setup guide</button>
-<button class="gc-menu__item" id="show-tips" type="button"><span data-icon="help"></span>Show the tips again</button>
+<button class="gc-menu__item" id="account-settings" type="button"><span data-icon="settings"></span>Settings</button>
 <a class="gc-menu__item" href="./index.html"><span data-icon="shield"></span>Check a file’s fingerprint</a>
 <button class="gc-menu__item" id="disconnect" type="button"><span data-icon="arrowRight"></span><span id="disconnect-text">Sign out</span></button>
 </div>
@@ -94,6 +93,13 @@
 </nav>
 
 <main class="drive-content" aria-labelledby="files-title">
+<section id="settings" class="drive-settings" hidden aria-labelledby="settings-title">
+<div id="settings-nav" class="drive-settings__side"><div class="drive-settings__head"><button id="settings-leave" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Close the settings"><span data-icon="arrowLeft"></span></button><h1 id="settings-title" tabindex="-1">Settings</h1></div>
+<label class="drive-settings__find"><span data-icon="search" data-size="19"></span><span class="drive-hidden">Find a setting</span><input id="settings-find" type="text" enterkeyhint="search" maxlength="60" placeholder="Find a setting" autocomplete="off" spellcheck="false"></label>
+<nav id="settings-menu" aria-label="Settings"></nav></div>
+<section id="settings-page" class="drive-settings__page" aria-labelledby="settings-part"><img id="settings-art" class="drive-set__art" src="./art/about.svg" alt="" width="760" height="210" hidden><div class="drive-settings__head"><button id="settings-back" class="gc-button gc-button--quiet gc-button--icon" type="button"><span data-icon="arrowLeft"></span></button><h2 id="settings-part" tabindex="-1"></h2></div><p id="settings-lead" class="drive-settings__lead"></p><div id="settings-body"></div></section>
+<span id="settings-said" class="drive-hidden" role="status" aria-live="polite"></span>
+</section>
 <section id="move-panel" class="drive-move" hidden aria-label="Move">
 <p>Moving <strong id="move-name" dir="auto"></strong>. Open the folder <span id="move-it">it</span> should go to.</p>
 <div class="drive-actions"><button class="gc-button" id="move-here" type="button">Move here</button><button class="gc-button gc-button--quiet" id="move-cancel" type="button">Cancel</button></div>
@@ -280,6 +286,14 @@
 <h2 id="stop-title" dir="auto"></h2><p id="stop-text" dir="auto"></p>
 <div class="gc-dialog__actions"><button id="stop-keep" class="gc-button gc-button--outline" type="button">Keep</button><button id="stop-run" class="gc-button gc-button--danger" type="button">Stop sharing</button></div>
 </dialog>
+<dialog id="trash-ask" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+<h2 id="ask-title" dir="auto"></h2><p id="ask-text" dir="auto"></p>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--outline gc-button--round" type="button" data-close>Cancel</button><button id="ask-run" class="gc-button gc-button--round" type="button">Move to trash</button></div>
+</dialog>
+<dialog id="report-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-report" aria-labelledby="report-title">
+<h2 id="report-title">This is the whole report</h2><pre id="report-text" tabindex="0" dir="auto" aria-label="Report"></pre>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--outline gc-button--round" type="button" data-close>Close</button><button id="report-copy" class="gc-button gc-button--secondary gc-button--round" type="button">Copy</button><button id="report-keep" class="gc-button gc-button--round" type="button">Save as a file</button></div>
+</dialog>
 <dialog id="trash-confirm" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="trash-question">
 <h2 id="trash-question" dir="auto"></h2><p id="trash-names" class="drive-quiet" dir="auto"></p><p>This cannot be undone.</p>
 <div class="gc-dialog__actions"><button id="trash-keep" class="gc-button gc-button--outline" type="button">Keep</button><button id="trash-purge" class="gc-button gc-button--danger" type="button">Delete forever</button></div>
@@ -309,7 +323,7 @@
 <div class="drive-brand"><img src="./brand/app-icon.svg" alt="" width="38" height="38"><span><span class="drive-brand__house">GoreeCloud</span> Drive</span></div>
 <div class="drive-guide__main">
 <div class="drive-guide__progress"><svg width="150" height="28" viewBox="0 0 150 28" aria-hidden="true"><rect class="guide-slot" width="150" height="28" rx="10"/><rect class="guide-rail" x="12" y="11" width="64" height="6" rx="3"/><rect id="guide-bar" class="guide-fill" x="12" y="11" width="16" height="6" rx="3"/><g id="guide-lights"><circle cx="92" cy="14" r="4"/><circle cx="106" cy="14" r="4"/><circle cx="120" cy="14" r="4"/><circle cx="134" cy="14" r="4"/></g></svg><span id="guide-count" class="drive-quiet"></span></div>
-<section data-step="1"><h2 id="guide-title-1" tabindex="-1">All your files, in one private place</h2><p>Drive keeps them on your own server. Set it up in about a minute. You can skip this and find it again under your account picture.</p></section>
+<section data-step="1"><h2 id="guide-title-1" tabindex="-1">All your files, in one private place</h2><p>Drive keeps them on your own server. Set it up in about a minute. You can skip this and find it again in the settings, under Support.</p></section>
 <section data-step="2" hidden><h2 id="guide-title-2" tabindex="-1">How should your files look?</h2><p>The picture shows your choice right away. You can switch at any time with the button above your files.</p><div id="guide-view" class="drive-guide__choices" role="radiogroup" aria-label="View"><button id="guide-list" type="button" role="radio" aria-checked="true"><span data-icon="list" data-size="26"></span><span><strong>List</strong><span>Names, dates and sizes in rows</span></span><span class="drive-guide__check" data-icon="check" data-size="24"></span></button><button id="guide-tiles" type="button" role="radio" aria-checked="false"><span data-icon="grid" data-size="26"></span><span><strong>Tiles</strong><span>Large previews, good for photos</span></span><span class="drive-guide__check" data-icon="check" data-size="24"></span></button></div></section>
 <section data-step="3" hidden><h2 id="guide-title-3" tabindex="-1">Closed until you open it</h2><p>Nobody else using Drive sees your files until you share one with them.</p><ul class="drive-guide__facts"><li><span data-icon="users" data-size="26"></span><span><strong>You choose each person</strong><span>By name, to view or to change. There are no open links.</span></span></li><li><span data-icon="eye" data-size="26"></span><span><strong>You always see who and why</strong><span>Every file says who can open it, and lets you stop it.</span></span></li><li><span data-icon="shield" data-size="26"></span><span><strong>One exception, said openly</strong><span>The person who runs this server can reach the files stored on it.</span></span></li></ul></section>
 <section data-step="4" hidden><h2 id="guide-title-4" tabindex="-1">Bring your first files</h2><p><span class="drive-guide__wide">Drop them anywhere on this page, or choose them here. You can also do this later with New.</span><span class="drive-guide__narrow">Choose some now, or later with New.</span></p><div class="drive-guide__bring"><button id="guide-choose" class="gc-button gc-button--secondary gc-button--round" type="button"><span data-icon="upload"></span>Choose files</button><button id="guide-folder" class="gc-button gc-button--secondary gc-button--round" type="button"><span data-icon="folder"></span>Choose a folder</button></div><p class="drive-quiet">Up to 2&nbsp;GB for each file. Nothing you have is replaced.</p></section>
