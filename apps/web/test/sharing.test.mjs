@@ -24,9 +24,12 @@ async function setup({writes=true,mine=[],drop=null,open=true}={}){
     if(path==="/graph/v1beta1/me/drive/sharedWithMe")return json({value:state.mine});
     if(path==="/graph/v1beta1/me/drive/sharedByMe")return json({value:[...rights].filter(([,l])=>l.length).map(([id])=>({...Object.values(tree).flat().find(e=>e.id===id),parentReference:{driveId:S,path:id===S+"!inner"?"/docs":"/"},permissions:show(id)}))});
     let m=/items\/(.+)\/children$/.exec(path);
+    if(m&&state.places?.[m[1]])return json({value:[]});
     if(m)return tree[m[1]]?json({value:tree[m[1]]}):json(null,404);
     m=/^\/graph\/v1\.0\/drives\/[^/]+\/items\/([^/]+)$/.exec(path);
     if(m){
+      const there=state.places?.[m[1]];
+      if(there)return json({id:m[1],name:there[0],[there[1]]:{},parentReference:{driveId:A,id:there[2]}});
       if(m[1]===S+"!top")return json({id:m[1],name:"Me",root:{},parentReference:{driveId:S,id:m[1],path:"/"}});
       const own=Object.entries(tree).find(([,list])=>list.some(e=>e.id===m[1])),id={circle:m[1],elsewhere:A+"!x",none:undefined}[state.way];
       return own?json({...own[1].find(e=>e.id===m[1]),parentReference:{driveId:S,...(state.way?{id}:{id:own[0]===S?S+"!top":own[0]})}}):json(null,404);
@@ -108,8 +111,21 @@ test("the item of a link is found by its ID, only in the own spaces",async()=>{
   // A folder deep inside can be opened although its folders were never listed.
   await client.listChildren(S,S+"!inner");
   assert.deepEqual(plain(await client.locate(S)),{space:S,item:null,folders:[]});
-  const before=calls.length;for(const id of ["storage$no!x","storage$no",A+"!pics"])await assert.rejects(client.locate(id),code("denied"),id);assert.equal(calls.length,before);
+  for(const id of ["storage$no!x","storage$no",A+"!pics"])await assert.rejects(client.locate(id),code("denied"),id);
+  // For a space of somebody else only the list of what is shared is asked for.
+  assert.deepEqual([...new Set(calls.slice(-3))],["GET /graph/v1beta1/me/drive/sharedWithMe"]);
   state.way="circle";await assert.rejects(client.locate(S+"!docs"),code("invalid"));
+});
+test("a link leads into what somebody shares, and never above it",async()=>{
+  const places={[A+"!inner"]:["Inner","folder",A+"!pics"],[A+"!deep.jpg"]:["deep.jpg","file",A+"!inner"],[A+"!pics"]:["pics","folder",A+"!secret"],[A+"!other"]:["other","file",A+"!secret"],[A+"!secret"]:["secret","folder",A+"!top"],[A+"!top"]:["Ann","root",A+"!top"]};
+  for(const edit of [false,true]){
+    const {client,state}=await setup({mine:[received("pics",true,edit?EDIT:VIEW),received("one.txt",false,VIEW)]}),plain=v=>JSON.parse(JSON.stringify(v));state.places=places;
+    const deep=await client.locate(A+"!deep.jpg");assert.equal(deep.top.id,A+"!pics");assert.deepEqual(plain({item:deep.item,folders:deep.folders}),{item:{id:A+"!deep.jpg",name:"deep.jpg",kind:"file"},folders:[{id:A+"!inner",name:"Inner"}]});
+    assert.deepEqual(plain((await client.locate(A+"!inner")).folders),[]);assert.equal(client.knowsFolder(A,A+"!inner"),true);await client.listChildren(A,A+"!inner");assert.equal(client.canUpload(A,A+"!inner"),edit);
+    for(const id of [A+"!pics",A+"!one.txt"]){const found=await client.locate(id);assert.equal(found.top.id,id);assert.equal(found.item.id,id);}
+    for(const id of [A+"!other",A+"!secret",A+"!top",A+"!gone",A])await assert.rejects(client.locate(id),error=>["denied","invalid"].includes(error.code)||!!error.code,id);
+    assert.equal(client.knowsFolder(A,A+"!secret"),false);
+  }
 });
 test("when something was shared is read, and an odd date is left out",()=>{
   const share=created=>({entry:{},parentReference:{driveId:S},permissions:[{id:"a",roles:[VIEW],createdDateTime:created,grantedToV2:{user:{id:"bob",displayName:"Bob"}}}]});

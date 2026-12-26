@@ -720,6 +720,13 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     // What the page does not offer, the server refuses as well.
     sharedFile=await evaluate(`fetch("/graph/v1beta1/me/drive/sharedWithMe",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json()).then(v=>v.value[0].remoteItem.id)`);
     check("the server refuses changes of bob",await evaluate(`fetch("/dav/spaces/"+encodeURIComponent(${JSON.stringify(sharedFile)})+"/no",{method:"MKCOL",headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)===403);
+    // Links into the shared folder, and to what it is in.
+    const inIt=await evaluate(`fetch("/graph/v1.0/drives/"+encodeURIComponent(${JSON.stringify(sharedFile.split("!")[0])})+"/items/"+encodeURIComponent(${JSON.stringify(sharedFile)})+"/children",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json()).then(v=>Object.fromEntries(v.value.map(e=>[e.name,e.id])))`);
+    const follow=async(name,id)=>{await open(origin+"/f/"+id);await until(name+": provider page",`location.origin==="${provider}"&&!!document.querySelector('button[value="bob"]')`);await evaluate(`document.querySelector('button[value="bob"]').click()`);};
+    await follow("link to a shared file",inIt["note.txt"]);await until("a link opens a file in a shared folder",`${title}==="For Bob"&&${visible("download-panel")}&&document.getElementById("download-name").textContent==="note.txt"&&!${visible("new-button")}`);
+    await follow("link to a folder in a shared one",inIt.Inner);await until("a link opens a folder in a shared folder",`${title}==="Inner"&&${ready}&&!${visible("new-button")}`);
+    await follow("link to the shared folder",sharedFile);await until("a link opens the shared folder",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}`);
+    await follow("link to the whole space",sharedFile.split("!")[0]);await until("a link above the shared folder is refused",`${text}?.startsWith("This link leads to something")&&${title}==="My files"&&${ready}`);
   });
   await change("alice",async()=>{
     await share("For Bob",2);await evaluate('(()=>{const s=document.querySelector("#share-people select");s.value="edit";s.dispatchEvent(new Event("change"));})()');
