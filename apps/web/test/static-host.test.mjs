@@ -21,7 +21,7 @@ test("standalone host admits static files only on literal loopback origin",async
   });
   const page=await send("/");
   assert.equal(page.status,200);
-  assert.match(page.body.toString(),/<title>Drive · /);
+  assert.match(page.body.toString(),/GoreeCloud Drive/);
   assert.equal(page.headers["cache-control"],"no-store");
   assert.equal(page.headers["x-frame-options"],"DENY");
   assert.equal(page.headers["x-content-type-options"],"nosniff");
