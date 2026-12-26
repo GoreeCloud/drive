@@ -27,6 +27,8 @@ client in Chromium with made-up accounts and files.
 | Download of a folder or several items as one ZIP file | 2 GB, 2,000 files and 2,000 folders together. The page has to stay open | Rehearsal, Chromium and Firefox, unpacked with Python |
 | Rename, move, delete, restore, delete forever | Within one space. Nothing is replaced | Rehearsal, unit tests |
 | Two folders side by side: copy and move from one to the other. A file with the same name gets a new version | Wide screens. Copies up to 2 GB and 2,000 items each; moves within one space | Rehearsal with two people, unit tests, Chromium |
+| New names for several items at once, shown and checked before anything changes | In two folders side by side | Rehearsal, unit tests, Chromium |
+| Two folders compared, with copying of what is missing or newer in either direction | Up to 300 folders inside them at a time | Rehearsal, unit tests, Chromium |
 | Several items at once: star, move, delete, restore, delete forever | Listed items only | Rehearsal, Chromium and Firefox |
 | Setup guide at the first sign-in, and three tips at their real controls. Both can be skipped and seen again | Kept in the browser, for each account | Rehearsal with real sign-ins, unit tests, Chromium with keyboard, phone and dark |
 | **Details** of a file or folder, and **Who can open this** with the reason for each person and an end to it | Own spaces, 32 folders deep. Not who changed a file, and not if it is in a backup | Rehearsal with two people, unit tests, Chromium |

@@ -152,6 +152,14 @@ export function createManager({origin,request,list,parse=parseTrash,readDelay=10
       if(name===item.name)fail("invalid","This is already the name.");
       return place(space,item,parent,name,records,signal);
     },
+    // items: with "next", the new name, in an order in which every name is free.
+    async renameMany(space,parent,items,signal,onProgress=()=>{}){
+      const sent=await changeEach(items,item=>{
+        try{validateFolderName(item.next);}catch{fail("invalid","This name does not work on every device.");}
+        return change("MOVE","/dav/spaces/"+enc(item.id),destination(space,parent,item.next),signal);
+      },onProgress);
+      return report(items,sent,()=>list(space,parent,signal),(l,item)=>l.some(r=>r.id===item.id&&r.name===item.next&&r.kind===item.kind));
+    },
     async placePicked(space,parent,ancestors,records,signal){
       const item=picked;
       if(!item||item.space!==space)fail("denied","Items can only be moved within their space.");

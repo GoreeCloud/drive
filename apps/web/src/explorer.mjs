@@ -14,6 +14,8 @@ import {fileType,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from 
 import {createPictures,hasPicture} from "./pictures.mjs";
 import {createDetails} from "./details.mjs";
 import {createPair} from "./pair.mjs";
+import {createCompareView} from "./compare-view.mjs";
+import {createRenamer} from "./rename.mjs";
 import {createGuide} from "./guide.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
 import {versionName,sameKind,versionDays} from "./versions.mjs";
@@ -80,9 +82,9 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["folder-dialog","rename-dialog","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["folder-dialog","rename-dialog","rename-many","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","account-menu"];
-const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":selecting?"select-bar":undefined);
+const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
 // Back button of a phone closes it instead of leaving the folder or the page.
 function overlayChanged(){
@@ -251,7 +253,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   clearDownload();clearSubtree();folderColors.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;clearTrash();closeDialog("folder-dialog");
   for(const id of ["account-menu","new-menu","item-menu"])if($(id).matches(":popover-open"))$(id).hidePopover();
-  pair.stop();lastPair=null;details.reset();guide.reset();
+  difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();
   generation++; client?.close(); client=null; stack=[];space=home=null;others=0;busy=false;views=new Map();at=null;
   $("entries").replaceChildren(); $("files-title").textContent="My files";renderPath();showQuota();showAccount();
   $("file-panel").hidden=true; showEntrance();
@@ -354,7 +356,7 @@ function controls() {
   $("folder-crumbs").querySelectorAll("button").forEach(button=>button.disabled=locked);
   if(pending)for(const id of ["refresh-folder","new-button","subtree-run"])$(id).disabled=true;
   manageControls(locked);selectionControls(locked);
-  details.controls(!!client&&!trashOpen&&!!(space||collection)&&!!stackOrList(),locked);
+  difference.controls(locked);details.controls(!!client&&!trashOpen&&!difference.on()&&!!(space||collection)&&!!stackOrList(),locked);
   guide.look();
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
@@ -381,7 +383,7 @@ addEventListener("popstate",async event=>{
   if(!client||!at||!target)return;
   if(target.view===at.view){
     at=target;
-    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="guide"){if(guide.back())overlayChanged();}else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="select-bar")endSelection();else $(open).hidePopover();}
+    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="guide"){if(guide.back())overlayChanged();}else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="compare")endCompare();else if(open==="select-bar")endSelection();else $(open).hidePopover();}
     if(!open)overlayChanged();
     return;
   }
@@ -792,6 +794,7 @@ async function showFolder() {
     return records;
   },records=>{inventory=records;renderEntry=folderRow(selected);repaint();if(pair.on()){pair.showRest();controls();}});
   if(done&&!same)remember();
+  if(done&&same&&difference.on())await compare(true);
   return done;
 }
 
@@ -811,7 +814,8 @@ async function readRest(c){
 // Leaves the view without drawing the page again.
 function dropPair(){
   if(!pair.on())return;
-  lastPair=pair.snapshot().rest;marked.clear();anchor=null;pair.stop();client?.dropBeside();
+  const compared=difference.on();difference.hide();
+  lastPair=pair.snapshot().rest;marked.clear();anchor=null;pair.stop();client?.dropBeside();if(compared)overlayChanged();
 }
 function applyPair(wanted){
   if(!wanted||!pair.fits()){dropPair();return;}
@@ -823,7 +827,7 @@ async function togglePair(){
   const top=home??(space.received?null:space);
   dropSelection();clearSubtree();client.dropPicked();$("entries").replaceChildren();
   pair.start(lastPair??(top?{space:top,stack:[{id:top.root,name:spaceLabel(top)}]}:{space,stack:[stack[0]]}));
-  versionDays().then(days=>{pair.setDays(days);pairControls(busy);});
+  versionDays().then(days=>{keptDays=days;pair.setDays(days);pairControls(busy);});
   renderPath();repaint();await showRest(pair.rest);$("pair-toggle").focus();
 }
 // Opens a folder on the other side. What is chosen here stays chosen.
@@ -860,7 +864,62 @@ function pairControls(locked){
   if(!pair.on())return;
   const {rest}=pair,records=renderEntry?chosen():[],here=stack.at(-1)?.id,there=rest.stack.at(-1).id;
   pair.controls(locked,{all:renderEntry?inventory:null,shown,chosen:records,sameFolder:here===there,mayFill:!!client?.mayFill(rest.space.id,there),
-    mayMove:space?.id===rest.space.id&&records.every(r=>client?.canChange(space.id,here,r.id)),mayRename:records.length===1&&!!client?.canChange(space?.id,here,records[0].id)});
+    mayMove:space?.id===rest.space.id&&records.every(r=>client?.canChange(space.id,here,r.id)),mayRename:records.length>0&&records.every(r=>client?.canChange(space?.id,here,r.id))});
+}
+// What is different on both sides, until it is closed.
+let keptDays=null;
+async function compare(again=false){
+  if(busy||!client||pendingUpload()||!pair.on()||!pair.rest.inventory||!renderEntry||pair.rest.stack.at(-1).id===stack.at(-1).id)return;
+  const active=client,current=++generation,still=()=>current===generation&&client===active,{side}=pair.snapshot(),place=(s,way)=>({space:s.id,folder:way.at(-1).id,name:way.at(-1).name});
+  const both=[place(space,stack),place(pair.rest.space,pair.rest.stack)];if(side)both.reverse();
+  busy=true;controls();status("Comparing…","info",again);
+  let found=null,problem="";
+  try{found=await active.compareFolders(...both);}
+  catch(error){if(!still())return;if(error.code==="session"){endSession();return;}problem=error.message||"The folders could not be compared.";}
+  finally{if(still())busy=false;}
+  if(!still())return;
+  if(!found){endCompare();status(problem,"negative");return;}
+  marked.clear();anchor=null;repaint();
+  difference.show({lines:found,active:side,names:both.map(b=>b.name),may:both.map(b=>active.mayFill(b.space,b.folder)),days:keptDays});
+  controls();status("Compared.","info",true);overlayChanged();$("compare-count").focus({preventScroll:true});
+}
+function endCompare(){
+  if(!difference.on())return;
+  difference.hide();controls();overlayChanged();$("pair-compare").focus({preventScroll:true});
+}
+const difference=createCompareView({$,host:{
+  end:()=>endCompare(),
+  copy(way,ids){
+    const sides=[{space,stack},pair.rest];if(pair.snapshot().side)sides.reverse();if(way==="l")sides.reverse();
+    const [source,target]=sides,name=target.stack.at(-1).name;
+    sendItems("copy",{space:source.space.id,folder:source.stack.at(-1).id,ids},{space:target.space.id,folder:target.stack.at(-1).id,ancestors:target.stack.map(s=>s.id)},name);
+  },
+  // The same folder is opened on both sides, and compared there.
+  async inside(line){
+    if(busy||stack.length>=64||pair.rest.stack.length>=64)return;
+    const [mine,other]=pair.snapshot().side?[line.right,line.left]:[line.left,line.right],{rest}=pair;
+    endCompare();
+    stack.push({id:mine.id,name:mine.name});pair.rest={space:rest.space,stack:[...rest.stack,{id:other.id,name:other.name}],inventory:null};
+    if(await showFolder())await compare();
+  },
+}});
+addEventListener("keydown",event=>{if(event.key==="Escape"&&!busy&&overlay()==="compare"&&!event.defaultPrevented){event.preventDefault();endCompare();}});
+const renamer=createRenamer({$,host:{
+  openDialog,icon:item=>typeIcon(fileType(item)),
+  run(order,items){
+    leave(items.map(i=>i.id),false);changeMany("Renaming","renamed",(c,s,f,tell)=>c.renameItems(s,f,order,undefined,tell));
+  },
+}});
+function sendItems(way,from,to,name){
+  const doing=way==="copy"?"Copying":"Moving";
+  keepAwake(true);
+  return runChange(doing+" to "+name+"…",async(c,s,f,still)=>{
+    const tell=p=>{if(still()&&p.total>1)status(doing+" "+p.done.toLocaleString()+" of "+p.total.toLocaleString()+"…");};
+    const result=await c[way==="copy"?"copyItems":"moveItems"](from,to,undefined,tell);
+    if(way==="move")leave(from.ids.filter(id=>!result.left.some(l=>l.id===id)),false);
+    const said=tellResult(result,(way==="copy"?"copied":"moved")+" to "+name),{kept}=result;
+    return {...said,text:said.text+(kept.length===1?" What “"+kept[0]+"” had there is kept as an earlier version.":kept.length?" What "+kept.length.toLocaleString()+" files had there is kept as earlier versions.":"")};
+  }).finally(()=>keepAwake(false));
 }
 const pair=createPair({$,host:{
   toggle:()=>togglePair(),fits:()=>{if(client)controls();},wake:()=>{if(!marked.size)changeSides();},
@@ -882,18 +941,11 @@ const pair=createPair({$,host:{
     if(marked.size||!changeSides())return;
     const button=lines.get(record.id)?.querySelector(".drive-open");if(button)openMenu(button,record,actionOf(record),event);
   },
-  rename(){const [record]=chosen();if(record)openRename(record);},
+  rename(){const records=chosen();if(busy||!records.length)return;if(records.length===1)openRename(records[0]);else renamer.open(records,inventory);},
+  compare:()=>compare(),
   send(way){
     const records=chosen(),{rest}=pair;if(busy||!records.length||!rest.inventory)return;
-    const to={space:rest.space.id,folder:rest.stack.at(-1).id,ancestors:rest.stack.map(s=>s.id)},ids=records.map(r=>r.id),name=rest.stack.at(-1).name,doing=way==="copy"?"Copying":"Moving";
-    keepAwake(true);
-    runChange(doing+" to "+name+"…",async(c,s,f,still)=>{
-      const tell=p=>{if(still()&&p.total>1)status(doing+" "+p.done.toLocaleString()+" of "+p.total.toLocaleString()+"…");};
-      const result=await c[way==="copy"?"copyItems":"moveItems"]({space:s,folder:f,ids},to,undefined,tell);
-      if(way==="move")leave(ids.filter(id=>!result.left.some(l=>l.id===id)),false);
-      const said=tellResult(result,(way==="copy"?"copied":"moved")+" to "+name),{kept}=result;
-      return {...said,text:said.text+(kept.length===1?" What “"+kept[0]+"” had there is kept as an earlier version.":kept.length?" What "+kept.length.toLocaleString()+" files had there is kept as earlier versions.":"")};
-    }).finally(()=>keepAwake(false));
+    sendItems(way,{space:space.id,folder:stack.at(-1).id,ids:records.map(r=>r.id)},{space:rest.space.id,folder:rest.stack.at(-1).id,ancestors:rest.stack.map(s=>s.id)},rest.stack.at(-1).name);
   },
 }});
 addEventListener("keydown",event=>{if(event.key==="Escape"&&pair.on()&&!busy&&!overlay()&&marked.size&&!event.defaultPrevented){event.preventDefault();marked.clear();for(const id of lines.keys())markLine(id);pairControls(false);}});

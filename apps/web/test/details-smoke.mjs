@@ -223,5 +223,5 @@ try{
 }finally{
   socket?.close();
   if(browser&&browser.exitCode===null){browser.kill("SIGTERM");for(let i=0;i<20&&browser.exitCode===null;i++)await delay(100);if(browser.exitCode===null)browser.kill("SIGKILL");}
-  await new Promise(ok=>server.close(ok));await rm(profile,{recursive:true,force:true});
+  await new Promise(ok=>server.close(ok));await rm(profile,{recursive:true,force:true,maxRetries:20,retryDelay:250});
 }

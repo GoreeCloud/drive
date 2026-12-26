@@ -53,6 +53,7 @@ export function createPair({$,host}){
   $("pair-copy").addEventListener("click",()=>host.send("copy"));
   $("pair-move").addEventListener("click",()=>host.send("move"));
   $("pair-rename").addEventListener("click",()=>host.rename());
+  $("pair-compare").addEventListener("click",()=>host.compare());
   $("pair-toggle").addEventListener("click",()=>host.toggle());
   room.addEventListener("change",()=>{if(open&&!room.matches)host.toggle();else host.fits();});
   return Object.freeze({
@@ -88,7 +89,8 @@ export function createPair({$,host}){
       $("pair-count").textContent=some?chosen.length.toLocaleString()+" chosen":what.sameFolder?"Nothing to copy or move":"Choose what to copy or move to "+name;
       $("pair-copy-text").textContent="Copy to "+name;
       for(const id of ["pair-copy","pair-move","pair-rename"])$(id).hidden=!some;
-      $("pair-move").hidden=!some||!what.mayMove;$("pair-rename").hidden=!some||!what.mayRename;
+      $("pair-move").hidden=!some||!what.mayMove;$("pair-rename").hidden=!some||!what.mayRename;$("pair-rename").textContent=chosen.length<2?"Rename":chosen.length===2?"Rename both":"Rename "+chosen.length.toLocaleString();
+      $("pair-compare").hidden=what.sameFolder;$("pair-compare").disabled=locked||!rest.inventory||!what.all;
       $("pair-copy").disabled=$("pair-move").disabled=locked||!notice.ready;$("pair-rename").disabled=locked;
       $("pair-toggle").disabled=locked;
       const parts=notice.parts.length?notice.parts:hint?[hint]:[];

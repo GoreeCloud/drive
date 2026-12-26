@@ -26,6 +26,7 @@ const server=createServer((req,res)=>{
     if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:S,name:"Alex",driveType:"personal",root:{id:S},quota:{used:38e9,total:1e11}}]});return;}
     let m=/^\/graph\/v1\.0\/drives\/[^/]+\/items\/(.+)\/children$/.exec(path);if(m){tree.has(m[1])?send(200,{value:tree.get(m[1])}):send(404,{});return;}
     if(/\/permissions$/.test(path)){send(200,{value:[]});return;}
+    if(req.method==="PROPFIND"&&path.startsWith("/dav/spaces/")){send(207,`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">${(tree.get(path.slice(12))??[]).filter(r=>r.sum).map(r=>`<d:response><d:href>/x</d:href><d:propstat><d:prop><oc:fileid>${r.id}</oc:fileid><oc:checksums><oc:checksum>SHA1:${r.sum}</oc:checksum></oc:checksums></d:prop></d:propstat></d:response>`).join("")}</d:multistatus>`,"application/xml");return;}
     m=/^\/dav\/meta\/(.+)\/v$/.exec(path);
     if(m){send(207,`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${(versions.get(m[1])??[]).map((etag,i)=>`<d:response><d:href>/dav/meta/${m[1]}/v/${m[1].split("!")[1]}.REV.2026-12-0${9-i}T10:00:00.000000000Z</d:href><d:propstat><d:prop><d:getetag>${etag}</d:getetag><d:getcontentlength>4</d:getcontentlength><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`).join("")}</d:multistatus>`,"application/xml");return;}
     if(["COPY","MOVE","DELETE"].includes(req.method)){
@@ -36,7 +37,7 @@ const server=createServer((req,res)=>{
       if(there&&req.headers.overwrite!=="T"){send(412);return;}
       if(req.method==="MOVE"){drop();tree.get(parent).push({...record,name});send(201);return;}
       if(there){versions.set(there.id,[there.eTag,...versions.get(there.id)??[]]);Object.assign(there,{size:record.size,eTag:tag(),lastModifiedDateTime:record.lastModifiedDateTime});send(204);return;}
-      const id=S+"!n"+(++number);tree.get(parent).push({...record,id,...(record.file?{eTag:tag()}:{})});if(record.folder)tree.set(id,[]);send(201);return;
+      const place=(source,where)=>{const id=S+"!n"+(++number);tree.get(where).push({...source,id,...(source.file?{eTag:tag()}:{})});if(source.folder){tree.set(id,[]);for(const child of tree.get(source.id))place(child,id);}};place(record,parent);send(201);return;
     }
     if(url.searchParams.get("preview")==="1"){send(404,{});return;}
     if(req.method==="GET"&&path.startsWith("/dav/spaces/")){const {record}=find(path.slice(12));res.writeHead(200,{"OC-FileId":record.id,"Content-Length":record.size});res.end(Buffer.alloc(record.size,97));return;}
@@ -109,7 +110,44 @@ try{
   await press(check(0,"Paint list.docx"));await press(open(1,"Paint list.docx"));await c.until("the file",`document.getElementById("download-panel").open&&${text("download-name")}==="Paint list.docx"`);await click("download-clear");await delay(200);assert.equal(await evaluate(text("pair-count")),"1 chosen");await key("Escape");
   // Rename uses the known dialog.
   await press(check(0,"Paint list.docx"));await click("pair-rename");assert.equal(await evaluate('document.getElementById("rename-dialog").open&&document.getElementById("rename-name").value'),"Paint list.docx");await key("Escape");await delay(200);
-  await c.scheme("dark");await press(check(0,"Budget.xlsx"));await press(`${pane(1)}.querySelectorAll(".drive-pane__way button")[0]`);await until("the top",`${title(1)}==="My files"`);await press(open(1,"House papers"));await until("the place again",`${title(1)}==="House papers"`);await shot("pair-dark");await c.scheme("");
+  // Several at once: the new names are shown first, and a name that is taken stops it.
+  await press(check(0,"Floor plan.pdf"));await press(check(0,"Oak and sage.jpg"));await press(check(0,"Paint list.docx"));assert.equal(await evaluate(text("pair-rename")),"Rename both");
+  await click("pair-rename");await c.until("the dialog",`document.getElementById("rename-many").open&&document.activeElement.id==="rename-front"`);
+  const type=(id,value)=>evaluate(`(()=>{const e=document.getElementById("${id}");e.value=${JSON.stringify(value)};e.dispatchEvent(new Event("input",{bubbles:true}));})()`),newNames='[...document.querySelectorAll("#rename-list li")].map(e=>[...e.querySelectorAll(".drive-newname__text > span")].map(s=>s.textContent).join(" < ")).join("|")',runs='[document.getElementById("rename-many-run").textContent,document.getElementById("rename-many-run").disabled]';
+  assert.deepEqual(await evaluate(runs),["Rename 2 files",true]);await type("rename-front","Kitchen, ");
+  assert.equal(await evaluate(newNames),"Kitchen, Floor plan.pdf < was Floor plan.pdf|Kitchen, Oak and sage.jpg < was Oak and sage.jpg");assert.deepEqual(await evaluate(runs),["Rename 2 files",false]);
+  assert.equal(await evaluate('[...document.querySelectorAll("#rename-list mark")].map(e=>e.textContent).join("|")'),"Kitchen, |Kitchen, ");await shot("rename-many");
+  await evaluate('document.querySelector(\'input[value="replace"]\').click()');assert.equal(await evaluate("document.activeElement.id"),"rename-find");await type("rename-find","oak and sage");await type("rename-replace","Contract");assert.deepEqual(await evaluate(runs),["Rename 1 file",false]);
+  await type("rename-find","Floor plan");assert.match(await evaluate(newNames),/^Contract\.pdf < This name is already taken\.\|Oak and sage\.jpg < stays as it is$/);assert.equal((await evaluate(runs))[1],true);await shot("rename-taken");
+  await evaluate('document.querySelector(\'input[value="number"]\').click()');await type("rename-base","Kitchen");await type("rename-first","9");assert.equal(await evaluate(newNames),"Kitchen 09.pdf < was Floor plan.pdf|Kitchen 10.jpg < was Oak and sage.jpg");
+  changes.length=0;await click("rename-many-run");await until("renamed",`${said("2 items renamed.")}&&${list(0)}.includes("Kitchen 09.pdf")&&${list(0)}.includes("Kitchen 10.jpg")`);assert.deepEqual(changes,["MOVE Floor plan.pdf","MOVE Oak and sage.jpg"]);
+  for(const [now,was] of [["Kitchen 09.pdf","Floor plan.pdf"],["Kitchen 10.jpg","Oak and sage.jpg"]]){const r=tree.get(S+"!kitchen").find(e=>e.name===now);r.name=was;}
+
+  // What is different on both sides, with a folder in both and a file that only has another date
+  const put=(id,...items)=>tree.set(S+"!"+id,items),old=tree.get(S+"!kitchen"),pick=name=>old.find(r=>r.name===name),alike={sum:"a".repeat(40)};
+  put("before",...Array.from({length:14},(_,i)=>file("b"+i,"b"+i+".jpg",5,9)));put("permits",file("p1","p1.pdf",5,9),file("p2","p2.pdf",5,9),file("p3","p3.pdf",5,9));put("quotes",file("q1","Tiler.pdf",9,3));put("quotes3",file("q2","Tiler.pdf",9,3),file("q3","Painter.pdf",9,3));
+  put("kitchen",folder("before","Before photos",23),folder("quotes","Quotes",1),file("budget","Budget.xlsx",41e3,13),pick("Floor plan.pdf"),pick("Oak and sage.jpg"),pick("Paint list.docx"),{...file("same","Colors.txt",900,8),...alike});
+  put("papers",folder("permits","Permits",43),folder("quotes3","Quotes",2),file("budget2","Budget.xlsx",48e3,0,0,1),file("plan1","Floor plan.pdf",4e6,24),file("sink","Sink corner.jpg",26e5,16),{...file("same2","Colors.txt",900,3),...alike});
+  await press(`${pane(1)}.querySelectorAll(".drive-pane__way button")[0]`);await until("the top",`${title(1)}==="My files"`);await press(open(1,"House papers"));await until("the place",`${title(1)}==="House papers"`);
+  if(await evaluate(active)!==0){await press(check(0,"Budget.xlsx"));await key("Escape");}await click("refresh-folder");await until("read again",`${list(0)}.includes("Colors.txt")&&${active}===0`);
+  const groups='[...document.querySelectorAll("#compare-groups section")].map(s=>s.querySelector("h3").textContent+": "+[...s.querySelectorAll(".drive-diff__name")].map(e=>e.textContent).join(", ")).join(" | ")',ticks='[...document.querySelectorAll(\'#compare-groups [aria-checked="true"]\')].map(e=>e.getAttribute("aria-label")).join("|")';
+  await click("pair-compare");await until("the differences",`${shown("compare")}&&document.activeElement.id==="compare-count"`);
+  assert.equal(await evaluate(groups),"Only in Kitchen renovation: Before photos, Oak and sage.jpg, Paint list.docx | In both, but different: Quotes, Budget.xlsx, Floor plan.pdf | Only in House papers: Permits, Sink corner.jpg");
+  assert.deepEqual(await evaluate(`[${text("compare-count")},${text("compare-copy-text")},${text("compare-back-text")},${text("compare-same-text")},${shown("pair-copy")},${shown("pair-toggle")}]`),["8 differences","Copy 4 to House papers","Copy 1 to Kitchen renovation","1 item is the same on both sides",false,true]);
+  assert.match(await evaluate(text("compare-note-text")),/^2 files get a new version\. What was there is kept for 90 days, and nothing is deleted\./);assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth&&document.documentElement.scrollHeight<=innerHeight"),true);await shot("compare-wide");
+  await click("compare-show");assert.match(await evaluate(groups),/The same on both sides: Colors\.txt$/);await click("compare-show");
+  // What was left out by hand stays so after a copy, and what was copied is the same then.
+  await evaluate('document.querySelector(\'#compare [aria-label="Copy Paint list.docx to House papers"]\').click()');assert.equal(await evaluate(text("compare-copy-text")),"Copy 3 to House papers");
+  changes.length=0;await click("compare-copy");await until("copied and compared again",`${said("3 items copied to House papers. What “Floor plan.pdf” had there is kept as an earlier version.")}&&${text("compare-count")}==="5 differences"`);assert.deepEqual(changes.sort(),["COPY Before photos","COPY Floor plan.pdf","COPY Oak and sage.jpg"]);
+  assert.equal(await evaluate(ticks),"Copy Budget.xlsx to Kitchen renovation");assert.equal(await evaluate(shown("compare-copy")),false);
+  await click("compare-back");await until("and the other way",said("1 item copied to Kitchen renovation. What “Budget.xlsx” had there is kept as an earlier version."));
+  // A folder that is in both is opened on both sides.
+  await evaluate('document.querySelector("#compare .drive-diff__in").click()');await until("inside",`${shown("compare")}&&${groups}==="Only in Quotes: Painter.pdf"&&${title(0)}==="Quotes"&&${title(1)}==="Quotes"`);
+  await delay(300);await evaluate("history.back()");await until("Back ends the comparison",`!${shown("compare")}&&${title(0)}==="Quotes"&&${shown("pair-compare")}`);await delay(200);await evaluate("history.back()");await until("and then goes up",`${title(0)}==="Kitchen renovation"&&${title(1)}==="House papers"`);
+  await click("pair-compare");await until("once more",shown("compare"));await c.scheme("dark");await shot("compare-dark");await c.scheme("");await screen(1100,700);await delay(200);assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth"),true);await shot("compare-narrow");await screen(1440,900);await delay(200);
+  await key("Escape");await until("Escape ends it",`!${shown("compare")}&&document.activeElement.id==="pair-compare"&&document.getElementById("pair-tools").contains(document.getElementById("pair-toggle"))`);
+  tree.set(S+"!kitchen",old);await click("refresh-folder");await until("as before",`${list(0)}.length===8`);
+  await c.scheme("dark");await press(check(0,"Budget.xlsx"));await press(check(0,"Paint list.docx"));await press(`${pane(1)}.querySelectorAll(".drive-pane__way button")[0]`);await until("the top",`${title(1)}==="My files"`);await press(open(1,"House papers"));await until("the place again",`${title(1)}==="House papers"`);await shot("pair-dark");await c.scheme("");
   await screen(1100,700);await delay(300);assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth"),true);await shot("pair-narrow");
   // Too narrow: one folder again, the one that was active
   await screen(1000,800);await c.until("one folder",`!${shown("pair")}&&${shown("entries")}&&${text("files-title")}==="Kitchen renovation"&&!${shown("pair-toggle")}`);
@@ -119,5 +157,5 @@ try{
   await click("go-home");await until("my files",`${text("files-title")}==="My files"&&${shown("entries")}`);await click("pair-toggle");await until("open for the last time",`${shown("pair")}&&${list(1)}.length>0`);
   await click("disconnect");assert.deepEqual(await evaluate(`[${shown("pair")},${list(0)}.length,${list(1)}.length,${title(0)}]`),[false,0,0,""]);
   assert.deepEqual(errors,[]);
-  console.log("Chromium two folders side by side: choosing, copying with a new version, moving, direction, Back, the same folder twice, menu, details, dark, narrow and sign-out PASS");
+  console.log("Chromium two folders side by side: choosing, copying with a new version, moving, direction, Back, the same folder twice, menu, details, renaming several, comparing, dark, narrow and sign-out PASS");
 }finally{await c?.stop();server.closeAllConnections();await new Promise(ok=>server.close(ok));}

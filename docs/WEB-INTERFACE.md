@@ -94,6 +94,14 @@ A button above the files shows a second folder beside the open one, on pages at 
   copy is read again and compared by names and sizes. If a part is missing, it is said.
 - One item may hold 2 GB, 2,000 files and folders, and 64 levels. Folders from others
   can be a source, and a destination if the person may change them.
+- **Rename** gives several chosen items new names: a text in front, other words, or a name
+  with numbers. All new names are shown and checked first. While one of them is taken or
+  does not work, nothing starts. The end of a file name stays.
+- **Compare folders** lists what is only on one side, what differs, and what is the same.
+  Names, sizes and dates are compared. Files with the same size and another date are
+  compared by the SHA-1 which the server keeps. Folders with the same name are compared
+  with everything in them, up to 300 folders at a time, and can be opened on both sides.
+  What is missing or newer is chosen for copying at first. Nothing is deleted.
 - Back returns to the step before, on both sides. The view is not remembered after a
   reload.
 
