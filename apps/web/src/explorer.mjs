@@ -1293,9 +1293,11 @@ async function openLink(id){
   if(!still())return;
   busy=false;controls();
   if(problem){await (space?showFolder():showSpaces());status(problem,"negative");return;}
-  const target=spaceNamed(found.space),{item}=found;
-  space=target;stack=[{id:target.root,name:spaceLabel(target)},...found.folders,...(item?.kind==="folder"?[{id:item.id,name:item.name}]:[])];
-  if(!await showFolder()||item?.kind!=="file")return;
+  const {item,top}=found,target=top?top.origin:spaceNamed(found.space),inside=item?.kind==="folder"&&item.id!==top?.id?[{id:item.id,name:item.name}]:[];
+  // A single file has no folder that this person could see.
+  if(top?.kind==="file"){if(!await showCollection("shared"))return;}
+  else{space=target;stack=[top?{id:top.id,name:top.name}:{id:target.root,name:spaceLabel(target)},...found.folders,...inside];if(!await showFolder())return;}
+  if(item?.kind!=="file")return;
   const record=inventory.find(r=>r.id===item.id);
   if(record&&client.canDownload(spaceOf(record),record.id))selectDownload(record);else if(record)details.open(record);
 }

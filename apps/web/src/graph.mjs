@@ -381,15 +381,17 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     }
   }
   // The item and the folders above it, from the top.
-  async function above(spaceId,itemId,signal){
+  // In what somebody else shares, the way ends at the shared folder: what it is in stays hidden.
+  async function above(spaceId,itemId,signal,shared=null){
     const {root}=spaces.get(spaceId),folders=[],seen=new Set();let first=null;
     for(let id=itemId;;){
       const {body:item}=await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(id),signal),parent=item?.parentReference?.id;
       if(!object(item)||item.id!==id||seen.has(id)||typeof parent!=="string"||!(parent===root||parent.startsWith(spaceId+"!"))||folders.length>=64)fail("invalid","The folders above this item could not be read.");
       // The server names the top of a space here in another way than in the list of spaces.
-      if(object(item.root))return {item:first,folders};
+      if(object(item.root)){if(shared)fail("denied",NOT_HERE);return {item:first,folders};}
       seen.add(id);
       if(id===itemId)first=item;else folders.unshift(Object.freeze({id:validId(id),name:label(item.name)}));
+      if(shared?.has(parent))return {item:first,folders,top:shared.get(parent)};
       if(parent===root)return {item:first,folders};
       id=parent;
     }
@@ -948,11 +950,18 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       for(const folder of folders)explained.set(spaceId+" "+folder.id,Object.freeze({...folder,kind:"folder"}));
       return folders;
     },
-    // Where the item of a link is, whatever it is called today. Only in the spaces of this
-    // person: what others share is found under "Shared with me".
+    // Where the item of a link is, whatever it is called today: in the spaces of this person,
+    // or below something that somebody shares with this person ("top").
     async locate(id,signal){
       const spaceId=id.split("!")[0],place=spaces.get(spaceId);
-      if(!place||place.received)fail("denied",NOT_HERE);
+      if(!place||place.received){
+        const given=new Map((await this.listShared(signal)).filter(r=>r.space===spaceId).map(r=>[r.id,r]));
+        if(!given.size)fail("denied",NOT_HERE);
+        if(given.has(id))return {space:spaceId,top:given.get(id),item:given.get(id),folders:[]};
+        const {item,folders,top}=await above(spaceId,id,signal,given);
+        for(const folder of [...folders,...(object(item.folder)?[{id}]:[])]){allowed.get(spaceId).add(folder.id);rights.set(folder.id,top.edit===true);}
+        return {space:spaceId,top,item:{id,name:label(item.name),kind:object(item.folder)?"folder":"file"},folders};
+      }
       if(id===spaceId||id===place.root)return {space:spaceId,item:null,folders:[]};
       const {item,folders}=await above(spaceId,id,signal),known=allowed.get(spaceId);
       // The server showed this person each of them, so they can be opened from here.
