@@ -111,6 +111,9 @@ try{
     await enter(folderName);
     await until("the uploaded file is still there",`(${entries}).join()==="${fileName}"&&${ready}`);
     await downloadAndCompare("recovered");
+    // The page asked for these addresses itself.
+    const lastId=pattern=>evaluate(`performance.getEntriesByType("resource").map(e=>${pattern}.exec(decodeURIComponent(e.name))?.[1]).filter(Boolean).at(-1)`);
+    const fileId=await lastId("/\\/dav\\/spaces\\/([0-9a-f-]{36}\\$[0-9a-f-]{36}![0-9a-f-]{36})$/");
     // The other one was deleted by age. This one is what the restore replaced.
     await versions(fileName,"8.4 MB,6 KB");
     await versionPress(1,"Download");await until("an earlier version is still there",versionSays("Downloaded: "));await versionsDone();
@@ -122,6 +125,21 @@ try{
     await until("the restored folder is listed",`(${entries}).includes("Case")&&${ready}`);
     await enter("Case");
     await until("the restored folder has its content",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
+    const folderId=await lastId("/\\/items\\/([0-9a-f-]{36}\\$[0-9a-f-]{36}![0-9a-f-]{36})\\/children/");
+    await click("back");await until("the folder of the link is listed",`(${entries}).includes("Case")&&${ready}`);
+    await rename("Case","Case renamed");await until("it has another name",`(${entries}).includes("Case renamed")&&${ready}`);
+    // A link opens a new page, which goes to the sign-in page and back by itself.
+    const follow=async(name,path)=>{await open(origin+path);await until(name+": provider page",`location.origin==="${provider}"&&!!document.querySelector('button[value="alice"]')`);await evaluate(`document.querySelector('button[value="alice"]').click()`);};
+    const clean=`location.href==="${app}"&&sessionStorage.length===1`;
+    await follow("link to a renamed folder","/f/"+folderId);
+    await until("a link opens a folder which has another name now",`${title}==="Case renamed"&&(${entries}).join()==="Final é.txt"&&${ready}&&${clean}`);
+    await follow("link to a file","/f/"+fileId.replace("!","%21"));
+    await until("a link opens the folder of a file, and the file",`${title}==="${folderName}"&&(${entries}).includes("${fileName}")&&${visible("download-panel")}&&document.getElementById("download-name").textContent==="${fileName}"&&${clean}`);
+    await follow("link to nothing","/f/"+fileId.slice(0,-12)+"000000000000");
+    await until("a link to nothing is explained",`${text}?.startsWith("This link leads to something")&&${ready}&&${clean}`);
+    await follow("link to another space","/f/"+fileId.replace(/\$.{36}/,"$$00000000-0000-4000-8000-000000000000"));
+    await until("a link to a space of somebody else is explained",`${text}?.startsWith("This link leads to something")&&${ready}&&${clean}`);
+    check("an address that is no link is not found",await evaluate('fetch("/f/not-an-id").then(r=>r.status===404&&!r.redirected)'));
   }else{
   await open(origin+"/");
   await until("start page offers sign-in",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);

@@ -102,6 +102,15 @@ test("the way to an item is followed up to its space, and odd ways are refused",
   await client.listChildren(S,S);assert.deepEqual(await client.wayTo(S,S+"!docs"),[]);
   for(const way of ["circle","elsewhere","none"]){state.way=way;await assert.rejects(client.wayTo(S,S+"!docs"),code("invalid"),way);}
 });
+test("the item of a link is found by its ID, only in the own spaces",async()=>{
+  const {client,state,calls}=await setup();const plain=v=>JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(await client.locate(S+"!inner")),{space:S,item:{id:S+"!inner",name:"inner",kind:"folder"},folders:[{id:S+"!docs",name:"docs"}]});
+  // A folder deep inside can be opened although its folders were never listed.
+  await client.listChildren(S,S+"!inner");
+  assert.deepEqual(plain(await client.locate(S)),{space:S,item:null,folders:[]});
+  const before=calls.length;for(const id of ["storage$no!x","storage$no",A+"!pics"])await assert.rejects(client.locate(id),code("denied"),id);assert.equal(calls.length,before);
+  state.way="circle";await assert.rejects(client.locate(S+"!docs"),code("invalid"));
+});
 test("when something was shared is read, and an odd date is left out",()=>{
   const share=created=>({entry:{},parentReference:{driveId:S},permissions:[{id:"a",roles:[VIEW],createdDateTime:created,grantedToV2:{user:{id:"bob",displayName:"Bob"}}}]});
   assert.equal(sharedItems({value:[share("2026-12-02T10:00:00Z")]})[0].people[0].created,Date.UTC(2026,11,2,10));

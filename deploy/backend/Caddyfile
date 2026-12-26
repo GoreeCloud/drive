@@ -35,6 +35,12 @@
 		respond `{"versionDays":{$DRIVE_VERSION_DAYS}}`
 	}
 
+	# A link to one item. The page gets the ID behind "#", the backend decides who may open it.
+	@item path_regexp item ^/f/([0-9a-f-]{36}\$[0-9a-f-]{36}(?:![0-9a-f-]{36})?)$
+	handle @item {
+		redir * /explorer.html#f={re.item.1} 302
+	}
+
 	handle / {
 		redir * /explorer.html 302
 	}

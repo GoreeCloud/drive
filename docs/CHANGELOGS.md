@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 26, 2026 | Web client: a **link to one item**, `/f/<ID>`, opens it where it is today, also after it was moved or renamed, and after the sign-in. The ID gives no right. |
 | December 26, 2026 | Server: the owner of a personal space can let a **program account** into the whole space, see it and end it. Only accounts that the operator names in `DRIVE_PROGRAM_ACCOUNTS` can be let in. They cannot let anybody in or empty the trash. |
 | December 26, 2026 | Server: **emptying the trash** of a space now needs the right to delete for good. Before, everybody with the right to edit a whole space could empty its trash. |
 | December 25, 2026 | Web client: **Settings** with files and folders, AI, support and about. An uploaded file whose name exists already now becomes a new version of it, or is kept under a second name or left out, as chosen. The same content is not sent twice. The page says which revision it is, and when the server has a newer one. |
