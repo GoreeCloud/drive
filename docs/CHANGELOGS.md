@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 26, 2026 | New: [Drive as a folder](FOLDER.md) on a computer of yours, with a key of its own that is made there and can be ended alone. |
 | December 26, 2026 | Web client and Android app 0.4.1-dev: Drive has a **new icon**, a box with its cloud on the front and files going in. The browser tab and the header show simpler drawings of it, and home screens get versions for their own shapes. |
 | December 26, 2026 | Takes over the current GoreeCloud UI (917c489e). It can keep AI connections per account on Android, which Drive does not use yet. |
 | December 26, 2026 | Web client: a link to one item also opens what somebody **shares with this person**, down from the shared folder. What the folder is in stays hidden. |
