@@ -34,7 +34,7 @@ export function createPair({$,host}){
     check.type="button";check.setAttribute("role","checkbox");check.setAttribute("aria-checked","false");check.setAttribute("aria-label","Choose "+record.name);check.innerHTML=glyph("check",16);
     if(record.kind==="other")check.dataset.never="";else check.addEventListener("click",pick);
     if(act){view.type="button";view.addEventListener("click",act);}
-    name.dir="auto";name.title=record.name;if(record.modified)when.title=new Date(record.modified).toLocaleString();
+    name.dir="auto";name.title=record.name;host.name(name,record);if(record.modified)when.title=new Date(record.modified).toLocaleString();
     const label=make("span","drive-pane__label");label.append(name);
     if(record.starred){const star=make("span","drive-pane__star");star.innerHTML=glyph("star",17);star.setAttribute("role","img");star.setAttribute("aria-label","Starred");label.append(star);}
     view.append(typeIcon(fileType(record)),label,when,weight);

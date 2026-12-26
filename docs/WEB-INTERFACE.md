@@ -84,6 +84,29 @@ a moment later, and does not know what is written inside files. It answers only
 with what the person may open. What is found is opened through the ordinary
 listing of its folder, which is where rights are checked again.
 
+## Settings
+
+The button beside the account opens them; on a phone they are in the account menu.
+They lie over the files. Back leads out one step at a time. "Find a setting" also
+finds what a setting is called elsewhere.
+
+- **Files and folders:** list or tiles, space between rows, the usual order, folders
+  first, and whether the end of a file name is shown. Only the end of a known kind is
+  left out, and a screen reader still says it. Drive can also ask before something
+  goes to the trash.
+- **When a name exists already** decides what an upload does. As a rule the file
+  becomes a new version of the one that is there, which is kept as an earlier version.
+  It can also be kept under a second name, such as "Plan (2).pdf", or left out. A file
+  up to 32 MB whose SHA-1 is the same as on the server is not sent again.
+- **AI** says that Drive has no AI features yet. It asks for no address and no key.
+- **Support:** a report of a problem, the first steps, answers and known problems. The
+  report is shown before it is saved. It holds what was written and, if wanted, the
+  revision and what the browser calls itself. Drive does not send it yet.
+- **About:** the revision, whether the server has a newer page, what is new, licenses,
+  and whether the server answers.
+
+The other parts of the approved drawings are left out until they work.
+
 ## First use
 
 - A setup guide opens at the first sign-in of an account in a browser: what Drive is,
@@ -92,7 +115,7 @@ listing of its folder, which is where rights are checked again.
 - Then three tips appear, each at its real control and only when that control can be
   used: New, the ⋯ menu, and who can open an item. Using the control answers the tip.
   "No more tips" ends them.
-- Both can be seen again from the menu under the account picture. That changes no
+- Both can be seen again from the settings, under Support. That changes no
   setting and no file.
 - The browser keeps the step and the tips that were seen, for each account under the
   start of a fingerprint. The account is not named, and nothing is sent.
@@ -200,6 +223,7 @@ ends that first. The entries hold only numbers, no names and no identifiers.
 | Session storage | The values one sign-in needs | The answer arrives |
 | Session storage | A mark that this tab was signed in | Sign-out, or the tab closes |
 | Local storage | "Tiles", if chosen | The list is chosen again |
+| Local storage | Settings that differ from the usual ones, for everybody who uses this browser | They are set back |
 | Local storage | Searches the person chose to keep, for each account | They are removed there |
 
 Tokens and files are never stored. After a reload the mark makes Drive open the
@@ -214,8 +238,8 @@ drive inside.
 
 ## Tests
 
-`browser-smoke.mjs`, `details-smoke.mjs`, `pair-smoke.mjs` and `find-smoke.mjs` in
-`apps/web/test` check the page in Chromium with made-up data.
+`browser-smoke.mjs`, `details-smoke.mjs`, `pair-smoke.mjs`,
+`find-smoke.mjs` and `settings-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
 that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real

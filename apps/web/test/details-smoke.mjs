@@ -182,9 +182,10 @@ try{
   await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});await shot("details-dark");await click("lens-access");await shot("trust-dark");
   await cdp("Emulation.setEmulatedMedia",{features:[]});await click("lens-back");await click("lens-close");await until("closed",`!${shown("lens")}`);
 
-  // The setup guide, opened again from the account menu
+  // The setup guide, opened again from the settings
+  const again=async()=>{await click("settings-open");await click("settings-go-support");await click("settings-first");};
   const at='document.getElementById("guide").dataset.at',guideOpen='document.getElementById("guide").open',store='JSON.stringify(Object.keys(localStorage).sort())',before2=await evaluate(store);
-  await screen(1440,900);await evaluate('document.getElementById("account").click()');await click("show-guide");await until("the guide",`${guideOpen}&&${at}==="1"&&document.activeElement.id==="guide-title-1"`);
+  await screen(1440,900);await again();await until("the guide",`${guideOpen}&&${at}==="1"&&document.activeElement.id==="guide-title-1"`);
   const whole='(()=>{const g=document.getElementById("guide"),r=g.getBoundingClientRect(),n=document.getElementById("guide-next").getBoundingClientRect();return [r.x,r.y,r.width===innerWidth,r.height===innerHeight,g.scrollWidth<=g.clientWidth,n.bottom<=innerHeight,[...g.querySelectorAll("button")].filter(b=>b.checkVisibility()).every(b=>{const q=b.getBoundingClientRect();return q.height>=44&&q.width>=44;}),[...g.querySelectorAll("img")].every(i=>i.complete&&i.naturalWidth>0)];})()',fine=[0,0,true,true,true,true,true,true];
   for(const [step,next] of [[1,2],[2,3],[3,4]]){assert.deepEqual(await evaluate(whole),fine,"step "+step);await shot("guide-"+step);await click("guide-next");await until("step "+next,`${at}==="${next}"&&document.activeElement.id==="guide-title-${next}"`);}
   assert.deepEqual(await evaluate(whole),fine);assert.deepEqual(await evaluate(`[${text("guide-next")}.trim(),${text("guide-skip")},${text("guide-count")}]`),["Open Drive","Do this later","Step 4 of 4"]);await shot("guide-4");
@@ -194,22 +195,22 @@ try{
   await evaluate('document.getElementById("guide-tiles").focus()');for(const type of ["keyDown","keyUp"])await cdp("Input.dispatchKeyEvent",{type,key:"ArrowUp",code:"ArrowUp",windowsVirtualKeyCode:38});
   assert.equal(await evaluate(view+'+"|"+document.activeElement.id'),"list|list|guide-list");
   await key("Escape");await until("Escape leads back",`${at}==="1"&&${guideOpen}`);await key("Escape");await until("and out",`!${guideOpen}&&document.activeElement.id==="files-title"`);
-  await screen(390,844,true,2);await evaluate('document.getElementById("account").click()');await click("show-guide");await until("the guide on a phone",guideOpen);await delay(200);
+  await screen(390,844,true,2);await again();await until("the guide on a phone",guideOpen);await delay(200);
   for(let n=1;n<=4;n++){const seen=await evaluate(whole);assert.deepEqual(seen,fine,"phone step "+n);await shot("guide-phone-"+n);if(n<4){await click("guide-next");await until("phone step "+(n+1),`${at}==="${n+1}"`);}}
   await evaluate("history.back()");await until("Back of the phone",`${at}==="3"&&${guideOpen}`);await delay(200);await click("guide-skip");await until("skipped",`!${guideOpen}`);await delay(300);
   assert.equal(await evaluate(text("files-title")),"Kitchen renovation");
-  await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});await screen(1440,900);await evaluate('document.getElementById("account").click()');await click("show-guide");await until("the guide in dark",guideOpen);await delay(200);await shot("guide-dark");await click("guide-skip");await cdp("Emulation.setEmulatedMedia",{features:[]});
+  await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});await screen(1440,900);await again();await until("the guide in dark",guideOpen);await delay(200);await shot("guide-dark");await click("guide-skip");await cdp("Emulation.setEmulatedMedia",{features:[]});
 
   // The tips: at the real control, one at a time, and gone when the control is used
   const tipOpen='document.getElementById("tip").matches(":popover-open")',tipIs=name=>`${tipOpen}&&${text("tip-title")}===${JSON.stringify(name)}`;
   const apart='(()=>{const t=document.getElementById("tip").getBoundingClientRect(),r=document.getElementById("tip-ring").getBoundingClientRect();return [t.x>=0&&t.y>=0&&t.right<=innerWidth&&t.bottom<=innerHeight,t.x>=r.right||t.right<=r.x||t.y>=r.bottom||t.bottom<=r.y];})()';
-  await until("the way is clear",'!document.getElementById("toast").hasAttribute("data-show")');await evaluate('document.getElementById("account").click()');await click("show-tips");
+  await until("the way is clear",'!document.getElementById("toast").hasAttribute("data-show")');await again();await click("guide-skip");
   await until("a tip on New",tipIs("Everything starts here"));await delay(150);assert.deepEqual(await evaluate(apart),[true,true]);assert.equal(await evaluate('document.getElementById("new-button").getAttribute("aria-describedby")'),"tip-text");await shot("tip-new");
   await click("new-button");await until("using it is enough",`!${tipOpen}`);await key("Escape");
   await until("a tip on the dots",tipIs("More for every file"));await delay(150);assert.deepEqual(await evaluate(apart),[true,true]);await shot("tip-more");await click("tip-ok");await until("understood",`!${tipOpen}`);
   await click("lens-toggle");await press("Floor plan.pdf");await until("a tip on who can open it",tipIs("No guessing who sees it"));await delay(400);assert.deepEqual(await evaluate(apart),[true,true]);await shot("tip-access");
   await click("lens-access");await until("the reasons, and no more tips",`${shown("lens-trust")}&&!${tipOpen}`);await delay(700);assert.equal(await evaluate(tipOpen),false);await click("lens-trust-close");
-  await screen(390,844,true,2);await evaluate('document.getElementById("account").click()');await click("show-tips");await until("a tip on a phone",tipIs("Everything starts here"));await delay(150);assert.deepEqual(await evaluate(apart),[true,true]);await click("tip-ok");
+  await screen(390,844,true,2);await again();await click("guide-skip");await until("a tip on a phone",tipIs("Everything starts here"));await delay(150);assert.deepEqual(await evaluate(apart),[true,true]);await click("tip-ok");
   await until("the second on a phone",tipIs("More for every file"));await delay(150);assert.deepEqual(await evaluate(apart),[true,true]);await shot("tip-phone");await click("tip-ok");
   await menu("Floor plan.pdf","details");await until("inside the page of the details",`${tipIs("No guessing who sees it")}&&document.getElementById("lens").contains(document.getElementById("tip"))`);await delay(150);assert.deepEqual(await evaluate(apart),[true,true]);await shot("tip-phone-access");
   await click("tip-off");await until("no more tips",`!${tipOpen}`);await click("lens-leave");await delay(700);assert.equal(await evaluate(tipOpen),false);

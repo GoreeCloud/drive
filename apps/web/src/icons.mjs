@@ -22,6 +22,11 @@ export function fileType(record){
   if(record.kind!=="file")return record.kind==="folder"||record.kind==="space"?record.kind:"other";
   return TYPES.get(extensionOf(record.name))??"file";
 }
+// The end of a name whose kind is known, with its dot, or nothing.
+export function knownEnd(record){
+  const end=record.kind==="file"?extensionOf(record.name):"";
+  return TYPES.has(end)?record.name.slice(-end.length-1):"";
+}
 export const typeLabel=type=>Object.hasOwn(LABELS,type)?LABELS[type]:LABELS.file;
 
 const FOLDER='<path fill="currentColor" d="M2.5 7A2.5 2.5 0 0 1 5 4.5h4.2c.7 0 1.3.3 1.8.8l1 1c.3.3.6.4 1 .4h6A2.5 2.5 0 0 1 21.500 9.200V17A2.500 2.500 0 0 1 19 19.500H5A2.500 2.500 0 0 1 2.500 17z"/><path class="drive-symbol-ink" opacity=".28" d="M2.500 10h19v1.400h-19z"/>';

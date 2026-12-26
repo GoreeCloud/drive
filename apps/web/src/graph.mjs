@@ -716,6 +716,22 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       return upload.start({space:spaceId,parent:itemId,records:currentFolder.records,file,signal,onProgress,invalidate(){currentFolder=null;files.clear();clearContinuity();}});
     });},
     // A new version of a listed file. What it had before stays as an earlier version.
+    // What is in the way of a file in the folder that was read last: nothing ("new"), a file
+    // that can get a new version ("version"), one with the same content already ("same"),
+    // or something else ("blocked"). Only SHA-1 counts as proof of the same content.
+    async uploadPlace(spaceId,itemId,file,signal){return serial(async()=>{
+      if(!writable(spaceId,itemId))fail("denied","Open the destination folder first.");
+      const {records}=currentFolder,taken=name=>records.some(r=>nameKey(r.name)===nameKey(name)),{way,one}=placeFor({kind:"file",name:file.name},records);
+      if(way!=="version"||!this.canReplace(spaceId,itemId,one.id))return {way:way==="new"?"new":"blocked",one,taken};
+      if(one.size===file.size&&file.size>0&&file.size<=MAX_BYTES){
+        const stated=(await folderChecksums(itemId,signal)).get(one.id);uploadGuard(signal);
+        if(stated){
+          let sum=null;try{sum=[...new Uint8Array(await crypto.subtle.digest("SHA-1",await file.arrayBuffer()))].map(b=>b.toString(16).padStart(2,"0")).join("");}catch{fail("invalid","This file could not be read.");}
+          if(sum===stated)return {way:"same",one,taken};
+        }
+      }
+      return {way,one,taken};
+    });},
     canReplace(spaceId,itemId,id){return this.canChange(spaceId,itemId,id)&&!!currentFolder.records.find(r=>r.id===id)?.version;},
     async startReplace(spaceId,itemId,{id,version},file,signal,onProgress){return serial(async()=>{
       if(!this.canReplace(spaceId,itemId,id))fail("denied","Open the folder of this file first.");

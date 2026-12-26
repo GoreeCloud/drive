@@ -10,7 +10,7 @@ import {formatSize,waitForNetwork} from "./transfer.mjs";
 import {fromEntries,fromPicker} from "./folders.mjs";
 import {MAX_FILES,createBatch,remaining,stopBatch,describe,summarize,runBatch} from "./batch.mjs";
 import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSignInResponse,rememberSession,takeSession} from "./signin.mjs";
-import {fileType,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
+import {fileType,knownEnd,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
 import {createPictures,hasPicture} from "./pictures.mjs";
 import {createDetails} from "./details.mjs";
 import {createPair} from "./pair.mjs";
@@ -18,6 +18,8 @@ import {createCompareView} from "./compare-view.mjs";
 import {createRenamer} from "./rename.mjs";
 import {createFinder} from "./finder.mjs";
 import {createGuide} from "./guide.mjs";
+import {createSettings} from "./settings.mjs";
+import {createPrefs,freeName,readBuild} from "./prefs.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
 import {versionName,sameKind,versionDays} from "./versions.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
@@ -83,9 +85,9 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["finder","folder-dialog","rename-dialog","rename-many","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","trash-ask","report-dialog","folder-dialog","rename-dialog","rename-many","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","account-menu"];
-const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":difference.on()?"compare":selecting?"select-bar":undefined);
+const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
 // Back button of a phone closes it instead of leaving the folder or the page.
 function overlayChanged(){
@@ -163,7 +165,8 @@ function workspaceControls(){
   if(selecting)$("new-button").disabled=true;
 }
 function navigationControls(locked){
-  const place=trashOpen?"open-trash":collection?COLLECTIONS[collection].nav:!space?"spaces":space===home?"go-home":space.received?"go-shared":"spaces";
+  if(settings.on())$("settings-open").setAttribute("aria-current","page");else $("settings-open").removeAttribute("aria-current");
+  const place=settings.on()?"":trashOpen?"open-trash":collection?COLLECTIONS[collection].nav:!space?"spaces":space===home?"go-home":space.received?"go-shared":"spaces";
   $("go-home").hidden=!home;$("go-recent").hidden=!home;$("go-starred").hidden=!home;$("go-shared").hidden=!home;$("open-trash").hidden=!trashSpace();
   // Only useful when there is more than the own files and those of others.
   $("spaces").hidden=!!home&&!others;
@@ -190,18 +193,19 @@ async function refreshQuota(){
   try{const quota=await active.readQuota(own.id);if(client===active&&home===own&&quota){home={...own,quota};if(space===own)space=home;showQuota();navigationControls(busy||!!pendingUpload());}}catch{}
 }
 const folderColors=new Map();
-const usualSort=()=>collection==="recent"?"newest":"name";
+const prefs=createPrefs(()=>localStorage);
+const usualSort=()=>collection==="recent"?"newest":prefs.get("sort");
 function resetFilters(){ $("folder-search").value="";$("folder-type").value="all";$("folder-sort").value=usualSort();$("folder-favorites").checked=false; }
 function clearListingSummary(){
   $("folder-count").textContent="";$("folder-empty").hidden=true;$("folder-empty-text").textContent="";$("folder-empty-hint").textContent="";
   $("clear-filters").hidden=true;$("entries-head").hidden=true;
 }
 // On a phone the field leads to the search window; elsewhere it filters the open folder.
-const phone=matchMedia("(max-width:760px)"),searchHint=name=>phone.matches?"Search in Drive":name?"Search in "+name:"Search";
+const phone=matchMedia("(max-width:760px)"),searchHint=name=>phone.matches||settings.on()?"Search in Drive":name?"Search in "+name:"Search";
 let gridView=false;
 try{gridView=localStorage.getItem("drive-view")==="grid";}catch{}
 function showView(){
-  $("entries").dataset.view=gridView?"grid":"list";$("entries").dataset.place=collection??"";$("shared-tabs").hidden=!["shared","sharing"].includes(collection);
+  $("file-panel").dataset.space=prefs.get("space");$("entries").dataset.view=gridView?"grid":"list";$("entries").dataset.place=collection??"";$("shared-tabs").hidden=!["shared","sharing"].includes(collection);
   $("shared-with").setAttribute("aria-pressed",String(collection==="shared"));$("shared-by").setAttribute("aria-pressed",String(collection==="sharing"));$("entries").toggleAttribute("data-selecting",selecting);
   $("view-toggle").innerHTML=glyph(gridView?"list":"grid");
   const label=gridView?"Show as list":"Show as tiles";
@@ -219,7 +223,7 @@ function repaint(){
   if(!renderEntry)return;
   pictures.restart();listNode().replaceChildren();lines.clear();openings.clear();
   const favorites=new Set(inventory.filter(r=>r.starred).map(r=>favoriteKey(space?.id||"",r))),place=space||collection;
-  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||"",colors:folderColors});
+  const visible=organize(inventory,{query:$("folder-search").value,type:$("folder-type").value,sort:$("folder-sort").value,onlyFavorites:$("folder-favorites").checked,favorites,space:space?.id||"",colors:folderColors,foldersFirst:prefs.get("folders")});
   shown=visible;
   // What a filter hides is not chosen any more.
   for(const id of marked)if(!visible.some(r=>r.id===id))marked.delete(id);
@@ -256,7 +260,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   clearDownload();clearSubtree();folderColors.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;clearTrash();closeDialog("folder-dialog");
   for(const id of ["account-menu","new-menu","item-menu"])if($(id).matches(":popover-open"))$(id).hidePopover();
-  difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();finder.reset();
+  difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();finder.reset();settings.reset();closeDialog("trash-ask");closeDialog("report-dialog");
   generation++; client?.close(); client=null; stack=[];space=home=null;others=0;busy=false;views=new Map();at=null;
   $("entries").replaceChildren(); $("files-title").textContent="My files";renderPath();showQuota();showAccount();
   $("file-panel").hidden=true; showEntrance();
@@ -359,7 +363,7 @@ function controls() {
   $("folder-crumbs").querySelectorAll("button").forEach(button=>button.disabled=locked);
   if(pending)for(const id of ["refresh-folder","new-button","subtree-run"])$(id).disabled=true;
   manageControls(locked);selectionControls(locked);
-  difference.controls(locked);details.controls(!!client&&!trashOpen&&!difference.on()&&!!(space||collection)&&!!stackOrList(),locked);
+  difference.controls(locked);details.controls(!!client&&!trashOpen&&!settings.on()&&!difference.on()&&!!(space||collection)&&!!stackOrList(),locked);
   guide.look();
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
@@ -386,7 +390,7 @@ addEventListener("popstate",async event=>{
   if(!client||!at||!target)return;
   if(target.view===at.view){
     at=target;
-    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="guide"){if(guide.back())overlayChanged();}else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="compare")endCompare();else if(open==="select-bar")endSelection();else $(open).hidePopover();}
+    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="guide"){if(guide.back())overlayChanged();}else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="settings"){if(settings.back())overlayChanged();else settings.close(true);}else if(open==="compare")endCompare();else if(open==="select-bar")endSelection();else $(open).hidePopover();}
     if(!open)overlayChanged();
     return;
   }
@@ -420,7 +424,7 @@ async function load(title,fn,render,collectionNext=null) {
     if(current!==generation||client!==active)return;
     $("files-title").textContent=title;render(records);
     status(count(records.length,"item")+" in "+title,"info",true);
-    titleNode().focus({preventScroll:true});toTop();return true;
+    if(!settings.on()){titleNode().focus({preventScroll:true});toTop();}return true;
   } catch(error) {
     if(current!==generation||client!==active)return;
     if(error.code==="session"){endSession();return;}
@@ -429,13 +433,19 @@ async function load(title,fn,render,collectionNext=null) {
     if(current===generation&&client===active){busy=false;controls();}
   }
 }
+// Without the end of a known kind of file, if the person wants that. The symbol tells the
+// kind, a screen reader still says all of it, and an unknown end always stays.
+function showName(node,record){
+  const end=prefs.get("ends")?"":knownEnd(record);if(!end)return;
+  const rest=document.createElement("span");rest.className="drive-hidden";rest.textContent=end;node.replaceChildren(record.name.slice(0,-end.length),rest);node.title=record.name;
+}
 function openPart(record,action,when,size=""){
   const open=document.createElement(action?"button":"div");open.className="drive-open";
   if(action){open.type="button";open.addEventListener("click",action);}
   const parts=[["drive-name",record.name],["drive-when",when],["drive-size",size]].map(([name,text])=>{
     const part=document.createElement("span");part.className=name;part.textContent=text;return part;
   });
-  parts[0].dir="auto";open.append(typeIcon(fileType(record)),...parts);return open;
+  parts[0].dir="auto";if(record.kind==="file")showName(parts[0],record);open.append(typeIcon(fileType(record)),...parts);return open;
 }
 function entryLine(...parts){const line=document.createElement("div");line.className="drive-entry";line.setAttribute("role","listitem");line.append(...parts);return line;}
 function row(record,action) {
@@ -608,10 +618,10 @@ $("select-move").addEventListener("click",()=>{
   dropSelection();repaint();$("move-panel").scrollIntoView({block:"nearest"});$("move-cancel").focus();
 });
 $("select-delete").addEventListener("click",()=>{
-  const ids=chosen().map(r=>r.id);if(!ids.length)return;
-  changeMany("Moving to trash",space?.received?"moved to the trash of "+space.name:"moved to trash",async(c,s,f,tell)=>{
+  const records=chosen(),ids=records.map(r=>r.id);if(!ids.length)return;
+  askTrash(records,()=>changeMany("Moving to trash",space?.received?"moved to the trash of "+space.name:"moved to trash",async(c,s,f,tell)=>{
     const result=await c.deleteItems(s,f,ids,undefined,tell);leave(ids.filter(id=>!result.left.some(i=>i.id===id)));return result;
-  });
+  }));
 });
 $("select-download").addEventListener("click",()=>downloadTogether(chosen()));
 function dropBundleUrl(){if(bundleUrl)URL.revokeObjectURL(bundleUrl);bundleUrl=null;}
@@ -693,7 +703,7 @@ function openMenu(button,record,action,event){
     versions:client?.canListVersions(spaceOf(record),record.id)&&(()=>openVersions(record)),
     share:client?.canShare(spaceOf(record),record.id)&&(()=>openShare(record)),details:button.closest("#lens")?null:()=>details.open(record),
     show:collection&&collection!=="shared"&&(()=>openCollected(record,false)),select:!pair.on()&&maySelect()&&(()=>startSelection(record)),
-    delete:changeable&&(()=>runChange("Moving to trash…",async(c,s,f)=>{await c.deleteItem(s,f,record.id);leave([record.id]);return trashText(record.name);})),
+    delete:changeable&&(()=>askTrash([record],()=>runChange("Moving to trash…",async(c,s,f)=>{await c.deleteItem(s,f,record.id);leave([record.id]);return trashText(record.name);}))),
   };
   $("item-menu-name").textContent=record.name;
   $("item-star").textContent=record.starred?"Remove star":"Star";
@@ -926,7 +936,7 @@ function sendItems(way,from,to,name){
 }
 const pair=createPair({$,host:{
   toggle:()=>togglePair(),fits:()=>{if(client)controls();},wake:()=>{if(!marked.size)changeSides();},
-  sorted:records=>organize(records,{query:"",type:"all",sort:"name",onlyFavorites:false,favorites:new Set(),space:"",colors:folderColors}),
+  name:showName,sorted:records=>organize(records,{query:"",type:"all",foldersFirst:prefs.get("folders"),sort:prefs.get("sort"),onlyFavorites:false,favorites:new Set(),space:"",colors:folderColors}),
   up:index=>navigateAncestor(index),
   restUp(index){
     const {rest}=pair;if(busy)return;
@@ -1250,6 +1260,7 @@ const details=createDetails({$,host:{
 // The search window. What it finds is opened in its folder.
 async function openFound(record){
   if(busy||!client||pendingUpload())return null;
+  settings.close();
   const inside=record.kind==="folder",listed=()=>inventory.find(r=>r.id===record.id)??null;
   if(!record.shared)return await openCollected(record,inside)?inside?record:listed():null;
   const active=client,current=++generation,still=()=>current===generation&&client===active,back={space,stack:[...stack],collection};
@@ -1280,21 +1291,52 @@ const finder=createFinder({$,store:()=>localStorage,host:{
   who:r=>afterFound({...r,kind:"file"},found=>details.open(found,"trust")),
 }});
 const openFinder=(text="")=>{if(client&&!$("file-panel").hidden&&!busy&&!pendingUpload()&&!DIALOGS.some(id=>$(id).open)&&!guide.isOpen())finder.open(text);};
+// The settings lie over the files, which stay as they are behind them.
+let build={revision:"unknown",built:null};
+const readJSON=async path=>{try{const r=await fetch(path,{credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});return r.ok?readBuild(await r.json()):null;}catch{return null;}};
+const settings=createSettings({$,prefs,build:{get revision(){return build.revision;},get built(){return build.built;}},host:{
+  tiles:()=>gridView,setTiles,versionDays,openDialog,save:saveBlob,toTop,moved:()=>overlayChanged(),newest:()=>readJSON("./build.json"),reload:()=>location.reload(),
+  shell(on){$("file-panel").toggleAttribute("data-settings",on);$("folder-search").placeholder=searchHint(space||collection?$("files-title").textContent:"");controls();overlayChanged();},
+  changed(name){if(["sort","folders","ends","space"].includes(name)){if(name==="sort")$("folder-sort").value=usualSort();if(renderEntry&&!busy)repaint();else showView();}},
+  firstSteps:()=>guide.replay(),
+  async serverWorks(){const active=client;try{return !!active&&!!home&&!!await active.readQuota(home.id);}catch(error){if(error.code==="session"&&client===active)endSession();return false;}},
+}});
+import("./build-info.mjs").then(m=>{build=readBuild(m.default)??build;},()=>{});
+function openSettings(){
+  if(!client||settings.on()||guide.isOpen())return;
+  if(selecting){dropSelection();if(renderEntry&&!busy)redraw();}
+  if(pair.on()){if(busy)return;dropPair();renderPath();if(renderEntry)repaint();}
+  if(details.over())details.close();
+  settings.open();
+}
+$("settings-open").addEventListener("click",()=>settings.on()?settings.close(true):openSettings());
+$("account-settings").addEventListener("click",()=>{$("account-menu").hidePopover();openSettings();});
+// Whatever leads to files leads out of the settings.
+for(const box of [document.querySelector(".drive-side"),$("new-menu")])box.addEventListener("click",event=>{if(settings.on()&&event.target.closest("button"))settings.close();},true);
 if(/^(Mac|iP)/.test(navigator.platform))$("find-key").textContent="⌘ K";
 $("find-open").addEventListener("click",()=>openFinder());
-$("folder-search").addEventListener("click",()=>{if(phone.matches){$("folder-search").blur();openFinder();}});
+$("folder-search").addEventListener("click",()=>{if(phone.matches||settings.on()){$("folder-search").blur();openFinder();}});
+$("folder-search").addEventListener("input",event=>{if(settings.on()){event.stopImmediatePropagation();const text=$("folder-search").value;$("folder-search").value="";openFinder(text);}},true);
 addEventListener("keydown",event=>{
   if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==="k"&&client){event.preventDefault();openFinder();}
 });
 // The setup guide and the tips.
 const guide=createGuide({$,store:()=>localStorage,host:{
   named:key=>finder.owner(key),tiles:()=>gridView,setTiles,still:subject=>account?.subject===subject,overlay:()=>overlayChanged(),
-  calm:()=>!!client&&!busy&&!pendingUpload()&&!selecting&&!pair.on()&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!$("toast").hasAttribute("data-show"),
+  calm:()=>!!client&&!settings.on()&&!busy&&!pendingUpload()&&!selecting&&!pair.on()&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!$("toast").hasAttribute("data-show"),
   focus:()=>{if(!$("file-panel").hidden)titleNode().focus({preventScroll:true});},
   choose:folder=>{if(!busy&&!pendingUpload()&&client?.canUpload(space?.id,stack.at(-1)?.id))$(folder?"upload-folder":"upload-file").click();else status("Open one of your folders first, then use New.");},
 }});
-$("show-guide").addEventListener("click",()=>{$("account-menu").hidePopover();guide.replayGuide();});
-$("show-tips").addEventListener("click",()=>{$("account-menu").hidePopover();guide.replayTips();});
+// Asks first, if the person wants that. Nothing is lost either way.
+let asked=null;
+function askTrash(records,run){
+  if(!prefs.get("ask")){run();return;}
+  asked=run;$("ask-title").textContent=records.length===1?"Move “"+records[0].name+"” to the trash?":"Move "+records.length.toLocaleString()+" items to the trash?";
+  $("ask-text").textContent=(records.length>1?someNames(records)+". ":"")+(space?.received?"It goes to the trash of "+space.name+". Only they can bring it back.":"You can bring "+(records.length===1?"it":"them")+" back from there.");
+  openDialog("trash-ask");$("ask-run").focus();
+}
+$("ask-run").addEventListener("click",()=>{const run=asked;asked=null;closeDialog("trash-ask");run?.();});
+$("trash-ask").addEventListener("close",()=>{asked=null;});
 // The list behind the dialog still shows the file as it was.
 function reloadAfter(last){if(last?.changed&&!busy&&client){if(collection)showCollection(collection);else if(space)showFolder();}}
 $("versions-dialog").addEventListener("close",()=>{const last=versions;versions=null;$("versions-list").replaceChildren();last?.stop.abort();reloadAfter(last);});
@@ -1523,7 +1565,16 @@ async function performUpload(mode){
   if(mode!=="cancel")uploadController=controller;
   keepAwake(true);controls();$("upload-status").textContent=mode==="cancel"?"Cancelling upload…":"Preparing upload…";
   let sending=null,result="finished",problem="";
-  const tell=done=>{if(done.replaced)queue.text="New version uploaded: "+done.name+"."+({yes:" The earlier one is kept.",changed:" The file was changed in the meantime; that content is kept as an earlier version."}[done.kept]??"");};
+  const tell=done=>{if(!done?.replaced)return null;if(total===1)queue.text="New version uploaded: "+done.name+"."+({yes:" The earlier one is kept.",changed:" The file was changed in the meantime; that content is kept as an earlier version."}[done.kept]??"");return {how:"version"};};
+  // The name can be taken. The person chose in the settings what happens then.
+  async function sendFile(file,target){
+    const {way,one,taken}=await active.uploadPlace(selected.id,target,file,signal),same=prefs.get("same");
+    if(way==="same")return {how:"same"};
+    if(way==="version"&&same==="version")return tell(await active.startReplace(selected.id,target,{id:one.id,version:one.version},file,signal,progress));
+    if(way!=="new"&&same==="skip")throw Object.assign(new Error("Left out: this name is already there."),{code:"conflict"});
+    const free=way!=="new"&&same==="both"?freeName(file.name,taken):null;
+    await active.startUpload(selected.id,target,free?new File([file],free,{type:file.type}):file,signal,progress);return free?{how:"both",as:free}:null;
+  }
   const progress=p=>{
     if(!still())return;
     uploadControls();if(sending)updateBatch(sending,p);
@@ -1536,7 +1587,7 @@ async function performUpload(mode){
       stopBatch(queue);
     }else result=await runBatch(queue,{signal,pending:active.uploadState,
       open:folders=>active.openPath(selected.id,folder.id,folders,queue.known,signal),
-      start:async(file,target)=>queue.replace?tell(await active.startReplace(selected.id,target,queue.replace,file,signal,progress)):active.startUpload(selected.id,target,file,signal,progress),
+      start:async(file,target)=>queue.replace?tell(await active.startReplace(selected.id,target,queue.replace,file,signal,progress)):sendFile(file,target),
       resume:async()=>tell(await active.resumeUpload(signal,progress)),
       retryWait:ms=>waitForNetwork(ms,signal),
       onChange(item){
