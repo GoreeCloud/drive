@@ -9,6 +9,8 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 26, 2026 | Server: the owner of a personal space can let a **program account** into the whole space, see it and end it. Only accounts that the operator names in `DRIVE_PROGRAM_ACCOUNTS` can be let in. They cannot let anybody in or empty the trash. |
+| December 26, 2026 | Server: **emptying the trash** of a space now needs the right to delete for good. Before, everybody with the right to edit a whole space could empty its trash. |
 | December 25, 2026 | Web client: **Settings** with files and folders, AI, support and about. An uploaded file whose name exists already now becomes a new version of it, or is kept under a second name or left out, as chosen. The same content is not sent twice. The page says which revision it is, and when the server has a newer one. |
 | December 25, 2026 | Web client: a list, a search or a star no longer fails when the network changes at that moment. Chromium drops all requests of a secure connection then; it was also why single requests were lost in the rehearsal. |
 | December 25, 2026 | Web client: a **search window** (Ctrl+K) that finds names in all of Drive and in what others share, by words, type, date and folder. It opens the result, shares it or shows who can open it. Searches can be kept in this browser. It cannot look inside files yet. |

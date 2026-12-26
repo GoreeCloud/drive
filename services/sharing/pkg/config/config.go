@@ -33,6 +33,7 @@ type Config struct {
 	EnableExpiredSharesCleanup     bool                 `yaml:"enable_expired_shares_cleanup"`
 	PasswordPolicy                 PasswordPolicy       `yaml:"password_policy"`
 	DisableNewUserShares           bool                 `yaml:"disable_new_user_shares" env:"OC_DISABLE_NEW_USER_SHARES" desc:"Reject the creation of new user and group shares. Existing shares keep working. Adding members to spaces is not affected." introductionVersion:"9.3.0"`
+	ProgramAccounts                []string             `yaml:"program_accounts" env:"DRIVE_PROGRAM_ACCOUNTS" desc:"A list of account IDs. The owner of a personal space may let these accounts, and nobody else, into the whole space. They can not let anybody in and can not purge the trash. Meant for programs of the owner. Separate several IDs by comma." introductionVersion:"9.3.0"`
 	DisableNewPublicLinks          bool                 `yaml:"disable_new_public_links" env:"OC_DISABLE_NEW_PUBLIC_LINKS" desc:"Reject the creation of new public links and turning internal links into public links. Internal links and existing public links keep working." introductionVersion:"9.3.0"`
 
 	Context context.Context `yaml:"-"`

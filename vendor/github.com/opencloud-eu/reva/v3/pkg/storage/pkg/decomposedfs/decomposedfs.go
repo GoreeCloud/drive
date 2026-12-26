@@ -1355,7 +1355,7 @@ func (fs *Decomposedfs) EmptyRecycle(ctx context.Context, space *provider.Refere
 	switch {
 	case err != nil:
 		return err
-	case !rp.ListRecycle && !rp.PurgeRecycle:
+	case !rp.PurgeRecycle: // seeing the trash is not enough to delete it for good
 		if rp.Stat {
 			return errtypes.PermissionDenied(spaceID)
 		}

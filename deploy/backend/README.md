@@ -99,6 +99,25 @@ they take up space which is not part of `DRIVE_SPACE_BYTES`.
 
 - A backup made before still has the version.
 
+## Programs in a whole space
+
+A backup, a script or an assistant of yours can work in your whole personal space,
+with an account of its own at your identity provider. By default nobody can be let
+into a personal space.
+
+1. Let the program sign in once, so that it gets an account. `GET /graph/v1.0/me` with
+   its token names the ID.
+2. Put the ID into `DRIVE_PROGRAM_ACCOUNTS` and start the backend again.
+3. As the owner of the space, send `POST /graph/v1beta1/drives/{space}/root/invite` with
+   that ID and the role for a space, "Can view" or "Can edit".
+
+- The program can read, change, move and delete, and see and restore the trash.
+- It cannot let anybody in, change its own rights, or empty the trash.
+- The owner sees it with `GET .../root/permissions` and ends it with
+  `DELETE .../root/permissions/{id}`. It is out at once.
+- Taking the ID out of the list lets no new access begin. It does not end one that exists.
+- Keep a space that programs can open free of everything they are not meant to read.
+
 ## Upgrade
 
 Routes belong to the version. After building a newer image, create them again

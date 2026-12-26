@@ -53,6 +53,9 @@ var services = []string{
 // versionDays is the only admitted rule for deleting earlier versions of files.
 var versionDays = regexp.MustCompile(`^[1-9][0-9]{0,3}d$`)
 
+// accountID is the form of the account IDs which Drive gives out.
+var accountID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
 // unprotected lists the only routes that may be reached without authentication.
 var unprotected = []string{
 	"/ocs/v[12].php/config",
@@ -165,6 +168,12 @@ func Check(run *occfg.Config, proxy *config.Config) []string {
 	refuse(run.Commons != nil && run.Commons.EnableGuestLinks, "OC_ENABLE_GUEST_LINKS: must be false, the auth-guest service is not selected")
 
 	refuse(run.Sharing == nil || !run.Sharing.DisableNewPublicLinks, "OC_DISABLE_NEW_PUBLIC_LINKS: must be true, the storage-publiclink service is not selected")
+
+	if run.Sharing != nil {
+		for _, id := range run.Sharing.ProgramAccounts {
+			refuse(!accountID.MatchString(id), "DRIVE_PROGRAM_ACCOUNTS: only full account IDs are allowed")
+		}
+	}
 
 	if run.StorageUsers == nil {
 		refuse(true, "versions: the configuration of the storage-users service is missing")

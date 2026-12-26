@@ -26,7 +26,7 @@ func main() {
 		fail(runProvider(*dir, *host, *web))
 	case "probe":
 		base := fs.String("base", "http://backend:9200", "backend origin inside the isolated network")
-		phase := fs.String("phase", "seed", "seed writes and checks synthetic data, verify checks data seeded earlier")
+		phase := fs.String("phase", "seed", "seed writes and checks synthetic data, verify checks data seeded earlier, program checks a program account in a whole space")
 		_ = fs.Parse(os.Args[2:])
 		fail(runProbe(*dir, *base, *phase))
 	default:

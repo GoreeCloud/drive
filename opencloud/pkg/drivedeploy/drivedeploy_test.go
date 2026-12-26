@@ -24,6 +24,7 @@ func valid() (*occfg.Config, *config.Config) {
 	run.OpenCloudURL = "https://drive.example.test"
 	run.Runtime.Services = Services()
 	run.Sharing.DisableNewPublicLinks = true
+	run.Sharing.ProgramAccounts = []string{"0b1c2d3e-0000-4000-8000-0123456789ab"}
 	run.WebDAV.Thumbnails.CacheBackend = "memory"
 	run.Thumbnails.Thumbnail.MaxConcurrentRequests = 2
 	run.Thumbnails.Thumbnail.MaxAnimationFrames = 1
@@ -81,6 +82,8 @@ func TestCheckRefusesEachWeakening(t *testing.T) {
 		"misspelled service": {func(r run, _ proxy) { r.Runtime.Services[0] = "app-registy" }, `"app-registy" is not part`},
 		"built-in provider":  {func(r run, _ proxy) { r.Runtime.Services = append(r.Runtime.Services, "idp") }, `"idp" is not part`},
 		"guest links":        {func(r run, _ proxy) { r.Commons.EnableGuestLinks = true }, "OC_ENABLE_GUEST_LINKS"},
+		"program by name":    {func(r run, _ proxy) { r.Sharing.ProgramAccounts = []string{"somebody"} }, "DRIVE_PROGRAM_ACCOUNTS"},
+		"every program":      {func(r run, _ proxy) { r.Sharing.ProgramAccounts = []string{""} }, "DRIVE_PROGRAM_ACCOUNTS"},
 		"public links":       {func(r run, _ proxy) { r.Sharing.DisableNewPublicLinks = false }, "OC_DISABLE_NEW_PUBLIC_LINKS"},
 		"other idp route": {func(_ run, p proxy) {
 			p.Policies[0].Routes = append(p.Policies[0].Routes, config.Route{Endpoint: "/konnect/", Service: "eu.opencloud.web.idp", Unprotected: true})
