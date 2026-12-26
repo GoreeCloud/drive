@@ -60,6 +60,9 @@ services:
       # Days until an earlier version of a file is deleted, counted from the day on
       # which its content was replaced. Empty keeps all of them.
       STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY: ${DRIVE_VERSION_DAYS:+${DRIVE_VERSION_DAYS}d}
+      # Accounts of programs that the owner of a space may let into the whole space.
+      # Nobody else can be let in. Empty: no account at all.
+      DRIVE_PROGRAM_ACCOUNTS: ${DRIVE_PROGRAM_ACCOUNTS:-}
       # Small previews of pictures. They are kept in memory only, at most 128 MiB.
       WEBDAV_THUMBNAILS_CACHE_BACKEND: memory
       THUMBNAILS_MAX_CONCURRENT_REQUESTS: "2"

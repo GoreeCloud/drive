@@ -41,6 +41,7 @@ func SharingConfigFromStruct(cfg *config.Config, logger log.Logger) (map[string]
 				"usershareprovider": map[string]any{
 					"driver":                  cfg.UserSharingDriver,
 					"disable_new_user_shares": cfg.DisableNewUserShares,
+					"program_accounts":        cfg.ProgramAccounts,
 					"drivers": map[string]any{
 						"json": map[string]any{
 							"file":         cfg.UserSharingDrivers.JSON.File,

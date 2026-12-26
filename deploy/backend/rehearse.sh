@@ -79,6 +79,7 @@ refused "previews on the disk" -e WEBDAV_THUMBNAILS_CACHE_BACKEND=file
 refused "unlimited previews" -e THUMBNAILS_MAX_CONCURRENT_REQUESTS=0
 refused "versions deleted at once" -e STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY=0d
 refused "a rule by number of versions" -e STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY=3
+refused "a program named by something else than its account" -e DRIVE_PROGRAM_ACCOUNTS=somebody
 refused "public links" -e OC_DISABLE_NEW_PUBLIC_LINKS=false
 
 step "start and seed"
@@ -134,6 +135,13 @@ volumes "" :ro 'sha256sum -c /archive/drive.tar.sha256 && tar --xattrs --xattrs-
 compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase verify
 browser recovered
+
+step "a program in a whole space"
+DRIVE_PROGRAM_ACCOUNTS="$(docker cp "$(compose ps -q provider):/fixture/state.json" - | tar -xO | sed -nE 's/.*"BobID":"([0-9a-f-]{36})".*/\1/p')"
+[[ -n "$DRIVE_PROGRAM_ACCOUNTS" ]] || die "the account of the program is unknown"
+export DRIVE_PROGRAM_ACCOUNTS
+compose up -d --no-build --wait backend
+compose --profile probe run --rm -T probe probe --phase program
 
 step "logs"
 logs="$(compose logs --no-color backend web)"

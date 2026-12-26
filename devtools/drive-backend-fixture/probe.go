@@ -20,7 +20,11 @@ import (
 
 const (
 	viewerRole = "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"
-	denied     = "denied"
+	// Roles for a whole space.
+	viewerSpaceRole = "a8d5fe5e-96e3-418d-825b-534dbdf22b99"
+	spaceEditorRole = "58c63c02-1d89-4572-916a-870abc5a1b7d"
+	managerRole     = "312c0871-5ef7-4b3a-85b6-0e4074c64049"
+	denied          = "denied"
 )
 
 type probe struct {
@@ -56,6 +60,8 @@ func runProbe(dir, base, phase string) error {
 	case "verify":
 		p.refusals()
 		p.persisted()
+	case "program":
+		p.program()
 	default:
 		return fmt.Errorf("unknown phase %q", phase)
 	}
@@ -237,6 +243,10 @@ func (p *probe) storage() {
 		p.status("revoked viewer is refused", p.do("bob", "GET", shared, nil), 403, 404)
 	}
 
+	// Without a configured program account nobody gets into a whole personal space.
+	r = p.do("alice", "POST", root(aliceDrive)+"/invite", member(bobID, spaceEditorRole), "Content-Type", "application/json")
+	p.check("nobody is let into a whole personal space", r.status >= 400 && r.status < 500, r)
+
 	// Public links are not part of the selection.
 	r = p.do("alice", "POST", item+"/createLink", []byte(`{"type":"view","password":"Fixture-0-only"}`), "Content-Type", "application/json")
 	p.check("public link creation refused", r.status >= 400 && r.status < 500, r)
@@ -324,6 +334,60 @@ func (p *probe) isolated(aliceDrive, report string) {
 	p.check("bob does not see alice's space", r.status == 200 && !bytes.Contains(r.body, []byte(aliceDrive)), r)
 	r = p.do("alice", "GET", report, nil)
 	p.check("alice's file is unchanged", r.status == 200 && bytes.Equal(r.body, content()), r)
+}
+
+func root(drive string) string { return "/graph/v1beta1/drives/" + url.PathEscape(drive) + "/root" }
+
+func member(id, role string) []byte {
+	return fmt.Appendf(nil, `{"recipients":[{"objectId":%q,"@libre.graph.recipient.type":"user"}],"roles":[%q]}`, id, role)
+}
+
+// program runs with bob configured as a program account: alice lets him into her whole
+// space and ends that again. He works there, but can not let anybody in and can not
+// delete for good.
+func (p *probe) program() {
+	aliceID, drive, err := p.identity("alice")
+	bobID, own, bobErr := p.identity("bob")
+	p.check("both accounts are available", err == nil && bobErr == nil, response{body: fmt.Append(nil, err, bobErr)})
+	report, trash, kind := dav(drive, "/folder/report.txt"), "/dav/spaces/trash-bin/"+url.PathEscape(drive), []string{"Content-Type", "application/json"}
+	p.isolated(drive, report)
+	refused := func(name string, r response) { p.check(name, r.status >= 400 && r.status < 500, r) }
+	refused("the program cannot let itself in", p.do("bob", "POST", root(drive)+"/invite", member(bobID, spaceEditorRole), kind...))
+	refused("the program cannot become a manager", p.do("alice", "POST", root(drive)+"/invite", member(bobID, managerRole), kind...))
+	refused("another person is not let into the program's space", p.do("bob", "POST", root(own)+"/invite", member(aliceID, spaceEditorRole), kind...))
+	r := p.do("alice", "POST", root(drive)+"/invite", member(bobID, spaceEditorRole), kind...)
+	var granted struct{ Value []struct{ ID string } }
+	_ = json.Unmarshal(r.body, &granted)
+	p.check("alice lets the program into her whole space", r.status == 200 && len(granted.Value) == 1, r)
+	if len(granted.Value) != 1 {
+		return
+	}
+	r = p.do("alice", "GET", root(drive)+"/permissions", nil)
+	p.check("alice sees who can open it", r.status == 200 && bytes.Contains(r.body, []byte(bobID)), r)
+
+	r = p.do("bob", "GET", report, nil)
+	p.check("the program reads", r.status == 200 && bytes.Equal(r.body, content()), r)
+	p.status("the program lists the top", p.do("bob", "PROPFIND", dav(drive, "/"), nil, "Depth", "1"), 207)
+	p.status("the program creates a file at the top", p.do("bob", "PUT", dav(drive, "/program.txt"), []byte("one")), 201)
+	r = p.download("bob", dav(drive, "/program.txt"))
+	p.check("the program reads its file", r.status == 200 && string(r.body) == "one", r)
+	p.status("the program creates a folder at the top", p.do("bob", "MKCOL", dav(drive, "/program"), nil), 201)
+	p.status("the program moves", p.do("bob", "MOVE", dav(drive, "/program.txt"), nil, "Destination", "https://"+driveHost+dav(drive, "/program/moved.txt"), "Overwrite", "F"), 201)
+	p.status("the program deletes", p.do("bob", "DELETE", dav(drive, "/program"), nil), 204)
+
+	refused("the program cannot let anybody in", p.do("bob", "POST", root(drive)+"/invite", member(bobID, viewerSpaceRole), kind...))
+	refused("the program cannot change its rights", p.do("bob", "PATCH", root(drive)+"/permissions/"+url.PathEscape(granted.Value[0].ID), fmt.Appendf(nil, `{"roles":[%q]}`, managerRole), kind...))
+	refused("alice cannot make it a manager later", p.do("alice", "PATCH", root(drive)+"/permissions/"+url.PathEscape(granted.Value[0].ID), fmt.Appendf(nil, `{"roles":[%q]}`, managerRole), kind...))
+	refused("the program cannot empty the trash", p.do("bob", "DELETE", trash, nil))
+	r = p.do("alice", "PROPFIND", trash, nil, "Depth", "1")
+	p.check("alice finds the deleted folder in her trash", r.status == 207 && bytes.Contains(r.body, []byte("program")), r)
+
+	p.status("alice ends the access", p.do("alice", "DELETE", root(drive)+"/permissions/"+url.PathEscape(granted.Value[0].ID), nil), 204)
+	p.isolated(drive, report)
+	r = p.do("alice", "GET", root(drive)+"/permissions", nil)
+	p.check("alice sees that nobody else can open it", r.status == 200 && !bytes.Contains(r.body, []byte(bobID)), r)
+	p.status("alice still changes her space", p.do("alice", "PUT", dav(drive, "/after.txt"), []byte("x")), 201)
+	p.status("alice empties her trash", p.do("alice", "DELETE", trash, nil), 204)
 }
 
 func (p *probe) persisted() {

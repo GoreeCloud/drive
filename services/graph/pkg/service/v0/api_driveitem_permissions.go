@@ -507,6 +507,11 @@ func createShareRequestToMail(mail string, info *storageprovider.ResourceInfo, c
 	}
 }
 
+// hasMembers tells whether accounts can be let into a whole space of this type.
+func hasMembers(space *storageprovider.StorageSpace) bool {
+	return space.GetSpaceType() == _spaceTypeProject || space.GetSpaceType() == _spaceTypePersonal
+}
+
 // SpaceRootInvite handles invitation request on project spaces
 func (s DriveItemPermissionsService) SpaceRootInvite(ctx context.Context, driveID *storageprovider.ResourceId, invite libregraph.DriveItemInvite) (_ libregraph.Permission, err error) {
 	ctx, span := s.tp.Tracer(_tracerName).Start(ctx, "SpaceRootInvite")
@@ -526,7 +531,8 @@ func (s DriveItemPermissionsService) SpaceRootInvite(ctx context.Context, driveI
 		return libregraph.Permission{}, spaceErr
 	}
 
-	if space.SpaceType != _spaceTypeProject {
+	// who may be let into a personal space is decided by the share provider
+	if !hasMembers(space) {
 		spaceTypeErr := errorcode.New(errorcode.InvalidRequest, "unsupported space type")
 		logger.Debug().Err(spaceTypeErr).Str(_logKeyDriveID, storagespace.FormatResourceID(driveID)).Str(_logKeySpaceType, space.GetSpaceType()).Msg("unsupported space type")
 		return libregraph.Permission{}, spaceTypeErr
@@ -799,7 +805,7 @@ func (s DriveItemPermissionsService) DeleteSpaceRootPermission(ctx context.Conte
 		return spaceErr
 	}
 
-	if space.SpaceType != _spaceTypeProject {
+	if !hasMembers(space) {
 		spaceTypeErr := errorcode.New(errorcode.InvalidRequest, "unsupported space type")
 		logger.Debug().Err(spaceTypeErr).Str(_logKeyDriveID, storagespace.FormatResourceID(driveID)).Str(_logKeyPermissionID, permissionID).Str(_logKeySpaceType, space.GetSpaceType()).Msg("unsupported space type")
 		return spaceTypeErr
@@ -945,7 +951,7 @@ func (s DriveItemPermissionsService) GetSpaceRootPermission(ctx context.Context,
 		return libregraph.Permission{}, spaceErr
 	}
 
-	if space.GetSpaceType() != _spaceTypeProject {
+	if !hasMembers(space) {
 		spaceTypeErr := errorcode.New(errorcode.InvalidRequest, "unsupported space type")
 		logger.Debug().Err(spaceTypeErr).Str(_logKeyDriveID, storagespace.FormatResourceID(driveID)).Str(_logKeyPermissionID, permissionID).Str(_logKeySpaceType, space.GetSpaceType()).Msg("unsupported space type")
 		return libregraph.Permission{}, spaceTypeErr

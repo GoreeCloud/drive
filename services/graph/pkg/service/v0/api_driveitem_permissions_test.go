@@ -416,14 +416,14 @@ var _ = Describe("DriveItemPermissionsService", func() {
 			_, err := s.ListSpaceRootPermissions(ctx, &provider.ResourceId{StorageId: "1", SpaceId: "2"}, svc.ListPermissionsQueryOptions{})
 			return err
 		}, map[string]string{"driveID": "1$2"}),
-		Entry("DeleteSpaceRootPermission", "personal", func(s svc.DriveItemPermissionsService) error {
+		Entry("DeleteSpaceRootPermission", "mountpoint", func(s svc.DriveItemPermissionsService) error {
 			return s.DeleteSpaceRootPermission(ctx, &provider.ResourceId{StorageId: "1", SpaceId: "2"}, "permissionid")
 		}, map[string]string{"driveID": "1$2", "permissionID": "permissionid"}),
 		Entry("UpdateSpaceRootPermission", "personal", func(s svc.DriveItemPermissionsService) error {
 			_, err := s.UpdateSpaceRootPermission(ctx, &provider.ResourceId{StorageId: "1", SpaceId: "2"}, "permissionid", libregraph.Permission{})
 			return err
 		}, map[string]string{"driveID": "1$2", "permissionID": "permissionid"}),
-		Entry("GetSpaceRootPermission", "personal", func(s svc.DriveItemPermissionsService) error {
+		Entry("GetSpaceRootPermission", "mountpoint", func(s svc.DriveItemPermissionsService) error {
 			_, err := s.GetSpaceRootPermission(ctx, &provider.ResourceId{StorageId: "1", SpaceId: "2"}, "permissionid")
 			return err
 		}, map[string]string{"driveID": "1$2", "permissionID": "permissionid"}),
@@ -1361,20 +1361,22 @@ var _ = Describe("DriveItemPermissionsService", func() {
 			Expect(child.Parent().SpanID()).To(Equal(parent.SpanID()))
 			Expect(child.SpanContext().TraceID()).To(Equal(parent.TraceID()))
 		})
-		It("rejects to add a user to a personal space", func() {
+		It("leaves the decision about members of a personal space to the share provider", func() {
+			listSpacesResponse.StorageSpaces[0].SpaceType = "personal"
+			listSpacesResponse.StorageSpaces[0].Root = &provider.ResourceId{StorageId: "1", SpaceId: "2", OpaqueId: "2"}
 			gatewayClient.On("ListStorageSpaces", mock.Anything, mock.Anything).Return(listSpacesResponse, nil)
+			statResponse.Info.Id = listSpacesResponse.StorageSpaces[0].Root
+			statResponse.Info.Space = listSpacesResponse.StorageSpaces[0]
+			gatewayClient.On("Stat", mock.Anything, mock.Anything).Return(statResponse, nil)
+			gatewayClient.On("GetUser", mock.Anything, mock.Anything).Return(getUserResponse, nil)
+			gatewayClient.On("CreateShare", mock.Anything, mock.Anything).Return(&collaboration.CreateShareResponse{Status: status.NewInvalid(ctx, "space type is not eligible for sharing")}, nil)
 			driveItemInvite.Recipients = []libregraph.DriveRecipient{
 				{ObjectId: libregraph.PtrString("1"), LibreGraphRecipientType: libregraph.PtrString("user")},
 			}
 			driveItemInvite.ExpirationDateTime = libregraph.PtrTime(time.Now().Add(time.Hour))
-			createShareResponse.Share = &collaboration.Share{
-				Id:         &collaboration.ShareId{OpaqueId: "123"},
-				Expiration: utils.TimeToTS(*driveItemInvite.ExpirationDateTime),
-			}
 
 			permission, err := driveItemPermissionsService.SpaceRootInvite(ctx, driveId, driveItemInvite)
-			Expect(err).To(HaveOccurred())
-			Expect(err).To(MatchError(errorcode.New(errorcode.InvalidRequest, "unsupported space type")))
+			Expect(err).To(MatchError(ContainSubstring("space type is not eligible for sharing")))
 			Expect(permission).To(BeZero())
 		})
 	})
@@ -2571,7 +2573,7 @@ var _ = Describe("DriveItemPermissionsService", func() {
 	})
 
 	Describe("GetSpaceRootPermission", func() {
-		DescribeTable("rejects space types other than project",
+		DescribeTable("rejects space types without members",
 			func(spaceType string) {
 				gatewayClient.On("ListStorageSpaces", mock.Anything, mock.Anything).Return(&provider.ListStorageSpacesResponse{
 					Status: status.NewOK(ctx),
@@ -2585,7 +2587,7 @@ var _ = Describe("DriveItemPermissionsService", func() {
 				_, err := driveItemPermissionsService.GetSpaceRootPermission(ctx, &provider.ResourceId{StorageId: "1", SpaceId: "2"}, "aaaaaaaaaaaaaaa")
 				Expect(err).To(MatchError(errorcode.New(errorcode.InvalidRequest, "unsupported space type")))
 			},
-			Entry("personal", "personal"),
+			Entry("mountpoint", "mountpoint"),
 			Entry("virtual", "virtual"),
 		)
 
