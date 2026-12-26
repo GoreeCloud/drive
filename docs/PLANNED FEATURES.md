@@ -15,11 +15,11 @@ daily use better. Priority 3 comes later.
 | 1 | Synchronization that runs by itself on Linux servers and desktops | [Headless synchronization](HEADLESS-SYNC.md) | It survives restarts, outages and full disks; both sides of a conflict are kept; nothing is deleted without a rule |
 | 1 | Android: files without a connection, transfers in the background, several items at once | Identity, device tests | Tested on real devices with interrupted transfers and a changed account |
 | 1 | Migration from an existing installation, with a way back | [Replacement](REPLACEMENT.md) | Content, metadata, trash and permissions are equal in an independent comparison |
-| 2 | Search in all spaces by name, type, date, size and, where allowed, content | Server index | No result, count or preview reveals something the person may not open |
+| 2 | Search by size and, where allowed, by what is written in files; the search window in the Android app | Server index | No result, count or preview reveals something the person may not open |
 | 2 | Previews of HEIC pictures, PDF files and videos | Isolated decoders | Harmful files cannot affect the server; limits are documented |
 | 2 | Moves between spaces | Server | Interrupted moves leave one complete copy |
 | 2 | Folder colors and settings that are kept | Identity, Open Sync | Kept for each person, never changes the folder for others, can be removed |
-| 2 | Tags, saved searches, duplicate finder | Server index | Works without sending names or content elsewhere |
+| 2 | Tags, kept searches on every device, duplicate finder | Server index | Works without sending names or content elsewhere |
 | 3 | Editing documents together, comments, mentions | A qualified editor | Simultaneous changes are never lost silently |
 | 3 | Clients for Windows, macOS and iOS | Shared synchronization core | Installed, updated and removed on real devices |
 | 3 | Optional private space with end-to-end encryption | Reviewed library and threat model | Keys can be recovered by the owner; limits for search and previews are explained |

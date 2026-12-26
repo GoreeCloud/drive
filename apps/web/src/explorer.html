@@ -58,6 +58,7 @@
 <span data-icon="search"></span>
 <label class="drive-hidden" for="folder-search">Search</label>
 <input id="folder-search" type="search" enterkeyhint="search" maxlength="256" placeholder="Search in this folder" aria-describedby="search-help">
+<button id="find-open" class="drive-search__all" type="button" aria-label="Search all of Drive" title="Search all of Drive" aria-keyshortcuts="Control+K Meta+K"><kbd id="find-key">Ctrl K</kbd></button>
 <span id="search-help" class="drive-hidden">Filters this folder while you type. Press Enter to search the folders inside it as well.</span>
 </form>
 <button id="account" class="gc-avatar drive-avatar" type="button" popovertarget="account-menu" aria-label="Account"></button>
@@ -223,6 +224,12 @@
 <button class="gc-menu__item gc-menu__item--danger" role="menuitem" type="button" data-act="delete"><span data-icon="trash"></span>Move to trash</button>
 </div>
 
+<dialog id="finder" class="drive-find" aria-label="Search">
+<form id="find-form" class="drive-find__field" role="search" autocomplete="off"><span data-icon="search"></span><input id="find-text" type="text" enterkeyhint="go" maxlength="200" placeholder="Search in Drive" spellcheck="false" autocapitalize="off" aria-label="Search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="find-list" aria-describedby="find-help"><button id="find-close" type="button" aria-label="Close the search"><kbd>Esc</kbd><span data-icon="close"></span></button></form>
+<div class="drive-find__pills"><button id="find-all" class="drive-pill" type="button" aria-pressed="true">All of Drive</button><button id="find-here" class="drive-pill" type="button" aria-pressed="false">This folder</button><label class="drive-pill"><span class="drive-hidden">Type</span><select id="find-type"></select></label><label class="drive-pill"><span class="drive-hidden">Date</span><select id="find-date"></select></label><button id="find-keep" class="drive-pill" type="button" aria-pressed="false" hidden><span data-icon="star" data-size="19"></span><span id="find-keep-text">Keep this search</span></button></div>
+<div class="drive-find__body"><p id="find-status" class="drive-quiet" role="status" aria-live="polite"></p><div id="find-list" role="listbox" aria-label="Results"></div></div>
+<p id="find-help" class="drive-find__help drive-quiet">Quotes find exact words. A minus leaves words out: <span dir="ltr">“floor plan” -bedroom</span></p>
+</dialog>
 <dialog id="folder-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="folder-dialog-title">
 <form id="folder-create-form" autocomplete="off"><h2 id="folder-dialog-title">New folder</h2>
 <div class="gc-field"><label for="new-folder-name">Folder name</label><input id="new-folder-name" class="gc-input" maxlength="255" required aria-describedby="folder-error"><span id="folder-error" class="gc-field__error" role="alert"></span></div>

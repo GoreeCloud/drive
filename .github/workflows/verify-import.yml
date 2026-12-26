@@ -376,6 +376,8 @@ jobs:
         run: node apps/web/test/details-smoke.mjs
       - name: Check two folders side by side in Chromium
         run: node apps/web/test/pair-smoke.mjs
+      - name: Check the search window in Chromium
+        run: node apps/web/test/find-smoke.mjs
       - name: Require current protected-main UI source
         shell: bash
         run: |

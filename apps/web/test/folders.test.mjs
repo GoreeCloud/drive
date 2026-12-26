@@ -60,8 +60,10 @@ test("missing folders are created once, existing ones are used",async()=>{
   assert.equal(await f.open([],known),space);
 });
 test("a lost answer is looked up, and never makes a second folder",async()=>{
-  for(const fault of [{at:"MKCOL",after:true},{at:"MKCOL"},{at:"list"}]){
-    const f=await setup(),known=new Map();f.faults.push(fault);await f.client.listSpaces();
+  // A list that is lost once is asked for again; only when that is no use the work stops.
+  const once=await setup();once.faults.push({at:"list"});await once.client.listSpaces();assert.equal(await once.open(["New"],new Map()),once.tree.get("/New").id);assert.equal(once.log.filter(l=>l.startsWith("MKCOL")).length,1);
+  for(const faults of [[{at:"MKCOL",after:true}],[{at:"MKCOL"}],[{at:"list"},{at:"list"},{at:"list"}]]){
+    const f=await setup(),known=new Map();f.faults.push(...faults);await f.client.listSpaces();
     await assert.rejects(f.open(["New"],known),e=>e.code==="network");
     assert.equal(await f.open(["New"],known),f.tree.get("/New").id);assert.equal([...f.tree.keys()].length,2);
   }

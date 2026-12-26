@@ -616,6 +616,8 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await click("disconnect");await until(user+" leaves",`${visible("signin")}&&${text}==="Not signed in."`);
   };
   const make=async name=>{await evaluate(`document.getElementById("new-folder-name").value=${JSON.stringify(name)};document.getElementById("folder-create-form").requestSubmit()`);await until("folder "+name,`(${entries}).includes("${name}")&&${ready}`);};
+  const hits='[...document.querySelectorAll("#find-list .drive-hit")].filter(e=>e.querySelector(".drive-hit__where")).map(e=>e.querySelector(".drive-hit__name").textContent+" < "+e.querySelector(".drive-hit__where > span").textContent)',searched='document.getElementById("finder").open&&document.getElementById("find-list").getAttribute("aria-busy")==="false"&&(document.getElementById("find-list").children.length>0||document.getElementById("find-status").textContent==="Nothing found")';
+  const press=target=>evaluate(`${target}.click()`),seek=word=>evaluate(`(()=>{const e=document.getElementById("find-text");e.value=${JSON.stringify(word)};e.dispatchEvent(new Event("input",{bubbles:true}));})()`);
   const people='[...document.querySelectorAll("#share-people .drive-person__text")].map(e=>[...e.children].map(c=>c.textContent).join(": "))',shareSays=message=>`document.getElementById("share-status").textContent===${JSON.stringify(message)}&&!document.getElementById("share-dialog").hasAttribute("aria-busy")`;
   const share=async(name,count=1)=>{await manage(name,"share");await until("who can open "+name,`document.getElementById("share-dialog").open&&${shareSays("")}&&(${people}).length===${count}`);};
   const shareDone=async()=>{await evaluate('document.querySelector("#share-dialog [data-close]").click()');await until("sharing is closed",'!document.getElementById("share-dialog").open');};
@@ -648,6 +650,14 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     check("the folder says who can open it",await evaluate('document.getElementById("folder-faces").getAttribute("aria-label")')==="2 people can open this folder");
     for(let n=0;n<20;n++){await click("go-recent");await until("recent files are listed",`${title}==="Recent"&&${ready}`);if((await evaluate(entries)).includes("note.txt"))break;await delay(500);}
     await explain("in a list from everywhere");
+    // The search window asks the index of the server, which learns of a file a moment later.
+    await click("find-open");await seek("note.txt");for(let n=0;n<20;n++){await until("an answer",searched);if((await evaluate(hits)).includes("note.txt < For Bob"))break;await delay(500);await seek("note.tx");await until("another answer",searched);await seek("note.txt");}
+    check("a file is found with its folder",(await evaluate(hits)).includes("note.txt < For Bob"),await evaluate(hits));
+    await seek("note -txt");await until("a word is left out",`${searched}&&!(${hits}).some(h=>h.startsWith("note.txt"))`);await seek('"note.txt" -inner');await until("exact words",`${searched}&&(${hits}).includes("note.txt < For Bob")`);
+    await press(`document.querySelector("#find-list .drive-hit")`);await until("it opens in its folder",`${title}==="For Bob"&&document.getElementById("download-panel").open&&document.getElementById("download-name").textContent==="note.txt"`);await click("download-clear");await until("ready again",ready);await delay(300);
+    await click("find-open");await seek("inner");await until("a folder is found",`${searched}&&(${hits})[0]==="Inner < For Bob"`);await click("find-here");await until("in this folder too",`${searched}&&(${hits})[0]==="Inner < For Bob"`);
+    await press(`document.querySelector("#find-list .drive-hit")`);await until("the folder opens",`${title}==="Inner"&&${ready}`);await delay(300);
+    await click("find-open");await click("find-here");await seek("note.txt");await until("not in the folder inside",`${searched}&&!(${hits}).includes("note.txt < For Bob")`);await click("find-close");await delay(300);
     await click("go-shared");await until("with others",`${title}==="Shared with me"&&(${entries}).length===0&&${ready}`);
     await click("shared-by");await until("alice sees what she shares",`${title}==="Shared by me"&&(${entries}).join()==="For Bob"&&${about}==="with Fixture Bob"&&${ready}`);
   });
@@ -662,6 +672,12 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await inPane(1,"note.txt","check");await until("nothing can go the other way",'document.getElementById("pair-copy").disabled&&document.getElementById("pair-note-text").textContent==="You can look at For Bob, but not add to it."');
     await click("pair-toggle");await until("his own folder is open",`${title}==="My files"&&(${entries}).includes("note.txt")&&${ready}`);await manage("note.txt","delete");await until("he deletes his copy",says("Moved to trash: note.txt"));await wide(false);
     await click("open-trash");await until("his copy is in his trash",says("1 item in the trash."));await evaluate(`document.querySelector('#trash-entries button[aria-label="Delete forever: note.txt"]').click()`);await click("trash-purge");await until("and gone",says("Deleted forever: note.txt",visible("trash-empty")));
+    // He finds what is shared with him, and nothing else of the other person.
+    await click("find-open");await seek("note.txt");for(let n=0;n<20;n++){await until("an answer for bob",searched);if((await evaluate(hits)).includes("note.txt < Shared with me / For Bob"))break;await delay(500);await seek("note.tx");await until("another answer for bob",searched);await seek("note.txt");}
+    check("bob finds the file in the share",(await evaluate(hits)).join()==="note.txt < Shared with me / For Bob",await evaluate(hits));
+    await press(`document.querySelector("#find-list .drive-hit")`);await until("it opens in the shared folder",`${title}==="For Bob"&&document.getElementById("download-panel").open&&document.getElementById("download-name").textContent==="note.txt"`);await click("download-clear");await until("ready again",ready);await delay(300);
+    for(const word of ["txt","jpg","png","Case","Final","Target"]){await click("find-open");await seek(word);await until("an answer for "+word,searched);check("bob finds nothing else: "+word,(await evaluate(hits)).every(h=>h.includes(" < Shared with me / For Bob")||h==="For Bob < Shared with me"),await evaluate(hits));await click("find-close");await delay(300);}
+    await click("find-open");await click("find-here");await seek("note");await until("inside the shared folder",`${searched}&&(${hits}).join()==="note.txt < Shared with me / For Bob"`);await click("find-close");await delay(300);
     await click("go-shared");await until("the shared folder again",`${title}==="Shared with me"&&${ready}`);await enter("For Bob");await until("open again",`${title}==="For Bob"&&${ready}`);
     // The entry of a closed dialog is still ahead in the history. Reaching it must not
     // cost a step on the way back.

@@ -58,9 +58,31 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   Folders are restored before what was in them. Deleting forever asks first and
   names what is lost.
 - The search field filters the open folder while typing. Enter also searches the
-  folders inside it.
+  folders inside it. On a phone it opens the search window instead.
 - Uploads have a panel of their own. It closes by itself when everything arrived.
 - The space in use is shown at the side, and under the account on phones.
+- When the network changes, for example to another Wi-Fi, the browser drops what is
+  under way. Lists, searches and stars are then asked for again, twice at most. A
+  change is never sent twice: Drive looks into the folder to see what happened.
+
+## Search window
+
+Ctrl+K, or ⌘+K on a Mac, opens it from everywhere. It looks for names in all of
+Drive and in what others share, or only in the open folder and below it.
+
+- **Words** may stand anywhere in a name, and all of them must be there. Quotes
+  find exact words. A minus leaves words out.
+- **Any type** and **Any date** narrow it down, also without a word.
+- The arrow keys choose a line and Enter opens it. A file opens in its folder.
+- **Do something** shares the first file that was found, or shows who can open it.
+  It is there only for spaces the person manages.
+- **Keep this search** remembers words, type and date in this browser. Kept
+  searches are shown when the window opens. At most 20.
+
+The server's index gives the answer, with at most 100 items. It learns of a change
+a moment later, and does not know what is written inside files. It answers only
+with what the person may open. What is found is opened through the ordinary
+listing of its folder, which is where rights are checked again.
 
 ## First use
 
@@ -178,6 +200,7 @@ ends that first. The entries hold only numbers, no names and no identifiers.
 | Session storage | The values one sign-in needs | The answer arrives |
 | Session storage | A mark that this tab was signed in | Sign-out, or the tab closes |
 | Local storage | "Tiles", if chosen | The list is chosen again |
+| Local storage | Searches the person chose to keep, for each account | They are removed there |
 
 Tokens and files are never stored. After a reload the mark makes Drive open the
 provider's page by itself; if the provider still knows the person, the files are
@@ -191,8 +214,8 @@ drive inside.
 
 ## Tests
 
-`browser-smoke.mjs`, `details-smoke.mjs` and `pair-smoke.mjs` in `apps/web/test` check the
-page in Chromium with made-up data.
+`browser-smoke.mjs`, `details-smoke.mjs`, `pair-smoke.mjs` and `find-smoke.mjs` in
+`apps/web/test` check the page in Chromium with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
 that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real

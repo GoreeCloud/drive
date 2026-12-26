@@ -34,7 +34,7 @@ That is not the case today.
 | OpenID Connect provider | Sign-in of the web client | Chosen by the operator. Drive sees no password. Tokens stay in the page's memory |
 | Graph and WebDAV | The only way in which the clients reach files | Every request is authorized by the server. The clients never touch the storage |
 | tus | Resumable uploads | Create-only sessions with checks of size and identity |
-| Search index in the server (Bleve) | Starred and Recent pages | Stays on the server. File content is not indexed |
+| Search index in the server (Bleve) | Starred and Recent pages, search window | Stays on the server. File content is not indexed |
 | Preview service of the server | Small pictures | Reachable only inside the container, in memory only, with limits |
 | Caddy | HTTPS and one address for the web client and the backend | Part of the web container. A route table names every allowed path |
 

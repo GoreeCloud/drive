@@ -115,7 +115,7 @@ export function createGuide({$,host,store}){
     finish(){if(dialog.open)end();},
     // Once for each account in this browser. An interrupted guide goes on where it was.
     async welcome(subject){
-      const key=await memory.nameOf(subject);if(!host.still(subject))return;
+      const key=await memory.nameOf(subject);if(!host.still(subject))return;host.named?.(key);
       owner=key;const at=memory.get(owner,"guide");
       if(at!=="done")open(Math.min(STEPS,Math.max(1,Number(at)||1)));else look();
     },
