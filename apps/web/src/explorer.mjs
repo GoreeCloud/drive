@@ -17,6 +17,7 @@ import {createPair} from "./pair.mjs";
 import {createCompareView} from "./compare-view.mjs";
 import {createRenamer} from "./rename.mjs";
 import {createFinder} from "./finder.mjs";
+import {keepLink,linkedItem,takeLink} from "./links.mjs";
 import {createGuide} from "./guide.mjs";
 import {createSettings} from "./settings.mjs";
 import {createPrefs,freeName,readBuild} from "./prefs.mjs";
@@ -283,7 +284,8 @@ function showAccount(){
 }
 function openSession(token,writes={}){
   client=createGraphClient({origin:location.origin,token,authorize:currentToken,...writes});
-  $("welcome").hidden=true;$("signin-panel").hidden=true;$("connect-panel").hidden=true;$("file-panel").hidden=false;showAccount();showSpaces(true);
+  $("welcome").hidden=true;$("signin-panel").hidden=true;$("connect-panel").hidden=true;$("file-panel").hidden=false;showAccount();const opened=showSpaces(true);
+  if(waitingLink){const id=waitingLink;waitingLink=null;opened.then(()=>openLink(id));}
 }
 function scheduleRenewal(delay=account.renewAt-Date.now()){
   clearTimeout(renewal);
@@ -309,17 +311,20 @@ async function renewOnce(){
     else reset(ENDED,"negative");
   }
 }
+let waitingLink=null;
 async function start(){
+  waitingLink=linkedItem(location.hash);
   const response=isSignInResponse(location.href)?location.href:null,returned=takeSession();
   // Remove the single-use code from the address and history before anything else.
-  if(response)history.replaceState(null,"",location.pathname);
+  if(response||location.hash)history.replaceState(null,"",location.pathname);
+  if(response)waitingLink=takeLink();
   try{signIn=await discoverSignIn({origin:location.origin});}
   catch(error){status(error.message,"negative");return;}
   showEntrance();
   if(!response){
     status(signIn?"Not signed in.":"Not connected.","info",true);
     // A reload loses the tokens but not the provider's session.
-    if(signIn&&returned)goToSignIn();
+    if(signIn&&(returned||waitingLink))goToSignIn();
     return;
   }
   if(!signIn){status("Sign-in is not available here.","negative");return;}
@@ -329,6 +334,7 @@ async function start(){
 }
 async function goToSignIn(){
   $("signin").disabled=true;status("Opening the sign-in page…");
+  if(waitingLink)keepLink(waitingLink);
   try{location.assign(await beginSignIn(signIn));}
   catch{$("signin").disabled=false;status("Sign-in could not be started.","negative");}
 }
@@ -1276,6 +1282,22 @@ async function openFound(record){
   if(root.kind==="file")return await showCollection("shared")?listed():null;
   space=root.origin;stack=[{id:root.id,name:root.name},...trail,...(inside&&record.id!==root.id?[{id:record.id,name:record.name}]:[])];
   return await showFolder()?inside?record:listed():null;
+}
+// A link names an item by its ID, so it still works after the item was moved or renamed.
+async function openLink(id){
+  if(busy||!client||pendingUpload())return;
+  const active=client,current=++generation,still=()=>current===generation&&client===active;
+  let found=null,problem="";busy=true;controls();status("Opening the link…","info",true);
+  try{found=await active.locate(id);}
+  catch(error){if(!still())return;if(error.code==="session"){endSession();return;}problem=error.code==="network"?error.message:"This link leads to something that is not in your Drive, or that you may not open.";}
+  if(!still())return;
+  busy=false;controls();
+  if(problem){await (space?showFolder():showSpaces());status(problem,"negative");return;}
+  const target=spaceNamed(found.space),{item}=found;
+  space=target;stack=[{id:target.root,name:spaceLabel(target)},...found.folders,...(item?.kind==="folder"?[{id:item.id,name:item.name}]:[])];
+  if(!await showFolder()||item?.kind!=="file")return;
+  const record=inventory.find(r=>r.id===item.id);
+  if(record&&client.canDownload(spaceOf(record),record.id))selectDownload(record);else if(record)details.open(record);
 }
 const afterFound=async(record,then)=>{const found=await openFound(record);if(found)then(found);else if(record.kind==="file"&&client&&$("graph-status").dataset.kind!=="negative")status("“"+record.name+"” is not in this folder any more.","negative");};
 const finder=createFinder({$,store:()=>localStorage,host:{

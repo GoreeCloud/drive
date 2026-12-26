@@ -31,6 +31,7 @@ const DOWNLOAD_WAITS=[1,2,4,8,15,30,30,60,60,60];
 // Allowance for moving content on a slow connection (64 KiB per second), on top
 // of the fixed limit for an answer to start.
 const transferTime=bytes=>15000+Math.ceil(bytes/65.536);
+const NOT_HERE="This link leads to something that is not in your Drive, or that you may not open.";
 export class GraphError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -377,6 +378,20 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       const stop=AbortSignal.any([session.signal,...(signal?[signal]:[])]);
       await waitForNetwork(processingDelay,stop,{});
       uploadGuard(signal);
+    }
+  }
+  // The item and the folders above it, from the top.
+  async function above(spaceId,itemId,signal){
+    const {root}=spaces.get(spaceId),folders=[],seen=new Set();let first=null;
+    for(let id=itemId;;){
+      const {body:item}=await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(id),signal),parent=item?.parentReference?.id;
+      if(!object(item)||item.id!==id||seen.has(id)||typeof parent!=="string"||!(parent===root||parent.startsWith(spaceId+"!"))||folders.length>=64)fail("invalid","The folders above this item could not be read.");
+      // The server names the top of a space here in another way than in the list of spaces.
+      if(object(item.root))return {item:first,folders};
+      seen.add(id);
+      if(id===itemId)first=item;else folders.unshift(Object.freeze({id:validId(id),name:label(item.name)}));
+      if(parent===root)return {item:first,folders};
+      id=parent;
     }
   }
   async function readListing(spaceId,itemId,signal){
@@ -929,17 +944,20 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     },
     async wayTo(spaceId,itemId,signal){
       if(!this.canExplain(spaceId,itemId))fail("denied","Open the folder of this item first.");
-      const {root}=spaces.get(spaceId),found=[],seen=new Set();
-      for(let id=itemId;;){
-        const {body:item}=await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(id),signal),parent=item?.parentReference?.id;
-        if(!object(item)||item.id!==id||seen.has(id)||typeof parent!=="string"||!(parent===root||parent.startsWith(spaceId+"!"))||found.length>=64)fail("invalid","The folders above this item could not be read.");
-        // The server names the top of a space here in another way than in the list of spaces.
-        if(object(item.root))return found;
-        seen.add(id);
-        if(id!==itemId){const folder=Object.freeze({id:validId(id),name:label(item.name)});found.unshift(folder);explained.set(spaceId+" "+id,Object.freeze({...folder,kind:"folder"}));}
-        if(parent===root)return found;
-        id=parent;
-      }
+      const {folders}=await above(spaceId,itemId,signal);
+      for(const folder of folders)explained.set(spaceId+" "+folder.id,Object.freeze({...folder,kind:"folder"}));
+      return folders;
+    },
+    // Where the item of a link is, whatever it is called today. Only in the spaces of this
+    // person: what others share is found under "Shared with me".
+    async locate(id,signal){
+      const spaceId=id.split("!")[0],place=spaces.get(spaceId);
+      if(!place||place.received)fail("denied",NOT_HERE);
+      if(id===spaceId||id===place.root)return {space:spaceId,item:null,folders:[]};
+      const {item,folders}=await above(spaceId,id,signal),known=allowed.get(spaceId);
+      // The server showed this person each of them, so they can be opened from here.
+      for(const folder of folders)known.add(folder.id);if(object(item?.folder))known.add(id);
+      return {space:spaceId,item:item&&{id,name:label(item.name),kind:object(item.folder)?"folder":"file"},folders};
     },
     async countVersions(spaceId,itemId,signal){
       if(!this.canListVersions(spaceId,itemId))fail("denied","Open the folder of this file first.");
