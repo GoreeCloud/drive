@@ -8,26 +8,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/gofrs/flock"
 	tusd "github.com/tus/tusd/v2/pkg/handler"
 	"github.com/tus/tusd/v2/pkg/memorylocker"
 
 	"github.com/opencloud-eu/reva/v3/pkg/appctx"
 	"github.com/opencloud-eu/reva/v3/pkg/errtypes"
 )
-
-var errExpired = tusd.NewError("ERR_UPLOAD_EXPIRED", "upload session expired", http.StatusGone)
-var errNotUploading = tusd.NewError("ERR_UPLOAD_NOT_ACTIVE", "upload is not accepting mutations", http.StatusConflict)
-
-func activeUpload(s Session) error {
-	if sessionExpired(s.Metadata(), time.Now()) {
-		return errExpired
-	}
-	if s.Status() != SessionStatusUploading {
-		return errNotUploading
-	}
-	return nil
-}
 
 var errNotImplemented = tusd.NewError("ERR_NOT_IMPLEMENTED", "use InitiateUpload on the CS3 API to start a new upload", http.StatusNotImplemented)
 
@@ -38,25 +24,16 @@ type tusAdapter struct {
 }
 
 func (u *tusAdapter) GetInfo(ctx context.Context) (tusd.FileInfo, error) {
-	if !u.session.IsProcessing() && sessionExpired(u.session.Metadata(), time.Now()) {
-		return tusd.FileInfo{}, errExpired
-	}
 	return u.session.GetInfo(ctx)
 }
 
 func (u *tusAdapter) GetReader(ctx context.Context) (io.ReadCloser, error) {
-	if !u.session.IsProcessing() && sessionExpired(u.session.Metadata(), time.Now()) {
-		return nil, errExpired
-	}
 	return u.session.GetReader(ctx)
 }
 
 // ServeContent serves the staged bytes, honouring a Range header: postprocessing reads
 // only the first bytes of a file larger than it scans.
 func (u *tusAdapter) ServeContent(_ context.Context, w http.ResponseWriter, r *http.Request) error {
-	if !u.session.IsProcessing() && sessionExpired(u.session.Metadata(), time.Now()) {
-		return errExpired
-	}
 	f, err := os.Open(u.session.BinPath())
 	if err != nil {
 		return err
@@ -67,17 +44,11 @@ func (u *tusAdapter) ServeContent(_ context.Context, w http.ResponseWriter, r *h
 }
 
 func (u *tusAdapter) WriteChunk(ctx context.Context, offset int64, src io.Reader) (int64, error) {
-	if err := activeUpload(u.session); err != nil {
-		return 0, err
-	}
 	return u.session.WriteChunk(ctx, offset, src)
 }
 
 // FinishUpload runs the coordinator's finish path once all bytes have arrived.
 func (u *tusAdapter) FinishUpload(ctx context.Context) error {
-	if err := activeUpload(u.session); err != nil {
-		return err
-	}
 	err := u.checkStagedSize(ctx)
 	if err == nil {
 		_, err = u.coord.finishUpload(u.session.Context(ctx), u.session)
@@ -132,45 +103,6 @@ func (u *tusAdapter) checkStagedSize(ctx context.Context) error {
 
 // Terminate discards an upload, so a cancelled one leaves nothing behind.
 func (u *tusAdapter) Terminate(ctx context.Context) error {
-	if err := activeUpload(u.session); err != nil {
-		return err
-	}
-	// Exclusive uploads do not prepare a node until all bytes arrive.
-	// Serialize cancellation against the same disk lock as WriteChunk;
-	// reload persisted metadata and offset while holding that lock.
-	// Never roll back a published node on this path.
-	if u.session.Metadata()["if-none-match"] == "*" {
-		lock := flock.New(u.session.BinPath(), flock.SetFlag(os.O_RDWR))
-		locked, err := lock.TryLock()
-		if err != nil || !locked {
-			return tusd.ErrFileLocked
-		}
-		defer lock.Unlock()
-		current, err := u.coord.store.Get(ctx, u.session.ID())
-		if err != nil {
-			return err
-		}
-		if err := activeUpload(current); err != nil {
-			return err
-		}
-		if current.ID() != u.session.ID() || current.BinPath() != u.session.BinPath() || current.Metadata()["if-none-match"] != "*" || current.NodeExists() || current.Size() <= 0 || current.Offset() >= current.Size() {
-			return errNotUploading
-		}
-		if err := os.Remove(current.BinPath()); err != nil {
-			return err
-		}
-		// Cleanup logs errors; confirm metadata absence rather than reporting
-		// success if cleanup was incomplete.
-		current.Cleanup(ctx, false, true)
-		if _, err := os.Stat(current.BinPath() + ".info"); !os.IsNotExist(err) {
-			return fmt.Errorf("upload cancellation metadata cleanup unconfirmed")
-		}
-		return nil
-	}
-	if u.session.Offset() >= u.session.Size() {
-		return errNotUploading
-	}
-	ctx = u.session.Context(ctx)
 	ref := u.session.Reference()
 
 	// Rollback rather than Delete, which is permission-gated. It is a no-op unless
@@ -190,12 +122,6 @@ func (u *tusAdapter) Terminate(ctx context.Context) error {
 
 // DeclareLength records the total size for uploads initiated without one.
 func (u *tusAdapter) DeclareLength(ctx context.Context, length int64) error {
-	if err := activeUpload(u.session); err != nil {
-		return err
-	}
-	if u.session.Metadata()["if-none-match"] == "*" {
-		return errNotUploading
-	}
 	u.session.SetSize(length)
 	u.session.SetSizeIsDeferred(false)
 	return u.session.Persist(ctx)
@@ -203,12 +129,6 @@ func (u *tusAdapter) DeclareLength(ctx context.Context, length int64) error {
 
 // ConcatUploads appends the staged bytes of the partial uploads, in the order given.
 func (u *tusAdapter) ConcatUploads(ctx context.Context, partials []tusd.Upload) error {
-	if err := activeUpload(u.session); err != nil {
-		return err
-	}
-	if u.session.Metadata()["if-none-match"] == "*" {
-		return errNotUploading
-	}
 	file, err := os.OpenFile(u.session.BinPath(), os.O_WRONLY|os.O_APPEND, defaultFilePerm)
 	if err != nil {
 		return err
@@ -260,14 +180,6 @@ func (c *coordinator) GetUpload(ctx context.Context, id string) (tusd.Upload, er
 	session, err := c.store.Get(ctx, id)
 	if err != nil {
 		return nil, err
-	}
-	if session.ID() != id {
-		return nil, tusd.ErrNotFound
-	}
-	// Postprocessing reads an already received upload under a separate
-	// read-scoped capability. Do not expire that processing work here.
-	if !session.IsProcessing() && sessionExpired(session.Metadata(), time.Now()) {
-		return nil, errExpired
 	}
 	return &tusAdapter{session: session, coord: c}, nil
 }

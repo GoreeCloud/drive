@@ -839,7 +839,7 @@ github.com/justinas/alice
 # github.com/kevinburke/ssh_config v1.6.0
 ## explicit; go 1.18
 github.com/kevinburke/ssh_config
-# github.com/klauspost/compress v1.20.1
+# github.com/klauspost/compress v1.20.2
 ## explicit; go 1.25
 github.com/klauspost/compress
 github.com/klauspost/compress/flate
@@ -1575,7 +1575,6 @@ github.com/opencloud-eu/reva/v3/pkg/registry
 github.com/opencloud-eu/reva/v3/pkg/rgrpc
 github.com/opencloud-eu/reva/v3/pkg/rgrpc/status
 github.com/opencloud-eu/reva/v3/pkg/rgrpc/todo/pool
-github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery
 github.com/opencloud-eu/reva/v3/pkg/rhttp
 github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx
 github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/manager/loader
@@ -1625,7 +1624,6 @@ github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/blobstore
 github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/idcache
 github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/ignore
 github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/lookup
-github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/noreplace
 github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/options
 github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/timemanager
 github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/trashbin

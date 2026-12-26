@@ -52,7 +52,6 @@ import (
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/idcache"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/ignore"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/lookup"
-	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/noreplace"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/options"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/trashbin"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/tree/assimilation"
@@ -494,16 +493,11 @@ func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node)
 
 	_, subspan := tracer.Start(ctx, "os.Rename")
 	// rename node
-	// The callers have checked that the name is free, but another client may have
-	// taken it since. That item must not be replaced.
-	err = noreplace.Rename(
+	err = os.Rename(
 		filepath.Join(oldParent, oldNode.Name),
 		filepath.Join(newParent, newNode.Name),
 	)
 	if err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return errtypes.AlreadyExists(newNode.Name)
-		}
 		return errors.Wrap(err, "posixfs: could not move child")
 	}
 	subspan.End()
@@ -993,12 +987,6 @@ func (t *Tree) createFileNode(n *node.Node, nodePath string) (os.FileInfo, error
 		return nil, err
 	}
 	return fi, nil
-}
-
-// PublishesNamesExclusively reports that InitNewNode never takes over a name that
-// exists: createFileNode links it, which the file system refuses if it is taken.
-func (t *Tree) PublishesNamesExclusively() bool {
-	return true
 }
 
 // releaseNewNodeLock releases the lock of a node InitNewNode failed to create.

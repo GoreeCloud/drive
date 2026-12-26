@@ -311,13 +311,6 @@ func (fs *posixFS) PrepareCreatesNode() bool {
 	return ok && nc.PrepareCreatesNode()
 }
 
-// SupportsExclusiveUpload reports whether the wrapped driver supports create-only
-// uploads, see storage.ExclusiveUploadCreator.
-func (fs *posixFS) SupportsExclusiveUpload() bool {
-	capable, ok := fs.FS.(storage.ExclusiveUploadCreator)
-	return ok && capable.SupportsExclusiveUpload()
-}
-
 // HandleUploadFinished passes the end of an upload on to the wrapped driver, see
 // storage.UploadFinishedHandler.
 func (fs *posixFS) HandleUploadFinished(ctx context.Context, ref *provider.Reference, sessionID string, versionCreated bool) {

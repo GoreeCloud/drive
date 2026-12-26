@@ -117,18 +117,6 @@ func NewCoordinatorFromConfig(uploadDir string, driverConf map[string]interface{
 // InitiateUpload resolves the target, then creates and persists the session that
 // bytes are appended to.
 func (c *coordinator) InitiateUpload(ctx context.Context, ref *provider.Reference, uploadLength int64, metadata map[string]string) (map[string]string, error) {
-	if sessionExpired(metadata, time.Now()) {
-		return nil, errtypes.BadRequest("invalid or expired upload deadline")
-	}
-	if source, ok := metadata[recoverySourceKey]; ok {
-		if _, ok := c.store.(*FileStore); !ok || c.async || !validRecoveryAdmission(ctx, ref, uploadLength, metadata, source) {
-			return nil, errtypes.BadRequest("invalid recoverable upload admission")
-		}
-	}
-	if err := c.checkExclusiveUpload(metadata["if-none-match"], chunking.IsChunked(ref.GetPath())); err != nil {
-		return nil, err
-	}
-
 	t, err := c.resolveTarget(ctx, ref, uploadLength, metadata)
 	if err != nil {
 		return nil, err
@@ -226,9 +214,6 @@ func (c *coordinator) applyRequestMetadata(session Session, metadata map[string]
 		}
 	}
 
-	if source, ok := metadata[recoverySourceKey]; ok {
-		session.SetMetadata(recoverySourceKey, source)
-	}
 	checksum, ok := metadata["checksum"]
 	if !ok {
 		return nil
@@ -254,35 +239,10 @@ func (c *coordinator) Upload(ctx context.Context, req Request, uff FinishedFunc)
 	if err != nil {
 		return nil, err
 	}
-	if sessionExpired(session.Metadata(), time.Now()) {
-		return nil, errtypes.PermissionDenied("upload session expired")
-	}
-	if session.Status() != SessionStatusUploading {
-		return nil, errtypes.Aborted("upload is not accepting bytes")
-	}
-	if err := c.checkExclusiveUpload(session.Metadata()["if-none-match"], session.Chunk() != ""); err != nil {
-		return nil, err
-	}
 	// Its bytes already arrived, and an async finish keeps the session for
 	// postprocessing: a repeated PUT would append to them and finish it again.
 	if session.Offset() > 0 {
 		return nil, errtypes.Aborted("coordinator: upload " + session.ID() + " was already received")
-	}
-
-	// Exclusive simple uploads must match the length admitted at initiation.
-	// A separate transfer request cannot expand the reserved size.
-	var source io.Reader = req.Body
-	if session.Metadata()["if-none-match"] == "*" {
-		if req.Length < 0 || req.Length != session.Size() {
-			return nil, errtypes.BadRequest("exclusive upload length differs from initiation")
-		}
-		// Keep at most one extra byte to detect an overlong body, including
-		// callers that do not enforce HTTP Content-Length themselves.
-		limit := req.Length
-		if limit < int64(1<<63-1) {
-			limit++
-		}
-		source = io.LimitReader(req.Body, limit)
 	}
 
 	// Behind the data gateway the request carries a transfer token, not the user.
@@ -304,11 +264,10 @@ func (c *coordinator) Upload(ctx context.Context, req Request, uff FinishedFunc)
 		defer assembled.Close()
 		// The declared length covers only the final chunk.
 		req.Body, req.Length = assembled, assembledSize
-		source = req.Body
 		session.SetSize(assembledSize)
 	}
 
-	size, err := session.WriteChunk(ctx, 0, source)
+	size, err := session.WriteChunk(ctx, 0, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -333,24 +292,6 @@ func (c *coordinator) Upload(ctx context.Context, req Request, uff FinishedFunc)
 func (c *coordinator) finishUpload(ctx context.Context, session Session) (*provider.ResourceInfo, error) {
 	// a client that goes away must not leave the upload half finished
 	ctx = context.WithoutCancel(ctx)
-	if sessionExpired(session.Metadata(), time.Now()) {
-		return nil, errtypes.PermissionDenied("upload session expired")
-	}
-	if session.Status() != SessionStatusUploading {
-		return nil, errtypes.Aborted("upload is not accepting bytes")
-	}
-	// Check the real staged size before checksum calculation and storage
-	// preparation. Both simple and resumable exclusive paths reach here.
-	if session.Metadata()["if-none-match"] == "*" {
-		stat, err := os.Stat(session.BinPath())
-		if err != nil {
-			return nil, err
-		}
-		if session.Size() < 0 || stat.Size() != session.Size() {
-			session.Cleanup(ctx, true, true)
-			return nil, errtypes.ChecksumMismatch("exclusive staged length differs from initiation")
-		}
-	}
 	// Only the staged bytes are read, so a mismatch has no node to undo.
 	if err := verifyAndStoreChecksums(ctx, session); err != nil {
 		session.Cleanup(ctx, true, true)
@@ -361,20 +302,6 @@ func (c *coordinator) finishUpload(ctx context.Context, session Session) (*provi
 	if err != nil {
 		session.Cleanup(ctx, true, true)
 		return nil, err
-	}
-	// A persisted session must still satisfy the driver and destination
-	// contract at finish; no TouchFile fallback for exclusive uploads.
-	if err := c.checkExclusiveUpload(info.IfNoneMatch, session.Chunk() != ""); err != nil {
-		session.Cleanup(ctx, true, true)
-		return nil, err
-	}
-	if info.IfNoneMatch == "*" && info.NodeExisted {
-		session.Cleanup(ctx, true, true)
-		return nil, errtypes.Aborted("exclusive upload target already exists")
-	}
-	// Recheck after checksum calculation, before touching or preparing a node.
-	if sessionExpired(session.Metadata(), time.Now()) {
-		return nil, errtypes.PermissionDenied("upload session expired")
 	}
 	// A driver whose PrepareUpload creates a new file's node is told where it goes,
 	// under the id minted at initiate. Any other is handed one TouchFile created.
@@ -438,19 +365,6 @@ func (c *coordinator) publishBytesReceived(ctx context.Context, session Session)
 		Filesize:          uint64(session.Size()),
 		ImpersonatingUser: impersonatingUser(ctx),
 	})
-}
-
-// checkExclusiveUpload refuses paths that do not advertise exclusive
-// creation. It never converts a conditional upload into an ordinary write.
-func (c *coordinator) checkExclusiveUpload(condition string, legacyChunk bool) error {
-	if condition != "*" {
-		return nil
-	}
-	capable, ok := c.fs.(storage.ExclusiveUploadCreator)
-	if legacyChunk || !ok || !capable.SupportsExclusiveUpload() || !c.prepareCreatesNode() {
-		return errtypes.NotSupported("exclusive upload requires a supported create-only driver and nonlegacy transfer")
-	}
-	return nil
 }
 
 // prepareCreatesNode reports whether the driver's PrepareUpload creates a new
@@ -641,18 +555,6 @@ func verifyAndStoreChecksums(ctx context.Context, session Session) error {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
 		return err
-	}
-	if source, ok := info.MetaData[recoverySourceKey]; ok {
-		if !recoveryDigest.MatchString(source) || session.Metadata()["if-none-match"] != "*" || session.NodeExists() {
-			return errtypes.BadRequest("invalid recoverable upload metadata")
-		}
-		actual, err := hashRecoveryFile(ctx, session.BinPath(), session.Size())
-		if err != nil {
-			return err
-		}
-		if actual != source {
-			return errtypes.ChecksumMismatch("recoverable upload SHA-256 mismatch")
-		}
 	}
 	if checksum := info.MetaData["checksum"]; checksum != "" {
 		parts := strings.SplitN(checksum, " ", 2)

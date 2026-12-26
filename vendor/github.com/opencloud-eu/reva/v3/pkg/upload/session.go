@@ -20,8 +20,8 @@ import (
 	provider "github.com/cs3org/go-cs3apis/cs3/storage/provider/v1beta1"
 	typespb "github.com/cs3org/go-cs3apis/cs3/types/v1beta1"
 	"github.com/gofrs/flock"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/renameio/v2"
-	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 	"github.com/pkg/errors"
 	tusd "github.com/tus/tusd/v2/pkg/handler"
 
@@ -112,10 +112,7 @@ func (s *FileSession) GetReader(_ context.Context) (io.ReadCloser, error) {
 	return os.Open(s.binPath())
 }
 
-func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reader) (written int64, writeErr error) {
-	if sessionExpired(s.Metadata(), time.Now()) {
-		return 0, errtypes.PermissionDenied("upload session expired")
-	}
+func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reader) (int64, error) {
 	log := appctx.GetLogger(ctx)
 	file, err := os.OpenFile(s.binPath(), os.O_WRONLY|os.O_APPEND, defaultFilePerm)
 	if err != nil {
@@ -126,7 +123,7 @@ func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reade
 	// upload that another process handles on shared storage are kept out by a file lock.
 	// It is released only after the data is synced and the file closed, so the next
 	// holder sees the new size.
-	lock := flock.New(s.binPath(), flock.SetFlag(os.O_RDWR))
+	lock := flock.New(s.binPath())
 	locked, err := lock.TryLock()
 	if err != nil || !locked {
 		_ = file.Close()
@@ -136,12 +133,8 @@ func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reade
 	defer func() {
 		// sync each chunk right away: the upload can be resumed after a crash, and slow
 		// disks are spared one large flush at the end of the upload
-		if err := disk.Fdatasync(file); err != nil && writeErr == nil {
-			writeErr = err
-		}
-		if err := file.Close(); err != nil && writeErr == nil {
-			writeErr = err
-		}
+		_ = disk.Fdatasync(file)
+		_ = file.Close()
 		_ = lock.Unlock()
 	}()
 
@@ -152,15 +145,6 @@ func (s *FileSession) WriteChunk(ctx context.Context, offset int64, src io.Reade
 	if err != nil {
 		log.Error().Err(err).Str("uploadid", s.info.ID).Msg("WriteChunk: error stating upload file")
 		return 0, err
-	}
-	// A cancellation may have removed the staging path between open and lock.
-	// Never write an unlinked or replaced staging inode.
-	current, err := os.Stat(s.binPath())
-	if err != nil || !os.SameFile(stat, current) {
-		return 0, tusd.ErrNotFound
-	}
-	if sessionExpired(s.Metadata(), time.Now()) {
-		return 0, errtypes.PermissionDenied("upload session expired")
 	}
 	if stat.Size() != offset {
 		log.Error().Str("uploadid", s.info.ID).Int64("offset", offset).Int64("size", stat.Size()).Msg("WriteChunk: upload file size does not match the offset")
@@ -292,22 +276,7 @@ func (s *FileSession) Executant() userpb.UserId {
 		Type:     utils.UserTypeMap(s.info.Storage["UserType"]),
 		Idp:      s.info.Storage["Idp"],
 		OpaqueId: s.info.Storage["UserId"],
-		TenantId: s.info.Storage["UserTenantId"],
 	}
-}
-
-// sessionExpired checks the persisted deadline, independently of transfer JWT
-// expiry. Missing metadata is the existing disabled-expiration contract.
-func sessionExpired(metadata map[string]string, now time.Time) bool {
-	raw, present := metadata["expires"]
-	if !present {
-		return false
-	}
-	seconds, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || seconds <= 0 || strconv.FormatInt(seconds, 10) != raw {
-		return true
-	}
-	return !now.Before(time.Unix(seconds, 0))
 }
 
 // Expires returns the upload expiry time.
@@ -345,7 +314,7 @@ func (s *FileSession) Checksums() storage.UploadChecksums {
 
 // Metadata returns the upload metadata the coordinator passes to the driver.
 func (s *FileSession) Metadata() map[string]string {
-	metadata := map[string]string{
+	return map[string]string{
 		"providerID":          s.info.MetaData["providerID"],
 		"mtime":               s.info.MetaData["mtime"],
 		"nodeExists":          s.info.Storage["NodeExists"],
@@ -354,10 +323,6 @@ func (s *FileSession) Metadata() map[string]string {
 		"if-none-match":       s.info.MetaData["if-none-match"],
 		"if-unmodified-since": s.info.MetaData["if-unmodified-since"],
 	}
-	if expires, present := s.info.MetaData["expires"]; present {
-		metadata["expires"] = expires
-	}
-	return metadata
 }
 
 // SizeDiff returns the tree size change PrepareUpload propagated optimistically.
@@ -436,7 +401,6 @@ func (s *FileSession) SetSizeIsDeferred(value bool) {
 func (s *FileSession) SetExecutant(u *userpb.User) {
 	s.info.Storage["Idp"] = u.GetId().GetIdp()
 	s.info.Storage["UserId"] = u.GetId().GetOpaqueId()
-	s.info.Storage["UserTenantId"] = u.GetId().GetTenantId()
 	s.info.Storage["UserType"] = utils.UserTypeToString(u.GetId().Type)
 	s.info.Storage["UserName"] = u.GetUsername()
 	s.info.Storage["UserDisplayName"] = u.GetDisplayName()
@@ -511,18 +475,32 @@ func (s *FileSession) Context(ctx context.Context) context.Context {
 }
 
 // URL returns the URL that the postprocessing service can use to download the
-// staged binary: a read-scoped signed JWT URL via the data gateway, or the
-// data server's own URL when no data gateway is configured. Direct endpoints
-// are outside the signed transfer boundary.
+// staged binary: a signed JWT URL via the data gateway, or the data server's own
+// URL when no data gateway is configured, because the proxy signs data URLs at
+// the edge.
 func (s *FileSession) URL(_ context.Context) (string, error) {
+	type transferClaims struct {
+		jwt.RegisteredClaims
+		Target string `json:"target"`
+	}
+
 	target := joinURLParts(s.store.opts.DownloadEndpoint, "tus/", s.info.ID)
 	if s.store.opts.DataGatewayEndpoint == "" {
 		return target, nil
 	}
 	ttl := time.Duration(s.store.opts.TransferExpires) * time.Second
-	tkn, err := rhttp.SignTransfer(target, rhttp.TransferRead, s.store.opts.TransferSharedSecret, time.Now().Add(ttl))
+	claims := transferClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
+			Audience:  jwt.ClaimStrings{"reva"},
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+		Target: target,
+	}
+	t := jwt.NewWithClaims(jwt.GetSigningMethod("HS256"), claims)
+	tkn, err := t.SignedString([]byte(s.store.opts.TransferSharedSecret))
 	if err != nil {
-		return "", errors.Wrap(err, "filestore: error signing transfer token")
+		return "", errors.Wrapf(err, "filestore: error signing transfer token with claims %+v", claims)
 	}
 	return joinURLParts(s.store.opts.DataGatewayEndpoint, tkn), nil
 }
@@ -557,7 +535,6 @@ func (s *FileSession) ExecutantUser() *userpb.User {
 			Type:     utils.UserTypeMap(s.info.Storage["UserType"]),
 			Idp:      s.info.Storage["Idp"],
 			OpaqueId: s.info.Storage["UserId"],
-			TenantId: s.info.Storage["UserTenantId"],
 		},
 		Username:    s.info.Storage["UserName"],
 		DisplayName: s.info.Storage["UserDisplayName"],

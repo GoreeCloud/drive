@@ -73,7 +73,6 @@ type config struct {
 	GatewayAddr           string                            `mapstructure:"gateway_addr"`
 	AllowedPathsForShares []string                          `mapstructure:"allowed_paths_for_shares"`
 	DisableNewUserShares  bool                              `mapstructure:"disable_new_user_shares" docs:"false;Reject the creation of new user and group shares. Existing shares and space memberships are not affected."`
-	ProgramAccounts       []string                          `mapstructure:"program_accounts" docs:"nil;IDs of the accounts which the owner of a personal space may let into the whole space. Nobody else can become a member of a personal space."`
 }
 
 func (c *config) init() {
@@ -87,7 +86,6 @@ type service struct {
 	gatewaySelector       pool.Selectable[gateway.GatewayAPIClient]
 	allowedPathsForShares []*regexp.Regexp
 	disableNewUserShares  bool
-	programAccounts       []string
 }
 
 func getShareManager(c *config, logger *zerolog.Logger) (share.Manager, error) {
@@ -148,9 +146,7 @@ func NewDefault(m map[string]any, ss *grpc.Server, logger *zerolog.Logger) (rgrp
 		return nil, err
 	}
 
-	svc := New(gatewaySelector, sm, allowedPathsForShares, c.DisableNewUserShares).(*service)
-	svc.programAccounts = c.ProgramAccounts
-	return svc, nil
+	return New(gatewaySelector, sm, allowedPathsForShares, c.DisableNewUserShares), nil
 }
 
 // New creates a new user share provider svc
@@ -281,12 +277,7 @@ func (s *service) CreateShare(ctx context.Context, req *collaboration.CreateShar
 	}
 
 	if isSpaceRoot {
-		if sRes.GetInfo().GetSpace().GetSpaceType() == _spaceTypePersonal {
-			if reason := s.refusePersonalSpaceMember(req.GetGrant().GetGrantee(), req.GetGrant().GetPermissions().GetPermissions()); reason != "" {
-				return &collaboration.CreateShareResponse{Status: status.NewInvalid(ctx, reason)}, nil
-			}
-		}
-		if sRes.GetInfo().GetSpace().GetSpaceType() == _spaceTypeVirtual {
+		if sRes.GetInfo().GetSpace().GetSpaceType() == _spaceTypePersonal || sRes.GetInfo().GetSpace().GetSpaceType() == _spaceTypeVirtual {
 			return &collaboration.CreateShareResponse{Status: status.NewInvalid(ctx, "space type is not eligible for sharing")}, nil
 		}
 		if HasPartialGrantPermissions(req.GetGrant().GetPermissions().GetPermissions()) {
@@ -381,21 +372,6 @@ func (s *service) CreateShare(ctx context.Context, req *collaboration.CreateShar
 		Share:  createdShare,
 		Opaque: utils.AppendPlainToOpaque(opaque, "resourcename", sRes.GetInfo().GetName()),
 	}, nil
-}
-
-// refusePersonalSpaceMember returns why somebody can not be let into a whole personal
-// space, or an empty string. The space keeps its owner as its only manager: a member is
-// one of the configured program accounts, and can neither let anybody in nor delete
-// for good what the owner could still restore.
-func (s *service) refusePersonalSpaceMember(grantee *provider.Grantee, p *provider.ResourcePermissions) string {
-	id := grantee.GetUserId().GetOpaqueId()
-	switch {
-	case grantee.GetType() != provider.GranteeType_GRANTEE_TYPE_USER || id == "" || !slices.Contains(s.programAccounts, id):
-		return "space type is not eligible for sharing"
-	case HasGrantPermissions(p) || p.GetPurgeRecycle():
-		return "members of a personal space can not manage it or purge its trash"
-	}
-	return ""
 }
 
 func HasGrantPermissions(p *provider.ResourcePermissions) bool {
@@ -499,9 +475,8 @@ func (s *service) RemoveShare(ctx context.Context, req *collaboration.RemoveShar
 	}
 
 	// For space root shares, ensure at least one share with both AddGrant and RemoveGrant will remain
-	// so the space always has a manager who can administer grants. A personal space is managed by
-	// its owner, who needs no share for that.
-	if utils.IsSpaceRoot(sRes.GetInfo()) && sRes.GetInfo().GetSpace().GetSpaceType() != _spaceTypePersonal {
+	// so the space always has a manager who can administer grants.
+	if utils.IsSpaceRoot(sRes.GetInfo()) {
 		if ok, err := s.spaceRootHasRemainingManager(ctx, share.GetResourceId(), share.GetId().GetOpaqueId()); err != nil {
 			return &collaboration.RemoveShareResponse{
 				Status: status.NewInternal(ctx, "failed to list shares for space root"),
@@ -674,11 +649,6 @@ func (s *service) UpdateShare(ctx context.Context, req *collaboration.UpdateShar
 		return &collaboration.UpdateShareResponse{
 			Status: status.NewInvalid(ctx, "partial grant management permissions are not allowed on space roots"),
 		}, nil
-	}
-	if utils.IsSpaceRoot(sRes.GetInfo()) && sRes.GetInfo().GetSpace().GetSpaceType() == _spaceTypePersonal {
-		if reason := s.refusePersonalSpaceMember(currentShare.GetGrantee(), newPermissions); reason != "" {
-			return &collaboration.UpdateShareResponse{Status: status.NewInvalid(ctx, reason)}, nil
-		}
 	}
 	if newPermissions != nil && !conversions.SufficientCS3Permissions(sRes.GetInfo().GetPermissionSet(), newPermissions) {
 		return &collaboration.UpdateShareResponse{

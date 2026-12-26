@@ -223,7 +223,6 @@ func (tp *Tree) DownloadRevision(ctx context.Context, n *node.Node, revisionKey 
 	if err != nil {
 		return nil, nil, errors.Wrapf(err, "Decomposedfs: could not parse mtime for revision '%s' of node '%s'", kp[1], n.ID)
 	}
-	node.New(spaceID, revisionKey, n.ParentID, n.Name, blobsize, blobid, provider.ResourceType_RESOURCE_TYPE_FILE, n.Owner(), tp.lookup).ReplaceChecksums(ctx, ri)
 	ri.Size = uint64(blobsize)
 	ri.Mtime = utils.TimeToTS(mtime)
 	ri.Etag, err = node.CalculateEtag(n.ID, mtime)

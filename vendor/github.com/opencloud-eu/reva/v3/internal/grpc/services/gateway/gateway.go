@@ -27,7 +27,6 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/opencloud-eu/reva/v3/pkg/errtypes"
 	"github.com/opencloud-eu/reva/v3/pkg/rgrpc"
-	"github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery"
 	"github.com/opencloud-eu/reva/v3/pkg/sharedconf"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/cache"
 	"github.com/opencloud-eu/reva/v3/pkg/token"
@@ -172,7 +171,6 @@ func New(m map[string]interface{}, _ *grpc.Server, _ *zerolog.Logger) (rgrpc.Ser
 }
 
 func (s *svc) Register(ss *grpc.Server) {
-	uploadrecovery.Register(ss, uploadrecovery.GatewayService, s)
 	gateway.RegisterGatewayAPIServer(ss, s)
 }
 

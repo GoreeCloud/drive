@@ -397,19 +397,7 @@ func (fs *Decomposedfs) GetQuota(ctx context.Context, ref *provider.Reference) (
 		quotaStr = string(ri.Opaque.Map["quota"].Value)
 	}
 
-	return fs.calculateTotalUsedRemaining(limitQuota(quotaStr, fs.o.MaxQuota), ri.Size)
-}
-
-// limitQuota applies the configured maximum to a space that has no quota of its
-// own or a higher one, such as a space created before the maximum was set.
-func limitQuota(quota string, maximum uint64) string {
-	if maximum == quotaUnrestricted {
-		return quota
-	}
-	if own, err := strconv.ParseUint(quota, 10, 64); err == nil && own != quotaUnrestricted && own <= maximum {
-		return quota
-	}
-	return strconv.FormatUint(maximum, 10)
+	return fs.calculateTotalUsedRemaining(quotaStr, ri.Size)
 }
 
 func (fs *Decomposedfs) calculateTotalUsedRemaining(quotaStr string, inUse uint64) (uint64, uint64, uint64, error) {
@@ -1355,7 +1343,7 @@ func (fs *Decomposedfs) EmptyRecycle(ctx context.Context, space *provider.Refere
 	switch {
 	case err != nil:
 		return err
-	case !rp.PurgeRecycle: // seeing the trash is not enough to delete it for good
+	case !rp.ListRecycle && !rp.PurgeRecycle:
 		if rp.Stat {
 			return errtypes.PermissionDenied(spaceID)
 		}

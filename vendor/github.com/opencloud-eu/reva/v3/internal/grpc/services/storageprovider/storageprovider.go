@@ -43,7 +43,6 @@ import (
 	"github.com/opencloud-eu/reva/v3/pkg/mime"
 	"github.com/opencloud-eu/reva/v3/pkg/rgrpc"
 	"github.com/opencloud-eu/reva/v3/pkg/rgrpc/status"
-	"github.com/opencloud-eu/reva/v3/pkg/rgrpc/uploadrecovery"
 	"github.com/opencloud-eu/reva/v3/pkg/rhttp/router"
 	"github.com/opencloud-eu/reva/v3/pkg/storage"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/registry"
@@ -121,7 +120,6 @@ func (s *Service) Close() error {
 func (s *Service) UnprotectedEndpoints() []string { return []string{} }
 
 func (s *Service) Register(ss *grpc.Server) {
-	uploadrecovery.Register(ss, uploadrecovery.ProviderService, s)
 	provider.RegisterProviderAPIServer(ss, s)
 	provider.RegisterSpacesAPIServer(ss, s)
 }
@@ -400,9 +398,6 @@ func (s *Service) InitiateFileUpload(ctx context.Context, req *provider.Initiate
 	}
 
 	metadata := map[string]string{}
-	if req.GetIfNotExist() {
-		metadata["if-none-match"] = "*"
-	}
 	ifMatch := req.GetIfMatch()
 	if ifMatch != "" {
 		if !validateIfMatch(ifMatch, sRes.GetInfo()) {
@@ -460,10 +455,6 @@ func (s *Service) InitiateFileUpload(ctx context.Context, req *provider.Initiate
 	if err != nil {
 		var st *rpc.Status
 		switch err.(type) {
-		case errtypes.Aborted, errtypes.AlreadyExists:
-			st = status.NewAborted(ctx, err, "upload precondition failed")
-		case errtypes.NotSupported:
-			st = status.NewUnimplemented(ctx, err, "exclusive upload not supported")
 		case errtypes.IsNotFound:
 			st = status.NewNotFound(ctx, "path not found when initiating upload")
 		case errtypes.IsBadRequest, errtypes.IsChecksumMismatch:

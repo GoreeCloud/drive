@@ -175,10 +175,6 @@ func (fs *FileStore) Get(ctx context.Context, id string) (Session, error) {
 		return nil, err
 	}
 
-	// Never resolve a different staging path from inconsistent metadata.
-	if info.ID != id {
-		return nil, tusd.ErrNotFound
-	}
 	session := &FileSession{store: fs, info: info}
 
 	stat, err := os.Stat(session.binPath())

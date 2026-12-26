@@ -28,11 +28,13 @@ import (
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/opencloud-eu/reva/v3/pkg/appctx"
 	"github.com/opencloud-eu/reva/v3/pkg/errtypes"
 	"github.com/opencloud-eu/reva/v3/pkg/rhttp"
 	"github.com/opencloud-eu/reva/v3/pkg/rhttp/global"
 	"github.com/opencloud-eu/reva/v3/pkg/sharedconf"
+	"github.com/pkg/errors"
 	"github.com/rs/zerolog"
 	"go.opentelemetry.io/otel"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
@@ -54,7 +56,11 @@ func init() {
 	global.Register("datagateway", New)
 }
 
-type transferClaims = rhttp.TransferClaims
+// transferClaims are custom claims for a JWT token to be used between the metadata and data gateways.
+type transferClaims struct {
+	jwt.RegisteredClaims
+	Target string `json:"target"`
+}
 type config struct {
 	Prefix               string `mapstructure:"prefix"`
 	TransferSharedSecret string `mapstructure:"transfer_shared_secret"`
@@ -122,6 +128,7 @@ func (s *svc) setHandler() {
 		defer span.End()
 		span.SetAttributes(
 			semconv.HTTPRequestMethodKey.String(r.Method),
+			semconv.URLFullKey.String(r.URL.String()),
 		)
 		r = r.WithContext(ctx)
 		s.doRequest(w, r)
@@ -131,17 +138,26 @@ func (s *svc) setHandler() {
 // verify extracts the transfer token from the request
 // If it is not set as header we assume that it's the last path segment instead.
 func (s *svc) verify(ctx context.Context, r *http.Request) (*transferClaims, error) {
-	values := r.Header.Values(TokenTransportHeader)
-	if len(values) > 1 {
-		return nil, errtypes.InvalidCredentials("ambiguous transfer token")
-	}
 	token := r.Header.Get(TokenTransportHeader)
 	if token == "" {
 		token = path.Base(r.URL.Path)
 		r.Header.Set(TokenTransportHeader, token)
 	}
 
-	return rhttp.VerifyTransfer(token, s.conf.TransferSharedSecret, r)
+	j, err := jwt.ParseWithClaims(token, &transferClaims{}, func(token *jwt.Token) (interface{}, error) {
+		return []byte(s.conf.TransferSharedSecret), nil
+	})
+
+	if err != nil {
+		return nil, errors.Wrap(err, "error parsing token")
+	}
+
+	if claims, ok := j.Claims.(*transferClaims); ok && j.Valid {
+		return claims, nil
+	}
+
+	err = errtypes.InvalidCredentials("token invalid")
+	return nil, err
 }
 
 func (s *svc) doRequest(w http.ResponseWriter, r *http.Request) {
@@ -150,24 +166,22 @@ func (s *svc) doRequest(w http.ResponseWriter, r *http.Request) {
 
 	claims, err := s.verify(ctx, r)
 	if err != nil {
-		log.Warn().Msg("invalid transfer token")
+		err = errors.Wrap(err, "datagateway: error validating transfer token")
+		log.Err(err).Str("token", r.Header.Get(TokenTransportHeader)).Msg("invalid transfer token")
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 
 	target := claims.Target
-	// Only legacy upload transfers accept caller query metadata.
+	// add query params to target, clients can send checksums and other information.
 	targetURL, err := url.Parse(target)
-	if err != nil || targetURL.Host == "" || (targetURL.Scheme != "http" && targetURL.Scheme != "https") || targetURL.User != nil || targetURL.Opaque != "" || targetURL.Fragment != "" {
-		log.Warn().Msg("datagateway: invalid target url")
+	if err != nil {
+		log.Err(err).Msg("datagateway: error parsing target url")
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 
-	if claims.Scope != rhttp.TransferRead {
-		targetURL.RawQuery = r.URL.RawQuery
-		targetURL.ForceQuery = r.URL.ForceQuery
-	}
+	targetURL.RawQuery = r.URL.RawQuery
 	target = targetURL.String()
 
 	log.Debug().Str("target", target).Msg("sending request to internal data server")
@@ -178,13 +192,10 @@ func (s *svc) doRequest(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	httpReq.Header = r.Header
 	httpReq.ContentLength = r.ContentLength
 
-	httpReq.Header = r.Header.Clone()
-	httpReq.Header.Del(TokenTransportHeader)
-	client := *s.client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	httpRes, err := client.Do(httpReq)
+	httpRes, err := s.client.Do(httpReq)
 	if err != nil {
 		log.Err(err).Msg("error doing " + r.Method + " request to data service")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -192,10 +203,6 @@ func (s *svc) doRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	defer httpRes.Body.Close()
 
-	if httpRes.StatusCode >= 300 && httpRes.StatusCode < 400 && httpRes.StatusCode != http.StatusNotModified {
-		w.WriteHeader(http.StatusBadGateway)
-		return
-	}
 	copyHeader(w.Header(), httpRes.Header)
 	if httpRes.StatusCode != http.StatusOK && httpRes.StatusCode != http.StatusPartialContent {
 		// swallow the body and set content-length to 0 to prevent reverse proxies from trying to read from it

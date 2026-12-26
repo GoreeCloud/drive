@@ -22,7 +22,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -145,24 +144,10 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	createOnly := r.Header.Get(net.HeaderIfNoneMatch) == "*"
-	var length int64
-	var err error
-	if createOnly {
-		length, err = exclusiveContentLength(r)
-	} else {
-		length, err = getContentLength(r)
-	}
+	length, err := getContentLength(r)
 	if err != nil {
 		log.Error().Err(err).Msg("error getting the content length")
 		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-
-	// TouchFile and legacy zero-length paths do not carry the exclusive
-	// creation contract. Reject rather than silently dropping a condition.
-	if (createOnly && length <= 0) || (length == 0 && r.Header.Get(net.HeaderIfMatch) != "") {
-		w.WriteHeader(http.StatusNotImplemented)
 		return
 	}
 
@@ -177,12 +162,6 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	tokenStatInfo, ok := TokenStatInfoFromContext(ctx)
 	// We assume that when the uploader can create containers, but is not allowed to list them, it is a secret file drop
 	if ok && tokenStatInfo.GetPermissionSet().CreateContainer && !tokenStatInfo.GetPermissionSet().ListContainer {
-		if createOnly {
-			// A secret filedrop can silently choose another filename. That
-			// cannot fulfill an exclusive request for this exact resource.
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
 		// TODO we can skip this stat if the tokenStatInfo is the direct parent
 		sReq := &provider.StatRequest{
 			Ref: ref,
@@ -301,9 +280,7 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		Opaque: opaque,
 		LockId: requestLock(r),
 	}
-	if createOnly {
-		uReq.Options = &provider.InitiateFileUploadRequest_IfNotExist{IfNotExist: true}
-	} else if ifMatch := r.Header.Get(net.HeaderIfMatch); ifMatch != "" {
+	if ifMatch := r.Header.Get(net.HeaderIfMatch); ifMatch != "" {
 		uReq.Options = &provider.InitiateFileUploadRequest_IfMatch{IfMatch: ifMatch}
 	}
 
@@ -315,10 +292,6 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if uRes == nil || uRes.Status == nil {
-		w.WriteHeader(http.StatusBadGateway)
-		return
-	}
 	if uRes.Status.Code != rpc.Code_CODE_OK {
 		if r.ProtoMajor == 1 {
 			// drain body to avoid `connection closed` errors
@@ -352,47 +325,20 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			errors.HandleWebdavError(&log, w, b, err)
 		case rpc.Code_CODE_ABORTED:
 			w.WriteHeader(http.StatusPreconditionFailed)
-		case rpc.Code_CODE_ALREADY_EXISTS:
-			if createOnly {
-				w.WriteHeader(http.StatusPreconditionFailed)
-			} else {
-				errors.HandleErrorStatus(&log, w, uRes.Status)
-			}
 		case rpc.Code_CODE_FAILED_PRECONDITION:
-			if createOnly {
-				w.WriteHeader(http.StatusPreconditionFailed)
-			} else {
-				w.WriteHeader(http.StatusConflict)
-			}
+			w.WriteHeader(http.StatusConflict)
 		default:
 			errors.HandleErrorStatus(&log, w, uRes.Status)
 		}
 		return
 	}
 
-	// Exclusive PUT must never silently downgrade to overwrite semantics.
-	if createOnly && utils.ReadPlainFromOpaque(uRes.Opaque, "created") != "true" {
-		w.WriteHeader(http.StatusBadGateway)
-		return
-	}
-
 	// ony send actual PUT request if file has bytes. Otherwise the initiate file upload request creates the file
 	if length != 0 {
 		var ep, token string
-		simpleCount := 0
 		for _, p := range uRes.Protocols {
-			if p != nil && p.Protocol == "simple" {
-				simpleCount++
+			if p.Protocol == "simple" {
 				ep, token = p.UploadEndpoint, p.Token
-			}
-		}
-		if createOnly {
-			target, err := url.Parse(ep)
-			if simpleCount != 1 || err != nil || target.Hostname() == "" ||
-				(target.Scheme != "http" && target.Scheme != "https") ||
-				target.User != nil || target.Fragment != "" {
-				w.WriteHeader(http.StatusBadGateway)
-				return
 			}
 		}
 
@@ -409,17 +355,7 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			httpReq.Header.Set(audit.Header, v)
 		}
 
-		transferClient := s.client
-		if createOnly {
-			// A redirect can change the destination or method. Do not forward
-			// the upload or its credential to another endpoint.
-			scoped := *s.client
-			scoped.CheckRedirect = func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			}
-			transferClient = &scoped
-		}
-		httpRes, err := transferClient.Do(httpReq)
+		httpRes, err := s.client.Do(httpReq)
 		if err != nil {
 			log.Error().Err(err).Msg("error doing PUT request to data service")
 			w.WriteHeader(http.StatusInternalServerError)
@@ -427,12 +363,6 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		}
 		defer httpRes.Body.Close()
 		if httpRes.StatusCode != http.StatusOK {
-			if createOnly && httpRes.StatusCode >= 200 && httpRes.StatusCode < 400 {
-				// A partial or redirected response is not confirmation of
-				// exclusive creation. The remote outcome may be uncertain.
-				w.WriteHeader(http.StatusBadGateway)
-				return
-			}
 			if httpRes.StatusCode == http.StatusPartialContent {
 				w.WriteHeader(http.StatusPartialContent)
 				return
@@ -446,16 +376,6 @@ func (s *svc) handlePut(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			log.Error().Err(err).Msg("PUT request to data server failed")
 			w.WriteHeader(httpRes.StatusCode)
 			return
-		}
-
-		if createOnly {
-			ids := httpRes.Header.Values(net.HeaderOCFileID)
-			if len(ids) != 1 || strings.TrimSpace(ids[0]) == "" || strings.Contains(ids[0], ",") {
-				// The transfer may already have committed. Do not retry,
-				// delete, or report success without a resource receipt.
-				w.WriteHeader(http.StatusBadGateway)
-				return
-			}
 		}
 
 		// copy headers if they are present
@@ -511,37 +431,13 @@ func (s *svc) handleSpacesPut(w http.ResponseWriter, r *http.Request, spaceID st
 	s.handlePut(ctx, w, r, &ref, sublog)
 }
 
-// Only the exclusive wildcard form of If-None-Match is supported for PUT.
-// Reject conditions the upload protocol cannot faithfully represent.
-func checkCreateOnlyCondition(w http.ResponseWriter, r *http.Request) bool {
-	values := r.Header.Values(net.HeaderIfNoneMatch)
-	if len(values) == 0 {
-		return true
-	}
-	if len(values) != 1 || strings.Trim(values[0], " \t") != "*" ||
-		len(r.Header.Values(net.HeaderIfMatch)) != 0 ||
-		len(r.Header.Values("If-Unmodified-Since")) != 0 {
-		w.WriteHeader(http.StatusNotImplemented)
-		return false
-	}
-	r.Header.Set(net.HeaderIfNoneMatch, "*")
-	return true
-}
-
 func checkPreconditions(w http.ResponseWriter, r *http.Request, log zerolog.Logger) bool {
-	if !checkCreateOnlyCondition(w, r) {
-		return false
-	}
 	if isContentRange(r) {
 		log.Debug().Msg("Content-Range not supported for PUT")
 		w.WriteHeader(http.StatusNotImplemented)
 		return false
 	}
 
-	if r.Header.Get(net.HeaderIfNoneMatch) == "*" && len(r.Header.Values(net.HeaderExpectedEntityLength)) != 0 {
-		w.WriteHeader(http.StatusNotImplemented)
-		return false
-	}
 	if sufferMacOSFinder(r) {
 		err := handleMacOSFinder(w, r)
 		if err != nil {
@@ -551,34 +447,6 @@ func checkPreconditions(w http.ResponseWriter, r *http.Request, log zerolog.Logg
 		}
 	}
 	return true
-}
-
-// Exclusive creation uses the HTTP parser's framing, not an alternate
-// client size hint. Do not let chunked/Finder requests or duplicate headers
-// replace the length admitted by the upload coordinator.
-func exclusiveContentLength(r *http.Request) (int64, error) {
-	if r.ContentLength < 0 || len(r.TransferEncoding) != 0 {
-		return 0, errtypes.BadRequest("exclusive upload requires a fixed HTTP length")
-	}
-	for _, header := range []string{net.HeaderContentLength, net.HeaderUploadLength} {
-		values := r.Header.Values(header)
-		if len(values) == 0 {
-			continue
-		}
-		if len(values) != 1 || values[0] == "" {
-			return 0, errtypes.BadRequest("ambiguous exclusive upload length")
-		}
-		for _, c := range values[0] {
-			if c < '0' || c > '9' {
-				return 0, errtypes.BadRequest("invalid exclusive upload length")
-			}
-		}
-		n, err := strconv.ParseInt(values[0], 10, 64)
-		if err != nil || n != r.ContentLength {
-			return 0, errtypes.BadRequest("exclusive upload length differs from HTTP framing")
-		}
-	}
-	return r.ContentLength, nil
 }
 
 func getContentLength(r *http.Request) (int64, error) {
