@@ -233,8 +233,9 @@ back without a tap. Folder colors last until sign-out.
 ## Icon
 
 The page, the browser tab and the installed web app show
-[Drive's own icon](../third_party/brand-assets/README.md): a cloud with a storage
-drive inside.
+[Drive's own icon](../third_party/brand-assets/README.md): a box with Drive's cloud
+on it and files going in. Small places show simpler drawings of it. `/favicon.ico`
+is for programs that ask for nothing else.
 
 ## Tests
 

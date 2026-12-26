@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 26, 2026 | Web client and Android app 0.4.1-dev: Drive has a **new icon**, a box with its cloud on the front and files going in. The browser tab and the header show simpler drawings of it, and home screens get versions for their own shapes. |
 | December 26, 2026 | Web client: a link to one item also opens what somebody **shares with this person**, down from the shared folder. What the folder is in stays hidden. |
 | December 26, 2026 | Web client: a **link to one item**, `/f/<ID>`, opens it where it is today, also after it was moved or renamed, and after the sign-in. The ID gives no right. |
 | December 26, 2026 | Server: the owner of a personal space can let a **program account** into the whole space, see it and end it. Only accounts that the operator names in `DRIVE_PROGRAM_ACCOUNTS` can be let in. They cannot let anybody in or empty the trash. |
