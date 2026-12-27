@@ -55,7 +55,7 @@ export function createTrash({host}){
   function line(entry){
     const row=make("div","drive-entry drive-bin__row"),what=make(choosing?"button":"div","drive-bin__what"),words=make("span","drive-bin__words"),name=make("span","drive-name",entry.name),from=make("span","drive-quiet","from "+(entry.parents.length?entry.parents.join(" / "):place.name));
     row.setAttribute("role","listitem");name.dir=from.dir="auto";words.append(name,from);what.append(typeIcon(fileType({name:entry.name,kind:entry.folder?"folder":"file"})),words);
-    row.append(what,make("span","drive-when","Deleted "+shortDate(entry.deleted)),make("span","drive-size",days&&Number.isFinite(+entry.deleted)?goneIn(+entry.deleted,days):entry.folder||entry.size===null?"":formatSize(entry.size)));
+    row.append(what,make("span","drive-when","Deleted "+shortDate(entry.deleted)),make("span",days?"drive-size drive-bin__left":"drive-size",days&&Number.isFinite(+entry.deleted)?goneIn(+entry.deleted,days):entry.folder||entry.size===null?"":formatSize(entry.size)));
     if(choosing){
       const mark=make("span","drive-mark");mark.innerHTML=glyph("check",16);mark.setAttribute("aria-hidden","true");what.type="button";what.classList.add("drive-bin__pick");what.setAttribute("role","checkbox");what.setAttribute("aria-checked",String(marked.has(entry.key)));what.append(mark);
       what.addEventListener("click",event=>pick(entry,event));lines.set(entry.key,what);row.toggleAttribute("data-selected",marked.has(entry.key));
