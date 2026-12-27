@@ -36,7 +36,8 @@ newer. It has no other parts.
 - Changes of others show after about half a minute. When two write the same file at
   the same time, the last one wins and the other is an earlier version.
 - Files on their way wait in rclone's own folder, `~/.cache/rclone`, until they are
-  sent. When the connection breaks, they are sent after it is back.
+  sent. When the connection breaks or the computer stops, they are sent afterwards.
+- The log of the computer never holds a token or the code of an upload.
 - A token lasts five minutes. rclone asks for a new one by itself.
 
 ## End it

@@ -10,6 +10,7 @@ ExecStart=/usr/bin/python3 -I %h/.local/lib/drive-folder/drive-folder open "%h/D
 ExecStopPost=-/usr/bin/fusermount3 -uz "%h/Drive"
 Restart=always
 RestartSec=15
+SuccessExitStatus=143
 TimeoutStartSec=60
 UMask=0077
 MemoryMax=512M

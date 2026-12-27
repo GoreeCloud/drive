@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -194,6 +195,29 @@ def mounting(own, folder, itself):
                  "--dir-cache-time", "30s", "--poll-interval", "0", "--umask", "077", "--transfers", "4", "--log-level", "NOTICE"]
 
 
+def clean(line):
+    """An address for an upload holds a code that lets anybody finish it. It does not belong into a log."""
+    return re.sub(r"eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*)*", "[not shown]", re.sub(r"(https?://[^\s\"'/]+/data/)[^\s\"']*", r"\1[not shown]", line))
+
+
+def filtered():
+    """What rclone says goes through a helper that leaves codes out. rclone itself takes the place of this program."""
+    read, write = os.pipe()
+    if os.fork() == 0:
+        os.close(write)
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)  # It ends when rclone has said its last word.
+        with os.fdopen(read, encoding="utf-8", errors="replace") as said:
+            for line in said:
+                sys.stderr.write(clean(line))
+                sys.stderr.flush()
+        os._exit(0)
+    os.close(read)
+    os.dup2(write, 1)
+    os.dup2(write, 2)
+    os.close(write)
+
+
 def show(args):
     own, folder = settings(), Path(args.folder).absolute()
     if not own.get("space"):
@@ -208,6 +232,7 @@ def show(args):
         fail("this program must lie in a folder without spaces in its name")
     token()  # Say at once what is wrong, before the folder appears.
     env, rest = mounting(own, folder, f"/usr/bin/python3 -I {itself} token")
+    filtered()
     os.execve(program, [program, *rest], env)
 
 

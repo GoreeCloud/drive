@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -26,6 +27,7 @@ class DriveFolder(unittest.TestCase):
     def setUp(self):
         self.box = tempfile.TemporaryDirectory()
         self.addCleanup(self.box.cleanup)
+        sys.dont_write_bytecode = True  # Nothing is left beside the program.
         loader = importlib.machinery.SourceFileLoader("drive_folder", str(SOURCE))
         self.program = importlib.util.module_from_spec(importlib.util.spec_from_loader("drive_folder", loader))
         loader.exec_module(self.program)
@@ -90,6 +92,21 @@ class DriveFolder(unittest.TestCase):
         self.assertEqual((env["RCLONE_CONFIG"], env["RCLONE_CONFIG_DRIVE_URL"], env["RCLONE_CONFIG_DRIVE_BEARER_TOKEN_COMMAND"]), (os.devnull, "https://drive.example.org/dav/spaces/" + MADE_UP, "program token"))
         self.assertEqual(rest[:3], ["mount", "drive:", "/somewhere"])
         self.assertIn("077", rest)
+
+    def test_the_log_holds_no_code(self):
+        code = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl_-9"
+        for line in (f'Patch "https://drive.example.org/data/tus/0a1b/{code}": context canceled\n', f"GET https://drive.example.org/data/simple/x?t={code}\n", f"Bearer {code}\n", code):
+            with self.subTest(line):
+                said = self.program.clean(line)
+                self.assertNotIn("eyJ", said)
+                self.assertNotIn("c2lnbmF0dXJl", said)
+        self.assertEqual(self.program.clean("Papers/data/letter.txt: Failed to copy\n"), "Papers/data/letter.txt: Failed to copy\n")
+        self.assertEqual(self.program.clean("letter.txt: 403 Forbidden\n"), "letter.txt: 403 Forbidden\n")
+
+    def test_rclone_speaks_through_the_filter(self):
+        code = "import importlib.machinery as m, importlib.util as u, os, sys\nl = m.SourceFileLoader('d', sys.argv[1]); p = u.module_from_spec(u.spec_from_loader('d', l)); l.exec_module(p)\np.filtered()\nos.execv('/bin/sh', ['sh', '-c', 'echo one eyJa.b.c; echo two https://drive.example.org/data/tus/x/y >&2; exit 7'])\n"
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(SOURCE)], capture_output=True, text=True, timeout=20, check=False)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (7, "", "one [not shown]\ntwo https://drive.example.org/data/[not shown]\n"))
 
     def test_the_folder_must_be_empty(self):
         self.make()
