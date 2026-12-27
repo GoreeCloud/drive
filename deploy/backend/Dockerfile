@@ -52,6 +52,11 @@ RUN --network=none REVISION="$REVISION" BUILT="$BUILT" node apps/web/build.mjs
 # Serves the web client and forwards the protocol paths to the backend, so that
 # both share one origin.
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS web
+# Repaired system packages that the base image does not have yet. Remove this once
+# the pinned base image has at least these versions.
+RUN apk add --no-cache --upgrade \
+      'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35' \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 COPY --from=web-build --chmod=u=rwX,go=rX /src/apps/web/dist /srv
 COPY --chmod=0644 deploy/backend/Caddyfile /etc/caddy/Caddyfile
 COPY --chmod=0755 deploy/backend/web-entrypoint.sh /usr/bin/drive-web
