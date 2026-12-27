@@ -74,6 +74,7 @@ type config struct {
 	AllowedPathsForShares []string                          `mapstructure:"allowed_paths_for_shares"`
 	DisableNewUserShares  bool                              `mapstructure:"disable_new_user_shares" docs:"false;Reject the creation of new user and group shares. Existing shares and space memberships are not affected."`
 	ProgramAccounts       []string                          `mapstructure:"program_accounts" docs:"nil;IDs of the accounts which the owner of a personal space may let into the whole space. Nobody else can become a member of a personal space."`
+	ProgramOwner          string                            `mapstructure:"program_owner" docs:";ID of the one account which may let the program accounts into its personal space. Empty: every owner may."`
 }
 
 func (c *config) init() {
@@ -88,6 +89,7 @@ type service struct {
 	allowedPathsForShares []*regexp.Regexp
 	disableNewUserShares  bool
 	programAccounts       []string
+	programOwner          string
 }
 
 func getShareManager(c *config, logger *zerolog.Logger) (share.Manager, error) {
@@ -149,7 +151,7 @@ func NewDefault(m map[string]any, ss *grpc.Server, logger *zerolog.Logger) (rgrp
 	}
 
 	svc := New(gatewaySelector, sm, allowedPathsForShares, c.DisableNewUserShares).(*service)
-	svc.programAccounts = c.ProgramAccounts
+	svc.programAccounts, svc.programOwner = c.ProgramAccounts, c.ProgramOwner
 	return svc, nil
 }
 
@@ -282,7 +284,7 @@ func (s *service) CreateShare(ctx context.Context, req *collaboration.CreateShar
 
 	if isSpaceRoot {
 		if sRes.GetInfo().GetSpace().GetSpaceType() == _spaceTypePersonal {
-			if reason := s.refusePersonalSpaceMember(req.GetGrant().GetGrantee(), req.GetGrant().GetPermissions().GetPermissions()); reason != "" {
+			if reason := s.refusePersonalSpaceMember(sRes.GetInfo(), req.GetGrant().GetGrantee(), req.GetGrant().GetPermissions().GetPermissions()); reason != "" {
 				return &collaboration.CreateShareResponse{Status: status.NewInvalid(ctx, reason)}, nil
 			}
 		}
@@ -386,12 +388,15 @@ func (s *service) CreateShare(ctx context.Context, req *collaboration.CreateShar
 // refusePersonalSpaceMember returns why somebody can not be let into a whole personal
 // space, or an empty string. The space keeps its owner as its only manager: a member is
 // one of the configured program accounts, and can neither let anybody in nor delete
-// for good what the owner could still restore.
-func (s *service) refusePersonalSpaceMember(grantee *provider.Grantee, p *provider.ResourcePermissions) string {
+// for good what the owner could still restore. Where one person owns the programs of
+// this server, nobody else can let them in.
+func (s *service) refusePersonalSpaceMember(root *provider.ResourceInfo, grantee *provider.Grantee, p *provider.ResourcePermissions) string {
 	id := grantee.GetUserId().GetOpaqueId()
 	switch {
 	case grantee.GetType() != provider.GranteeType_GRANTEE_TYPE_USER || id == "" || !slices.Contains(s.programAccounts, id):
 		return "space type is not eligible for sharing"
+	case s.programOwner != "" && root.GetOwner().GetOpaqueId() != s.programOwner:
+		return "the programs of this server belong to another account"
 	case HasGrantPermissions(p) || p.GetPurgeRecycle():
 		return "members of a personal space can not manage it or purge its trash"
 	}
@@ -676,7 +681,7 @@ func (s *service) UpdateShare(ctx context.Context, req *collaboration.UpdateShar
 		}, nil
 	}
 	if utils.IsSpaceRoot(sRes.GetInfo()) && sRes.GetInfo().GetSpace().GetSpaceType() == _spaceTypePersonal {
-		if reason := s.refusePersonalSpaceMember(currentShare.GetGrantee(), newPermissions); reason != "" {
+		if reason := s.refusePersonalSpaceMember(sRes.GetInfo(), currentShare.GetGrantee(), newPermissions); reason != "" {
 			return &collaboration.UpdateShareResponse{Status: status.NewInvalid(ctx, reason)}, nil
 		}
 	}

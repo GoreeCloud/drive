@@ -98,6 +98,10 @@ finds what a setting is called elsewhere.
   becomes a new version of the one that is there, which is kept as an earlier version.
   It can also be kept under a second name, such as "Plan (2).pdf", or left out. A file
   up to 32 MB whose SHA-1 is the same as on the server is not sent again.
+- **Programs** shows which programs may work in the whole Drive. The owner lets each one
+  in, to read or also to change, and ends it here; it is out at once. The page is there
+  only for whoever can let a program in, or has one inside. What the server says after a
+  change decides what is shown. See "Programs" in `deploy/backend/README.md`.
 - **AI** says that Drive has no AI features yet. It asks for no address and no key.
 - **Support:** a report of a problem, the first steps, answers and known problems. The
   report is shown before it is saved. It holds what was written and, if wanted, the

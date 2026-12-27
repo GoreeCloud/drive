@@ -80,6 +80,7 @@ refused "unlimited previews" -e THUMBNAILS_MAX_CONCURRENT_REQUESTS=0
 refused "versions deleted at once" -e STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY=0d
 refused "a rule by number of versions" -e STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY=3
 refused "a program named by something else than its account" -e DRIVE_PROGRAM_ACCOUNTS=somebody
+refused "an owner of programs named by something else than the account" -e DRIVE_PROGRAM_OWNER=somebody
 refused "public links" -e OC_DISABLE_NEW_PUBLIC_LINKS=false
 
 step "start and seed"
@@ -139,7 +140,9 @@ browser recovered
 step "a program in a whole space"
 DRIVE_PROGRAM_ACCOUNTS="$(docker cp "$(compose ps -q provider):/fixture/state.json" - | tar -xO | sed -nE 's/.*"BobID":"([0-9a-f-]{36})".*/\1/p')"
 [[ -n "$DRIVE_PROGRAM_ACCOUNTS" ]] || die "the account of the program is unknown"
-export DRIVE_PROGRAM_ACCOUNTS
+DRIVE_PROGRAM_OWNER="$(docker cp "$(compose ps -q provider):/fixture/state.json" - | tar -xO | sed -nE 's/.*"AliceID":"([0-9a-f-]{36})".*/\1/p')"
+[[ -n "$DRIVE_PROGRAM_OWNER" ]] || die "the owner of the program is unknown"
+export DRIVE_PROGRAM_ACCOUNTS DRIVE_PROGRAM_OWNER
 compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase program
 

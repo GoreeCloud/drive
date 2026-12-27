@@ -296,6 +296,20 @@
 <h2 id="report-title">This is the whole report</h2><pre id="report-text" tabindex="0" dir="auto" aria-label="Report"></pre>
 <div class="gc-dialog__actions"><button class="gc-button gc-button--outline gc-button--round" type="button" data-close>Close</button><button id="report-copy" class="gc-button gc-button--secondary gc-button--round" type="button">Copy</button><button id="report-keep" class="gc-button gc-button--round" type="button">Save as a file</button></div>
 </dialog>
+<dialog id="program-ask" class="gc-dialog gc-overlay-motion drive-dialog drive-sheet drive-program-ask" aria-labelledby="program-title" aria-describedby="program-text">
+<div class="drive-program-ask__way" aria-hidden="true"><img src="./brand/app-icon.svg" alt="" width="60" height="60"><span id="program-way"></span><span id="program-tile"></span></div>
+<h2 id="program-title" tabindex="-1" dir="auto"></h2><p id="program-text" class="drive-quiet">It sees everything in your Drive, also what you add later. You can end this at any time.</p>
+<form id="program-form"><fieldset class="drive-options"><legend class="drive-hidden">What it may do</legend>
+<label><input type="radio" name="program-role" value="edit" checked><span><strong>Read and change</strong><span class="drive-quiet">Also add files and move them to the trash</span></span></label>
+<label><input type="radio" name="program-role" value="view"><span><strong>Only read</strong><span class="drive-quiet">Look at everything and copy it</span></span></label></fieldset>
+<p id="program-problem" class="gc-field__error" role="alert"></p>
+<div class="gc-dialog__actions drive-sheet__actions"><button class="gc-button gc-button--secondary gc-button--round" type="button" data-close>Not now</button><button id="program-run" class="gc-button gc-button--round" type="submit">Let in</button></div></form>
+</dialog>
+<dialog id="program-end" class="gc-dialog gc-overlay-motion drive-dialog drive-sheet" aria-labelledby="program-end-title" aria-describedby="program-end-text">
+<h2 id="program-end-title" dir="auto"></h2><p id="program-end-text" class="drive-quiet">It is out at once and sees nothing of your Drive any more. Your files stay as they are. You can let it in again.</p>
+<p id="program-end-problem" class="gc-field__error" role="alert"></p>
+<div class="gc-dialog__actions drive-sheet__actions"><button id="program-keep" class="gc-button gc-button--secondary gc-button--round" type="button" data-close>Keep</button><button id="program-end-run" class="gc-button gc-button--round" type="button">End access</button></div>
+</dialog>
 <dialog id="trash-confirm" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="trash-question">
 <h2 id="trash-question" dir="auto"></h2><p id="trash-names" class="drive-quiet" dir="auto"></p><p>This cannot be undone.</p>
 <div class="gc-dialog__actions"><button id="trash-keep" class="gc-button gc-button--outline" type="button">Keep</button><button id="trash-purge" class="gc-button gc-button--danger" type="button">Delete forever</button></div>

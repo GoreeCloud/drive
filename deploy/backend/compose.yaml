@@ -63,6 +63,8 @@ services:
       # Accounts of programs that the owner of a space may let into the whole space.
       # Nobody else can be let in. Empty: no account at all.
       DRIVE_PROGRAM_ACCOUNTS: ${DRIVE_PROGRAM_ACCOUNTS:-}
+      # The one account that may do that. Empty: the owner of every space.
+      DRIVE_PROGRAM_OWNER: ${DRIVE_PROGRAM_OWNER:-}
       # Small previews of pictures. They are kept in memory only, at most 128 MiB.
       WEBDAV_THUMBNAILS_CACHE_BACKEND: memory
       THUMBNAILS_MAX_CONCURRENT_REQUESTS: "2"

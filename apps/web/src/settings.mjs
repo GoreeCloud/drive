@@ -3,17 +3,19 @@
 // room for both, the list is a page of its own and leads to the parts.
 import {glyph} from "./icons.mjs";
 import {SORTS,SAME,LIMITS,reportText,shortRevision,matches} from "./prefs.mjs";
+import {createPrograms} from "./programs.mjs";
 import {QUESTIONS,STOPPED,PROBLEMS,NEWS,LICENSES} from "./words.mjs";
 const REPO="https://github.com/GoreeCloud/drive";
 const make=(tag,name="",text="")=>{const e=document.createElement(tag);if(name)e.className=name;if(text)e.textContent=text;return e;};
 const icon=(name,size=22)=>{const s=make("span");s.dataset.icon=name;s.innerHTML=glyph(name,size);s.setAttribute("aria-hidden","true");return s;};
-const PARTS={files:{group:"Drive",icon:"folder",title:"Files and folders"},ai:{group:"More",icon:"sparkle",title:"AI"},support:{group:"More",icon:"help",title:"Support"},about:{group:"More",icon:"info",title:"About"}};
+const PARTS={files:{group:"Drive",icon:"folder",title:"Files and folders"},programs:{group:"Safety",icon:"plug",title:"Programs"},ai:{group:"More",icon:"sparkle",title:"AI"},support:{group:"More",icon:"help",title:"Support"},about:{group:"More",icon:"info",title:"About"}};
 // Pages that a part leads to.
 const BELOW={questions:{of:"support",title:"Questions and answers",list:QUESTIONS},stopped:{of:"support",title:"When a transfer stops",list:STOPPED},problems:{of:"support",title:"Known problems",list:PROBLEMS},
   news:{of:"about",title:"What is new",list:NEWS},licenses:{of:"about",title:"Licenses and thanks",list:LICENSES}};
 // Everything that can be found. row: where the page scrolls to.
 const FINDABLE=[["files","tiles","Open folders as","List or tiles","view grid look"],["files","space","Space between rows","Roomy or compact","density small"],["files","sort","Sort by","","order date size"],["files","folders","Folders first","","order"],["files","ends","Show the end of file names","","extension pdf jpg type"],
   ["files","ask","Ask before moving to the trash","","delete confirm"],["files","same","When a name exists already","","upload replace duplicate copy version"],["files","days","Earlier versions","","history restore days"],
+  ["programs",null,"Programs","","key access let in end backup robot service"],
   ["ai",null,"AI","","GoreeCloud AI OpenRouter assistant key"],["support","report","Report a problem","","bug error help"],["support","first","First steps","Setup guide and tips","tour tutorial"],["questions",null,"Questions and answers","","help faq"],["stopped",null,"When a transfer stops","","upload download resume"],["problems",null,"Known problems","","bug"],["support","security","Report a security problem","","vulnerability private"],["support","suggest","Suggest something","","idea feature"],
   ["about","version","Version","","revision build update"],["news",null,"What is new","","changes"],["about","source","Source code","","github"],["licenses",null,"Licenses and thanks","","open source"],["about","server","Status of your server","","online working"]].map(([page,row,title,text,more])=>({page,row,title,text,more}));
 
@@ -21,6 +23,13 @@ export function createSettings({$,prefs,host,build}){
   const root=$("settings"),nav=$("settings-nav"),menu=$("settings-menu"),field=$("settings-find"),body=$("settings-body"),title=$("settings-part"),narrow=matchMedia("(max-width:1020px)");
   let page=null,open=false,opener=null,draft={what:"",before:"",add:true},checks=new AbortController(),news=null;
   const say=text=>{$("settings-said").textContent="";$("settings-said").textContent=text;};
+
+  // Programs are there only for whoever has one to let in.
+  const programs=createPrograms({$,host,say,changed(now=false){
+    if(!open)return;
+    const focused=menu.contains(document.activeElement)?document.activeElement.id:"";list();if(focused)$(focused)?.focus({preventScroll:true});
+    if(page==="programs"&&(now||!$("program-ask").open&&!$("program-end").open)){const had=body.contains(document.activeElement)?document.activeElement.dataset.program:null;draw();if(had)[...body.querySelectorAll("[data-program]")].find(b=>b.dataset.program===had)?.focus({preventScroll:true});}
+  }}),there=name=>name!=="programs"||programs.known()||page==="programs";
 
   // Rows
   function row(name,heading,text="",right=null,{lead=null}={}){
@@ -71,6 +80,7 @@ export function createSettings({$,prefs,host,build}){
         part("Changing files",toggle("ask","Ask before moving to the trash","You can bring things back from there",prefs.get("ask"),v=>set("ask",v)),
           choose("same","When a name exists already","For uploads. A new version keeps the older file",SAME,prefs.get("same"),v=>set("same",v)),kept)];
     },
+    programs(){return programs.page(part,checks.signal);},
     ai(){
       const picture=make("div","drive-set__way"),end=(name,label,on)=>{const n=make("div"),slot=make("span","drive-set__slot");slot.toggleAttribute("data-on",on);slot.append(name);n.append(slot,make("strong","",label));return n;};
       const mark=make("img");mark.src="./brand/app-icon.svg";mark.alt="";picture.append(end(mark,"Your Drive",true),make("span","drive-set__line"),end(icon("sparkle",27),"Nothing connected",false));picture.setAttribute("role","img");picture.setAttribute("aria-label","Your Drive is connected to no AI.");
@@ -128,7 +138,7 @@ export function createSettings({$,prefs,host,build}){
   $("report-copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(text());$("report-copy").textContent="Copied";}catch{$("report-copy").textContent="Not copied";}});
 
   // The list, and what is found in it
-  const summary={files:()=>(host.tiles()?"Tiles":"List")+", "+SORTS[prefs.get("sort")].replace(/^[A-Z]/,c=>c.toLowerCase()),ai:()=>"Off",support:()=>"Help and reporting a problem",about:()=>shortRevision(build.revision)?"Revision "+shortRevision(build.revision):"Development version"};
+  const summary={files:()=>(host.tiles()?"Tiles":"List")+", "+SORTS[prefs.get("sort")].replace(/^[A-Z]/,c=>c.toLowerCase()),programs:()=>programs.summary(),ai:()=>"Off",support:()=>"Help and reporting a problem",about:()=>shortRevision(build.revision)?"Revision "+shortRevision(build.revision):"Development version"};
   function item(label,note,act,{sign=null,current=false,id=""}={}){
     const b=make("button","drive-set__item"),words=make("span");b.type="button";if(id)b.id=id;if(sign)b.append(icon(sign,21));words.append(make("span","drive-set__name",label));if(note)words.append(make("span","drive-quiet",note));b.append(words);
     if(current)b.setAttribute("aria-current","page");b.addEventListener("click",act);return b;
@@ -136,17 +146,17 @@ export function createSettings({$,prefs,host,build}){
   function list(){
     const query=field.value.trim();
     if(query){
-      const found=FINDABLE.filter(e=>matches(e,query));
+      const found=FINDABLE.filter(e=>there(e.page)&&matches(e,query));
       menu.replaceChildren(...found.map(e=>item(e.title,(PARTS[e.page]??PARTS[BELOW[e.page].of]).title,()=>{const {row:name}=e;field.value="";show(e.page,name);})));
       if(!found.length)menu.append(paragraph("No setting has this name"));say(found.length?found.length+(found.length===1?" setting":" settings"):"No setting has this name");return;
     }
     const nodes=[];let group="";const at=BELOW[page]?.of??page;
-    for(const [name,p] of Object.entries(PARTS)){if(p.group!==group){group=p.group;nodes.push(make("h2","",group));}nodes.push(item(p.title,narrow.matches?summary[name]():"",()=>show(name),{sign:p.icon,current:!narrow.matches&&name===at,id:"settings-go-"+name}));}
+    for(const [name,p] of Object.entries(PARTS)){if(!there(name))continue;if(p.group!==group){group=p.group;nodes.push(make("h2","",group));}nodes.push(item(p.title,narrow.matches?summary[name]():"",()=>show(name),{sign:p.icon,current:!narrow.matches&&name===at,id:"settings-go-"+name}));}
     menu.replaceChildren(...nodes);
   }
   function draw(){
     root.dataset.page=page??"";nav.hidden=narrow.matches&&!!page;$("settings-page").hidden=!page;
-    checks.abort();checks=new AbortController();list();if(!page){body.replaceChildren();return;}
+    checks.abort();checks=new AbortController();programs.leave();list();if(!page){body.replaceChildren();return;}
     const sub=BELOW[page],p=sub??PARTS[page];$("settings-back").hidden=!sub&&!narrow.matches;$("settings-back").setAttribute("aria-label",sub?"Back to "+PARTS[sub.of].title:"Back to the list of settings");
     $("settings-art").hidden=page!=="about";title.textContent=page==="ai"?"AI is off":page==="about"?"GoreeCloud Drive":p.title;
     if(sub){$("settings-lead").textContent="";body.replaceChildren(below(sub));}
@@ -160,11 +170,11 @@ export function createSettings({$,prefs,host,build}){
   }
   function start(next=null){
     if(open)return;
-    open=true;opener=document.activeElement;field.value="";root.hidden=false;host.shell(true);show(next??(narrow.matches?null:"files"));
+    open=true;opener=document.activeElement;field.value="";root.hidden=false;host.shell(true);show(next??(narrow.matches?null:"files"));programs.load();
   }
   function close(focus=false){
     if(!open)return;
-    open=false;page=null;checks.abort();root.hidden=true;body.replaceChildren();menu.replaceChildren();host.shell(false);
+    open=false;page=null;checks.abort();programs.leave();root.hidden=true;body.replaceChildren();menu.replaceChildren();host.shell(false);
     if(focus&&opener?.isConnected&&opener.checkVisibility())opener.focus({preventScroll:true});opener=null;
   }
   // One step back. False if that leads out of the settings.
@@ -179,5 +189,5 @@ export function createSettings({$,prefs,host,build}){
   field.addEventListener("keydown",event=>{if(event.key==="Escape"&&field.value){event.preventDefault();field.value="";list();}else if(event.key==="Enter"){event.preventDefault();if(field.value.trim())menu.querySelector("button")?.click();}else if(event.key==="ArrowDown"){event.preventDefault();menu.querySelector("button")?.focus();}});
   menu.addEventListener("keydown",event=>{const step={ArrowDown:1,ArrowUp:-1}[event.key];if(!step)return;event.preventDefault();const all=[...menu.querySelectorAll("button")],next=all.indexOf(document.activeElement)+step;(next<0?field:all[Math.min(next,all.length-1)]).focus();});
   narrow.addEventListener("change",()=>{if(!open)return;if(!narrow.matches&&!page)page="files";draw();});
-  return Object.freeze({on:()=>open,open:start,close,back,reset(){close();draft={what:"",before:"",add:true};news=null;$("report-text").textContent="";}});
+  return Object.freeze({on:()=>open,open:start,close,back,reset(){close();programs.reset();draft={what:"",before:"",add:true};news=null;$("report-text").textContent="";}});
 }

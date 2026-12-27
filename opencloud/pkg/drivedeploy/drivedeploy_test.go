@@ -83,6 +83,11 @@ func TestCheckRefusesEachWeakening(t *testing.T) {
 		"built-in provider":  {func(r run, _ proxy) { r.Runtime.Services = append(r.Runtime.Services, "idp") }, `"idp" is not part`},
 		"guest links":        {func(r run, _ proxy) { r.Commons.EnableGuestLinks = true }, "OC_ENABLE_GUEST_LINKS"},
 		"program by name":    {func(r run, _ proxy) { r.Sharing.ProgramAccounts = []string{"somebody"} }, "DRIVE_PROGRAM_ACCOUNTS"},
+		"owner by name":      {func(r run, _ proxy) { r.Sharing.ProgramOwner = "somebody" }, "DRIVE_PROGRAM_OWNER"},
+		"program as owner": {func(r run, _ proxy) {
+			r.Sharing.ProgramOwner = "0a1b2c3d-1111-4111-8111-0123456789ab"
+			r.Sharing.ProgramAccounts = []string{r.Sharing.ProgramOwner}
+		}, "DRIVE_PROGRAM_OWNER"},
 		"every program":      {func(r run, _ proxy) { r.Sharing.ProgramAccounts = []string{""} }, "DRIVE_PROGRAM_ACCOUNTS"},
 		"public links":       {func(r run, _ proxy) { r.Sharing.DisableNewPublicLinks = false }, "OC_DISABLE_NEW_PUBLIC_LINKS"},
 		"other idp route": {func(_ run, p proxy) {

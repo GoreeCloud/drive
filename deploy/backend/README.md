@@ -107,14 +107,17 @@ into a personal space.
 
 1. Let the program sign in once, so that it gets an account. `GET /graph/v1.0/me` with
    its token names the ID.
-2. Put the ID into `DRIVE_PROGRAM_ACCOUNTS` and start the backend again.
-3. As the owner of the space, send `POST /graph/v1beta1/drives/{space}/root/invite` with
-   that ID and the role for a space, "Can view" or "Can edit".
+2. Put the ID into `DRIVE_PROGRAM_ACCOUNTS`. If other people use this server too, put
+   your own account ID into `DRIVE_PROGRAM_OWNER`; then nobody else can let your
+   programs in. Start the backend again.
+3. As the owner of the space, open Settings, Programs, and let it in.
 
 - The program can read, change, move and delete, and see and restore the trash.
 - It cannot let anybody in, change its own rights, or empty the trash.
-- The owner sees it with `GET .../root/permissions` and ends it with
-  `DELETE .../root/permissions/{id}`. It is out at once.
+- The owner sees it and ends it on the same page. It is out at once.
+- Without the page: `GET /graph/v1beta1/me/drive/programs` lists whom you can let in,
+  `POST /graph/v1beta1/drives/{space}/root/invite` lets one in, and
+  `GET` and `DELETE .../root/permissions/{id}` show and end it.
 - Taking the ID out of the list lets no new access begin. It does not end one that exists.
 - Keep a space that programs can open free of everything they are not meant to read.
 
