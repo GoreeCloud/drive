@@ -26,23 +26,27 @@ func TestPersonalSpaceMembers(t *testing.T) {
 	inviting.AddGrant = true
 	for name, c := range map[string]struct {
 		programs []string
+		owner    string
 		who      *provider.Grantee
 		p        *provider.ResourcePermissions
 		ok       bool
 	}{
-		"program may edit":             {[]string{"program"}, person("program"), editor, true},
-		"program may read":             {[]string{"program"}, person("program"), viewer, true},
-		"nobody without configuration": {nil, person("program"), viewer, false},
-		"another person":               {[]string{"program"}, person("somebody"), viewer, false},
-		"no account":                   {[]string{""}, person(""), viewer, false},
-		"a group of the same name":     {[]string{"program"}, group, viewer, false},
-		"program as manager":           {[]string{"program"}, person("program"), conversions.NewManagerRole().CS3ResourcePermissions(), false},
-		"program may invite":           {[]string{"program"}, person("program"), inviting, false},
-		"program may purge":            {[]string{"program"}, person("program"), purging, false},
+		"program may edit":             {[]string{"program"}, "", person("program"), editor, true},
+		"the owner of the programs":    {[]string{"program"}, "alice", person("program"), editor, true},
+		"another owner":                {[]string{"program"}, "bob", person("program"), editor, false},
+		"program may read":             {[]string{"program"}, "", person("program"), viewer, true},
+		"nobody without configuration": {nil, "", person("program"), viewer, false},
+		"another person":               {[]string{"program"}, "", person("somebody"), viewer, false},
+		"no account":                   {[]string{""}, "", person(""), viewer, false},
+		"a group of the same name":     {[]string{"program"}, "", group, viewer, false},
+		"program as manager":           {[]string{"program"}, "", person("program"), conversions.NewManagerRole().CS3ResourcePermissions(), false},
+		"program may invite":           {[]string{"program"}, "", person("program"), inviting, false},
+		"program may purge":            {[]string{"program"}, "", person("program"), purging, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := &service{programAccounts: c.programs}
-			if reason := s.refusePersonalSpaceMember(c.who, c.p); (reason == "") != c.ok {
+			s := &service{programAccounts: c.programs, programOwner: c.owner}
+			root := &provider.ResourceInfo{Owner: &userpb.UserId{OpaqueId: "alice"}}
+			if reason := s.refusePersonalSpaceMember(root, c.who, c.p); (reason == "") != c.ok {
 				t.Fatalf("answer %q", reason)
 			}
 		})

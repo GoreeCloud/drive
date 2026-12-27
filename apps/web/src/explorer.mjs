@@ -86,7 +86,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["finder","trash-ask","report-dialog","folder-dialog","rename-dialog","rename-many","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","color-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -1318,11 +1318,17 @@ const openFinder=(text="")=>{if(client&&!$("file-panel").hidden&&!busy&&!pending
 // The settings lie over the files, which stay as they are behind them.
 let build={revision:"unknown",built:null};
 const readJSON=async path=>{try{const r=await fetch(path,{credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});return r.ok?readBuild(await r.json()):null;}catch{return null;}};
+// Asks about the own space. Nothing comes back where the session ended meanwhile.
+async function ofMine(run){
+  const active=client;if(!active||!home)return null;
+  try{const found=await run(active,home.id);return client===active?found:null;}catch(error){if(client!==active)return null;if(error.code==="session"){endSession();return null;}throw error;}
+}
 const settings=createSettings({$,prefs,build:{get revision(){return build.revision;},get built(){return build.built;}},host:{
   tiles:()=>gridView,setTiles,versionDays,openDialog,save:saveBlob,toTop,moved:()=>overlayChanged(),newest:()=>readJSON("./build.json"),reload:()=>location.reload(),
   shell(on){$("file-panel").toggleAttribute("data-settings",on);$("folder-search").placeholder=searchHint(space||collection?$("files-title").textContent:"");controls();overlayChanged();},
   changed(name){if(["sort","folders","ends","space"].includes(name)){if(name==="sort")$("folder-sort").value=usualSort();if(renderEntry&&!busy)repaint();else showView();}},
   firstSteps:()=>guide.replay(),
+  programs:()=>ofMine((c,space)=>c.programs(space)),letIn:(id,role)=>ofMine((c,space)=>c.letIn(space,id,role)),endAccess:permission=>ofMine((c,space)=>c.endAccess(space,permission)),
   async serverWorks(){const active=client;try{return !!active&&!!home&&!!await active.readQuota(home.id);}catch(error){if(error.code==="session"&&client===active)endSession();return false;}},
 }});
 import("./build-info.mjs").then(m=>{build=readBuild(m.default)??build;},()=>{});

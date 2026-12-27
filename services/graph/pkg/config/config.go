@@ -48,6 +48,10 @@ type Config struct {
 
 	TransferSecret string `yaml:"transfer_secret" env:"OC_TRANSFER_SECRET" desc:"Transfer secret for signing the upload link of a create-only upload session. The proxy verifies it." introductionVersion:"9.3.0" mask:"password"`
 
+	// The same two settings as in the sharing service, which decides. Here they only tell the owner whom to let in.
+	ProgramAccounts []string `yaml:"program_accounts" env:"DRIVE_PROGRAM_ACCOUNTS" desc:"A list of account IDs. The owner of a personal space may let these accounts, and nobody else, into the whole space." introductionVersion:"9.3.0"`
+	ProgramOwner    string   `yaml:"program_owner" env:"DRIVE_PROGRAM_OWNER" desc:"The ID of the one account that may let the accounts in DRIVE_PROGRAM_ACCOUNTS into its personal space. If empty, the owner of every personal space may do that." introductionVersion:"9.3.0"`
+
 	Context context.Context `yaml:"-"`
 
 	Metadata Metadata `yaml:"metadata_config"`

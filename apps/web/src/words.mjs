@@ -24,6 +24,7 @@ export const PROBLEMS=[
   ["A change is reported as interrupted when the network changes at that moment","Drive never sends a change twice by itself. Look into the folder, and repeat the change if it did not happen."],
 ];
 export const NEWS=[
+  ["Programs","Let a program of yours work in your whole Drive, see it in the settings, and end it at any time."],
   ["Settings","How your files look, what happens when a name exists already, help, and what is in this version."],
   ["Search window","Ctrl+K finds names in all of Drive and in what others share with you."],
   ["Two folders side by side","Copy and move from one to the other, rename several files at once, and compare two folders."],

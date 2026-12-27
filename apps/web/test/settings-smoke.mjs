@@ -7,7 +7,7 @@ import {loadStaticHandler} from "../static-host.mjs";
 import {startChromium} from "./chromium.mjs";
 const S="storage$mine",serveStatic=await loadStaticHandler(),when=days=>new Date(Date.now()-days*864e5).toISOString();
 const files=[{id:S+"!f",name:"House",folder:{},lastModifiedDateTime:when(3)},...[["b","Budget.xlsx",48e3,1],["p","Floor plan.pdf",42e5,0],["o","Oak and sage.jpg",31e5,6],["n","Notes.unknownend",300,2],["z","Archive",900,9]].map(([id,name,size,days])=>({id:S+"!"+id,name,file:{},size,lastModifiedDateTime:when(days),eTag:'"'+id+'"'}))];
-let revision=null,down=false,deleted=[];
+let revision=null,down=false,deleted=[],offered=[],lost=false;const inside=new Map([["me","312c0871-5ef7-4b3a-85b6-0e4074c64049"]]),called={me:"Alex",drive:"Drive Programs",server:"Home <b>Server</b>"};
 const server=createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"),path=decodeURIComponent(url.pathname),send=(code,value)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(value===undefined?"":JSON.stringify(value));};
   if(path==="/settings.json"){send(200,{versionDays:90});return;}
@@ -16,7 +16,11 @@ const server=createServer((req,res)=>{
   if(down){send(503,{});return;}
   if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:S,name:"Alex",driveType:"personal",root:{id:S},quota:{used:38e9,total:1e11}}]});return;}
   if(path.endsWith("/children")){send(200,{value:path.includes("!f/")?[]:files.filter(f=>!deleted.includes(f.id))});return;}
+  if(req.method==="DELETE"&&path.includes("/root/permissions/")){inside.delete(path.split("u:").at(-1));res.writeHead(204);res.end();return;}
   if(req.method==="DELETE"){deleted.push(path.split("/").at(-1));res.writeHead(204);res.end();return;}
+  if(path==="/graph/v1beta1/me/drive/programs"){send(200,{value:offered.map(id=>({id,displayName:called[id]}))});return;}
+  if(path.endsWith("/root/permissions")){send(200,{value:[...inside].map(([id,role])=>({id:"u:"+id,roles:[role],grantedToV2:{user:{id,displayName:called[id]}}}))});return;}
+  if(path.endsWith("/root/invite")){let body="";req.on("data",d=>body+=d).on("end",()=>{const b=JSON.parse(body);if(lost){send(403,{});return;}inside.set(b.recipients[0].objectId,b.roles[0]);send(200,{value:[]});});return;}
   if(path.endsWith("/sharedWithMe")||path.endsWith("/permissions")){send(200,{value:[]});return;}
   if(req.method==="PROPFIND"){res.writeHead(207,{"Content-Type":"application/xml"});res.end('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"></d:multistatus>');return;}
   send(404,{});
@@ -52,6 +56,23 @@ try{
   await click("settings-open");await type("settings-find","trash");const items='[...document.querySelectorAll("#settings-menu .drive-set__name")].map(e=>e.textContent)';assert.deepEqual(await evaluate(items),["Ask before moving to the trash"]);await evaluate('document.getElementById("settings-find").focus()');await c.cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});await until("the switch has the focus",`${row("ask")}.contains(document.activeElement)&&document.activeElement.checked`);
   assert.deepEqual(await evaluate(items),["Files and folders","AI","Support","About"]);await type("settings-find","qwertz");assert.equal(await evaluate(text("settings-menu")),"No setting has this name");await type("settings-find","");
 
+  // Programs: only for whoever has one, each let in and ended here
+  assert.equal(await evaluate('document.getElementById("settings-go-programs")'),null);offered=["drive","server"];inside.set("drive","58c63c02-1d89-4572-916a-870abc5a1b7d");
+  await click("settings-open");await click("settings-open");await until("programs in the list",'document.getElementById("settings-go-programs")!==null');await type("settings-find","robot");assert.deepEqual(await evaluate(items),["Programs"]);await type("settings-find","");
+  await click("settings-go-programs");await until("both programs",`${at}==="programs"&&document.querySelectorAll(".drive-program").length===2&&document.querySelectorAll(".drive-ways__lines path").length===2`);
+  const told='[...document.querySelectorAll(".drive-program")].map(r=>[r.querySelector("strong").textContent,r.querySelector(".drive-quiet").textContent,r.querySelector("button").textContent])',of=id=>`document.querySelector('[data-program="${id}"]')`,both=[["Drive Programs","Reads and changes everything in your Drive","End access"],["Home <b>Server</b>","Sees nothing yet","Let in"]];
+  assert.deepEqual(await evaluate(`(()=>{const lines=[...document.querySelectorAll(".drive-ways__lines path")],box=document.querySelector(".drive-ways__lines svg").getBoundingClientRect();return [...document.querySelectorAll(".drive-program__tile")].map((t,i)=>{const e=lines[i].getPointAtLength(lines[i].getTotalLength()),q=t.getBoundingClientRect();return Math.abs(box.y+e.y-q.y-q.height/2)<2&&q.x-box.x-e.x>4&&q.x-box.x-e.x<20;});})()`),[true,true],"each line ends at its tile");
+  assert.deepEqual(await evaluate(told),both);assert.equal(await evaluate('document.querySelectorAll(".drive-program b").length'),0);await until("how long",`${text("settings-body")}.includes("kept for 90 days.")`);
+  assert.deepEqual(await evaluate(fits),[true,[]]);await shot("set-programs");await c.scheme("dark");await shot("set-programs-dark");
+  await press(of("server"));await until("the question",`document.getElementById("program-ask").open&&${text("program-title")}==="Let Home <b>Server</b> into your Drive?"`);await delay(350);await shot("set-program-ask-dark");await c.scheme("");
+  await key("Escape");await until("not now",'!document.getElementById("program-ask").open');assert.equal(inside.has("server"),false);await delay(200);
+  lost=true;await press(of("server"));await click("program-run");await until("refused",`${text("program-problem")}==="You are not allowed to do this."&&document.getElementById("program-ask").open`);lost=false;
+  await press('document.querySelector(\'#program-form input[value="view"]\')');await click("program-run");await until("let in to read",`!document.getElementById("program-ask").open&&${of("server")}?.textContent==="End access"&&document.activeElement===${of("server")}`);
+  assert.equal(inside.get("server"),"a8d5fe5e-96e3-418d-825b-534dbdf22b99");assert.equal(await evaluate(`(${told})[1][1]`),"Reads everything in your Drive and changes nothing");await delay(200);
+  await press(of("drive"));await until("the end",`document.getElementById("program-end").open&&${text("program-end-title")}==="End the access of Drive Programs?"&&document.activeElement.id==="program-keep"`);await click("program-keep");await until("kept",'!document.getElementById("program-end").open');assert.equal(inside.has("drive"),true);await delay(200);
+  await press(of("drive"));await click("program-end-run");await until("out",`!document.getElementById("program-end").open&&${of("drive")}?.textContent==="Let in"`);assert.equal(inside.has("drive"),false);await delay(200);
+  inside.set("drive","58c63c02-1d89-4572-916a-870abc5a1b7d");inside.delete("server");
+
   await click("settings-go-ai");await until("AI",`${at}==="ai"&&${text("settings-part")}==="AI is off"`);assert.equal(await evaluate('document.querySelectorAll("#settings-body :is(input,button,a)").length'),0);assert.deepEqual(await evaluate(fits),[true,[]]);await shot("set-ai");
   // A report: only what is written, and seen before it is saved
   await click("settings-go-support");await until("support",`${at}==="support"`);assert.deepEqual(await evaluate(fits),[true,[]]);await click("report-see");await until("something is missing",`${text("report-missing")}==="Say in a few words what went wrong."&&document.activeElement.id==="report-what"`);
@@ -73,7 +94,9 @@ try{
   for(const [width,height,phone] of [[900,1100,false],[390,844,true]]){
     await screen(width,height,phone,phone?2:1);await delay(200);if(phone){await evaluate('document.getElementById("account").click()');await click("account-settings");}else await click("settings-open");
     await until("the list",`document.getElementById("settings").dataset.page===""&&${shown("settings-menu")}&&!${shown("settings-page")}`);assert.deepEqual(await evaluate(fits),[true,[]]);await shot("set-list-"+width);await delay(200);
-    for(const name of ["files","ai","support","about"]){await click("settings-go-"+name);await until(name,`${at}==="${name}"&&!${shown("settings-nav")}&&${shown("settings-back")}`);await delay(150);assert.deepEqual(await evaluate(fits),[true,[]],name+" at "+width);await shot("set-"+name+"-"+width);await evaluate("history.back()");await until("Back leads to the list",`document.getElementById("settings").dataset.page===""&&document.activeElement.id==="settings-go-${name}"`);await delay(200);}
+    for(const name of ["files","programs","ai","support","about"]){await click("settings-go-"+name);await until(name,`${at}==="${name}"&&!${shown("settings-nav")}&&${shown("settings-back")}`);await delay(150);if(name==="programs")await until("the programs",'document.querySelectorAll(".drive-program").length===2');assert.deepEqual(await evaluate(fits),[true,[]],name+" at "+width);await shot("set-"+name+"-"+width);
+      if(name==="programs"){for(const [id,dialog] of [["drive","program-end"],["server","program-ask"]]){await press(of(id));await until(dialog,`document.getElementById("${dialog}").open`);await delay(350);assert.equal(await evaluate(`(()=>{const q=document.getElementById("${dialog}").getBoundingClientRect();return q.left>=0&&q.right<=innerWidth&&q.bottom<=innerHeight+.5&&q.top>=0;})()`),true);await shot("set-"+dialog+"-"+width);await evaluate("history.back()");await until("Back closes the question",`!document.getElementById("${dialog}").open&&${at}==="programs"`);await delay(300);}}
+      await evaluate("history.back()");await until("Back leads to the list",`document.getElementById("settings").dataset.page===""&&document.activeElement.id==="settings-go-${name}"`);await delay(200);}
     await evaluate("history.back()");await until("and out",`!${shown("settings")}&&${shown("entries")}`);await delay(300);
   }
   // Turned to a wide screen, the list alone becomes both
@@ -81,5 +104,5 @@ try{
   await click("settings-go-support");await click("settings-first");await until("the guide",`document.getElementById("guide").open&&!${shown("settings")}`);await click("guide-skip");await until("and the tips",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");
   await click("settings-open");await evaluate('document.getElementById("disconnect").click()');await c.until("signed out",`!${shown("file-panel")}&&${text("report-text")}===""&&document.getElementById("settings").hidden`);
   assert.deepEqual(errors,[]);
-  console.log("Chromium settings: every choice, asking before the trash, finding, AI, a report, help, versions, a server that is down, Back, tablet, phone, dark and sign-out PASS");
+  console.log("Chromium settings: every choice, asking before the trash, finding, programs, AI, a report, help, versions, a server that is down, Back, tablet, phone, dark and sign-out PASS");
 }finally{await c?.stop();server.closeAllConnections();await new Promise(ok=>server.close(ok));}

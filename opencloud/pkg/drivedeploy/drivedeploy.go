@@ -173,6 +173,9 @@ func Check(run *occfg.Config, proxy *config.Config) []string {
 		for _, id := range run.Sharing.ProgramAccounts {
 			refuse(!accountID.MatchString(id), "DRIVE_PROGRAM_ACCOUNTS: only full account IDs are allowed")
 		}
+		owner := run.Sharing.ProgramOwner
+		refuse(owner != "" && !accountID.MatchString(owner), "DRIVE_PROGRAM_OWNER: only a full account ID is allowed")
+		refuse(owner != "" && slices.Contains(run.Sharing.ProgramAccounts, owner), "DRIVE_PROGRAM_OWNER: a program cannot own the programs")
 	}
 
 	if run.StorageUsers == nil {

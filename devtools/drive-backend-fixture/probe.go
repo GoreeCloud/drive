@@ -352,10 +352,14 @@ func (p *probe) program() {
 	report, trash, kind := dav(drive, "/folder/report.txt"), "/dav/spaces/trash-bin/"+url.PathEscape(drive), []string{"Content-Type", "application/json"}
 	p.isolated(drive, report)
 	refused := func(name string, r response) { p.check(name, r.status >= 400 && r.status < 500, r) }
+	r := p.do("alice", "GET", "/graph/v1beta1/me/drive/programs", nil)
+	p.check("alice is told which program she can let in", r.status == 200 && bytes.Contains(r.body, []byte(bobID)) && bytes.Contains(r.body, []byte(`"displayName"`)), r)
+	r = p.do("bob", "GET", "/graph/v1beta1/me/drive/programs", nil)
+	p.check("the program is offered nobody", r.status == 200 && !bytes.Contains(r.body, []byte(bobID)), r)
 	refused("the program cannot let itself in", p.do("bob", "POST", root(drive)+"/invite", member(bobID, spaceEditorRole), kind...))
 	refused("the program cannot become a manager", p.do("alice", "POST", root(drive)+"/invite", member(bobID, managerRole), kind...))
 	refused("another person is not let into the program's space", p.do("bob", "POST", root(own)+"/invite", member(aliceID, spaceEditorRole), kind...))
-	r := p.do("alice", "POST", root(drive)+"/invite", member(bobID, spaceEditorRole), kind...)
+	r = p.do("alice", "POST", root(drive)+"/invite", member(bobID, spaceEditorRole), kind...)
 	var granted struct{ Value []struct{ ID string } }
 	_ = json.Unmarshal(r.body, &granted)
 	p.check("alice lets the program into her whole space", r.status == 200 && len(granted.Value) == 1, r)

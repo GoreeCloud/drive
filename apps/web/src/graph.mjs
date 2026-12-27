@@ -465,6 +465,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     return Object.assign([...records],{more});
   }
   const sharing=createSharing({request:uploadRequest,json:readJSON});
+  function ownSpace(spaceId){const s=spaces.get(spaceId);if(closed)fail("session","Session closed.");if(!writesEnabled||!s?.personal||s.virtual||s.received)fail("denied","This is not your own Drive.");}
   const versions=createVersions({request:uploadRequest,readDelay:2*processingDelay,...(parseVersions?{parse:parseVersions}:{})});
   // The versions of one file which were listed last. Only these can be read or restored.
   let history=null;
@@ -977,6 +978,10 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       const people=await sharing.people(spaceId,itemId,signal);
       return {people,inherited:await sharing.inherited(spaceId,ancestors.filter(a=>allowed.get(spaceId).has(a.id)&&a.id!==spaceId).slice(-16),signal)};
     });},
+    // Programs in the own space. They get in the way of no other request.
+    async programs(spaceId,signal){ownSpace(spaceId);return sharing.programs(spaceId,signal);},
+    async letIn(spaceId,account,role,signal){ownSpace(spaceId);return sharing.letIn(spaceId,account,role,signal);},
+    async endAccess(spaceId,permission,signal){ownSpace(spaceId);return sharing.endAccess(spaceId,permission,signal);},
     async findPeople(text,signal){return serial(()=>sharing.find(text,signal));},
     async changeAccess(spaceId,itemId,change,signal){return serial(async()=>{
       if(!this.canShare(spaceId,itemId))fail("denied","Open the folder of this item first.");
