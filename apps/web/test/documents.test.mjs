@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {readDocument,documentRaw,documentName,firstText,mayWrite,wordsIn,MAX_DOCUMENT} from "../src/documents.mjs";
+import {readDocument,documentRaw,documentName,firstText,mayWrite,wordsIn,MAX_DOCUMENT} from "../dist/documents.mjs";
 const file=(name,size=5)=>({kind:"file",name,size});
 test("what can be written is plain text of a known kind and size",()=>{
   for(const name of ["a.txt","B.MD","c.gmd","d.json","e.csv"])assert.equal(mayWrite(file(name)),true,name);assert.equal(mayWrite(file("empty.txt",0)),true);
