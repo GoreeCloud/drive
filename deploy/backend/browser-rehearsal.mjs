@@ -641,6 +641,17 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await click("settings-repeated");await until("they are shown",'[...document.querySelectorAll(".drive-count__file strong")].map(e=>e.textContent).join().includes("Same A.txt,Same B.txt")');
   check("nobody else can ask",await evaluate('fetch("/graph/v1beta1/me/drive/analytics").then(r=>r.status)')===401);
   await click("settings-open");await until("the files after counting",`!${visible("settings")}&&${ready}`);
+  // A text is written here: a file that is there gets a new version, a new one is stored.
+  const written='document.getElementById("writer-text")',type=words=>evaluate(`(e=>{e.focus();e.value+=${JSON.stringify(words)};e.dispatchEvent(new Event("input",{bubbles:true}));})(${written})`),noted=`document.getElementById("writer-state").textContent.startsWith("Saved, ")&&${ready}`;
+  const contentOf=name=>evaluate(`(async()=>{const headers={Authorization:${JSON.stringify(bearer)}},home=(await (await fetch("/graph/v1.0/me/drives",{headers})).json()).value.find(d=>d.driveType==="personal");return (await fetch("/dav/spaces/"+encodeURIComponent(home.root.id)+"/"+${JSON.stringify(name)},{headers})).text();})()`);
+  const keep=()=>evaluate(`${written}.dispatchEvent(new KeyboardEvent("keydown",{key:"s",ctrlKey:true,bubbles:true,cancelable:true}))`);
+  await click("go-home");await until("home before writing",atRoot);await manage("Same B.txt","write");await until("the text is open",`${visible("writer")}&&${written}.value==="the same in both"&&${ready}`);
+  await type(", until now");await keep();await until("it is saved",noted,40);await type("\nand once more");await click("writer-leave");await until("leaving saves too",`!${visible("writer")}&&${ready}&&${title}==="My files"`,40);
+  check("the server has what was written",await contentOf("Same B.txt")==="the same in both, until now\nand once more");
+  await until("the list is read again",`(${entries}).includes("Same B.txt")&&${ready}`);await manage("Same B.txt","versions");await until("both versions before are kept",'document.querySelectorAll("#versions-list > li").length>=2');await evaluate('document.getElementById("versions-dialog").close()');await delay(200);
+  await click("new-button");await delay(200);await evaluate('document.querySelector(\'#new-menu [data-act="text"]\').click()');await until("a name is asked for",'document.getElementById("text-dialog").open');
+  await evaluate('document.querySelector("#text-form input[value=markdown]").click();document.getElementById("text-name").value="Written here";document.getElementById("text-form").requestSubmit()');await until("a new page",visible("writer"));
+  await type("- one");await click("writer-leave");await until("the new file is in the list",`!${visible("writer")}&&(${entries}).includes("Written here.md")&&${ready}`,40);check("the new file is stored",await contentOf("Written here.md")==="# Written here\n\n- one");
   // Refused to everyone else, and to nobody at all.
   // The dashboard may have asked for the same picture already; the page keeps what it has.
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");

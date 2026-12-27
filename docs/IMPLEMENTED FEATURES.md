@@ -40,6 +40,7 @@ client in Chromium with made-up accounts and files.
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
 | Stars kept for each person, **Starred** and **Recent** pages | 500 starred items, 100 recent files | Rehearsal |
 | **Settings**: files and folders, trash, AI, support and about | Kept in one browser. No AI features yet. A report is saved as a file, not sent | Rehearsal, unit tests, Chromium |
+| **Writing** plain text, Markdown and other text files, and new ones | UTF-8, up to 1 MB. One person at a time; a change by somebody else is noticed and both are kept. No finished view of Markdown and GoreeMark yet | Rehearsal, unit tests, Chromium |
 | **Analytics**: kinds of files, months, largest files, files with the same content | The own files only, up to 500,000. Months are noted from the first use on, when Drive is opened | Rehearsal, Go and unit tests, Chromium |
 | **Profile** with a photo of one's own, cut to fit | JPEG, PNG and what the browser can read. The photo of GoreeCloud Identity cannot be used yet | Rehearsal with two people, unit tests, Chromium |
 | **Search window** (Ctrl+K) for all of Drive and what others share, by words, type, date and folder; searches can be kept | Names only, not what is written in files. 100 results. Kept in one browser | Rehearsal with two people, unit tests, Chromium |

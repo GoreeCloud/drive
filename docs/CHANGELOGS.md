@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 27, 2026 | **Text and Markdown can be written in Drive.** New files and existing ones, stored by themselves as new versions; a change by somebody else is never overwritten. |
 | December 27, 2026 | **Analytics** in the settings: what takes the space by kind, the space used in each month, the largest files and files that are here more than once. The server counts; nobody else sees it. |
 | December 27, 2026 | **What happened** on the dashboard, and a **profile page** with a photo of one's own. The server records activities now and draws every photo anew, so nothing hidden in it is kept. |
 | December 27, 2026 | **Dashboard, search bar and folder looks** in the web app. Drive opens with the last files and the pinned folders. The search bar is always at the top, with Sort and Filter inside it; there are more ways to sort, groups, and an order for a single folder. Folders have colors and signs that the server keeps. The trash is a page of the settings. |

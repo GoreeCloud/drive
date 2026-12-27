@@ -104,6 +104,25 @@ keeps the result in memory and writes it nowhere. Drive notes the space of the p
 month when it is opened, as a property of the person's own space. It never guesses earlier
 months, and deletes nothing by itself.
 
+## Writing a text
+
+**New, Text or Markdown** asks for a kind and a name and opens an empty page. **Edit** in
+the ⋯ menu, or in the window that shows a file, opens a text that is there: files such as
+`.txt`, `.md`, `.gmd`, `.csv` and source code, in UTF-8 and up to 1 MB. Markdown and
+GoreeMark are shown as they are written, not as a finished page yet.
+
+- What is written is stored 15 seconds after the last key, with Ctrl+S, and when the page
+  is left, also with Back or a click elsewhere in Drive. Every time, the file gets a new
+  version; the one before stays in **Earlier versions**.
+- A new file exists once something is written in it. If its name is taken by then, it
+  gets a number.
+- If somebody else changed the file meanwhile, nothing is replaced. **Save mine as a
+  copy** keeps both. A star or a color does not count as a change.
+- If Drive cannot store the text, it says so, and leaving asks first. If the sign-in ends
+  before the text is stored, the browser downloads it, so it is not lost.
+- Line ends and the mark at the beginning of a file stay as they were. A file with signs
+  that would be lost is not opened for writing.
+
 ## Sort and filter
 
 - **Sort** puts a list in order by name, last change, last opening, size, kind, folder
@@ -304,7 +323,7 @@ is for programs that ask for nothing else.
 ## Tests
 
 `browser-smoke.mjs`, `details-smoke.mjs`, `pair-smoke.mjs`,
-`find-smoke.mjs`, `settings-smoke.mjs` and `dash-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
+`find-smoke.mjs`, `settings-smoke.mjs`, `dash-smoke.mjs` and `writer-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
 that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real
