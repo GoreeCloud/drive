@@ -11,7 +11,7 @@ add("Notes.txt","one\ntwo\n");add("Windows.txt","\ufeffone\r\ntwo\r\n");add("Pho
 const facts=f=>({id:f.id,name:f.name,file:{},size:f.data.length,lastModifiedDateTime:f.at,eTag:f.tag,parentReference:{driveId:S,id:S,path:"/"}}),sessions=new Map();
 const server=createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"),path=decodeURIComponent(url.pathname),send=(c,v,h={})=>{res.writeHead(c,{"Content-Type":"application/json",...h});res.end(v===undefined?"":JSON.stringify(v));};
-  if(path==="/settings.json"){send(200,{versionDays:90});return;}
+  if(path==="/settings.json"){send(200,{versionDays:90,trashDays:90});return;}
   if(!/^\/(graph|dav|data)\//.test(path)){serveStatic(req,res);return;}
   const parts=[];req.on("data",d=>parts.push(d)).on("end",()=>{
     const body=Buffer.concat(parts),tus={"Tus-Resumable":"1.0.0"},file=files.get(path.split("/").at(-1));

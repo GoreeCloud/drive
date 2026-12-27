@@ -99,6 +99,18 @@ they take up space which is not part of `DRIVE_SPACE_BYTES`.
 
 - A backup made before still has the version.
 
+## Trash
+
+`DRIVE_TRASH_DAYS` sets after how many days something in the trash is deleted for good.
+Empty keeps everything until a person deletes it. The regular run (`DRIVE_TIDY_SECONDS`)
+does it, so it can take some hours longer. A folder goes with everything in it, counted
+from the day on which the folder was deleted.
+
+- **The rule also counts for what is in the trash already.** Look at the oldest items
+  before you set it, and make a backup.
+- The page of the trash tells everybody the rule, and how many days each item has left.
+- A backup made before still has the item.
+
 ## Programs in a whole space
 
 A backup, a script or an assistant of yours can work in your whole personal space,

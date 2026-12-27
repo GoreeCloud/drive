@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	occfg "github.com/opencloud-eu/opencloud/pkg/config"
 	"github.com/opencloud-eu/opencloud/pkg/log"
@@ -53,6 +54,25 @@ func TestCheckAcceptsTimesForVersions(t *testing.T) {
 		run.StorageUsers.RevisionsCleanup.Strategy = keep
 		if problems := Check(run, proxy); len(problems) != 0 {
 			t.Fatalf("%q: %v", keep, problems)
+		}
+	}
+}
+
+func TestCheckAcceptsDaysForTheTrash(t *testing.T) {
+	for _, days := range []time.Duration{0, 1, 90, 9999} {
+		run, proxy := valid()
+		run.StorageUsers.Tasks.PurgeTrashBin.PersonalDeleteBefore = days * 24 * time.Hour
+		run.StorageUsers.Tasks.PurgeTrashBin.ProjectDeleteBefore = days * 24 * time.Hour
+		if problems := Check(run, proxy); len(problems) != 0 {
+			t.Fatalf("%d days: %v", days, problems)
+		}
+	}
+	for _, wrong := range [][2]time.Duration{{0, 24 * time.Hour}, {time.Second, time.Second}, {-24 * time.Hour, -24 * time.Hour}, {25 * time.Hour, 25 * time.Hour}, {10000 * 24 * time.Hour, 10000 * 24 * time.Hour}} {
+		run, proxy := valid()
+		run.StorageUsers.Tasks.PurgeTrashBin.PersonalDeleteBefore = wrong[0]
+		run.StorageUsers.Tasks.PurgeTrashBin.ProjectDeleteBefore = wrong[1]
+		if problems := Check(run, proxy); len(problems) == 0 {
+			t.Fatalf("%v was admitted", wrong)
 		}
 	}
 }

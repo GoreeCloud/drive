@@ -29,7 +29,7 @@ import {createGuide} from "./guide.mjs";
 import {createSettings} from "./settings.mjs";
 import {createPrefs,freeName,readBuild} from "./prefs.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
-import {versionName,sameKind,versionDays} from "./versions.mjs";
+import {versionName,sameKind,versionDays,trashDays} from "./versions.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
 const $=id=>document.getElementById(id);
 fillIcons(document);
@@ -1488,7 +1488,7 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
     },
     remove:()=>keepPhoto(null,"Your letters are shown now."),
   },
-  trash:{status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
+  trash:{days:trashDays,status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
     place:()=>{const s=client?.canUseTrash(space?.id)?space:client?.canUseTrash(home?.id)?home:null;stale=true;return s&&{id:s.id,name:spaceLabel(s)};},
     changed(){gone.clear();stale=true;refreshQuota();},hold:(line,choose)=>holdable(line,null,null,()=>{dropHold();held=performance.now()+1500;choose();})},
   programs:()=>ofMine((c,space)=>c.programs(space)),letIn:(id,role)=>ofMine((c,space)=>c.letIn(space,id,role)),endAccess:permission=>ofMine((c,space)=>c.endAccess(space,permission)),

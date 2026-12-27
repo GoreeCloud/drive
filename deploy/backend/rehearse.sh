@@ -88,7 +88,7 @@ compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase seed
 
 step "a limit for spaces which already exist"
-export DRIVE_SPACE_BYTES=300000000 DRIVE_VERSION_DAYS=90
+export DRIVE_SPACE_BYTES=300000000 DRIVE_VERSION_DAYS=90 DRIVE_TRASH_DAYS=90
 compose up -d --no-build --wait backend
 
 step "browser: sign-in and changes"
@@ -115,6 +115,25 @@ left="$(versions)"
 (( left < kept && left >= 1 )) || die "$left of $kept versions are left"
 [[ "$(present)" == "$content" ]] || die "the present content of a file changed"
 echo "ok   versions whose time is over are gone ($left of $kept left), all files are unchanged"
+
+step "the trash is emptied by age"
+infos() { compose exec -T backend sh -c 'find /var/lib/opencloud/storage/users -name "*.trashinfo" | sort'; }
+# Two things in the trash of alice; one gets a date before the limit, one after it.
+compose --profile probe run --rm -T probe probe --phase trash
+mapfile -t binned < <(infos)
+(( ${#binned[@]} >= 2 )) || die "expected two things in the trash, found ${#binned[@]}"
+aged() { compose exec -T backend sh -c 'sed -i "s/^DeletionDate=.*/DeletionDate=$2/" "$1"' sh "$1" "$(date -u -d "$2 days ago" +%Y-%m-%dT%H:%M:%S)"; }
+for info in "${binned[@]}"; do aged "$info" 89; done
+aged "${binned[0]}" 91
+content="$(present)"
+# As the container does it by itself, with the rule of this deployment.
+compose exec -T backend opencloud storage-users trash-bin purge-expired >/dev/null
+for _ in $(seq 30); do [[ "$(infos | wc -l)" == "${#binned[@]}" ]] || break; sleep 1; done
+sleep 2
+left="$(infos)"
+[[ "$left" == "$(printf '%s\n' "${binned[@]:1}")" ]] || die "not exactly the oldest thing left the trash"
+[[ "$(present)" == "$content" ]] || die "emptying the trash changed files"
+echo "ok   what is older than $DRIVE_TRASH_DAYS days left the trash, $(( ${#binned[@]} - 1 )) younger things stay, all files are unchanged"
 
 step "restart"
 compose stop backend

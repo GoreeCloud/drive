@@ -62,6 +62,8 @@ func runProbe(dir, base, phase string) error {
 		p.persisted()
 	case "program":
 		p.program()
+	case "trash":
+		p.trash()
 	default:
 		return fmt.Errorf("unknown phase %q", phase)
 	}
@@ -392,6 +394,20 @@ func (p *probe) program() {
 	p.check("alice sees that nobody else can open it", r.status == 200 && !bytes.Contains(r.body, []byte(bobID)), r)
 	p.status("alice still changes her space", p.do("alice", "PUT", dav(drive, "/after.txt"), []byte("x")), 201)
 	p.status("alice empties her trash", p.do("alice", "DELETE", trash, nil), 204)
+}
+
+// trash leaves three things in the trash of alice, for a check of what goes by itself.
+func (p *probe) trash() {
+	_, drive, err := p.identity("alice")
+	p.check("alice has her space", err == nil, response{body: fmt.Append(nil, err)})
+	for _, name := range []string{"/old one.txt", "/old two.txt", "/old folder"} {
+		if strings.HasSuffix(name, ".txt") {
+			p.status("alice makes"+name, p.do("alice", "PUT", dav(drive, strings.ReplaceAll(name, " ", "%20")), []byte("old")), 201)
+		} else {
+			p.status("alice makes"+name, p.do("alice", "MKCOL", dav(drive, strings.ReplaceAll(name, " ", "%20")), nil), 201)
+		}
+		p.status("alice deletes"+name, p.do("alice", "DELETE", dav(drive, strings.ReplaceAll(name, " ", "%20")), nil), 204)
+	}
 }
 
 func (p *probe) persisted() {

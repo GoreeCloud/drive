@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 27, 2026 | **The trash can empty itself by age**, with `DRIVE_TRASH_DAYS`. The page tells the rule and how many days each item has left. |
 | December 27, 2026 | **Text and Markdown can be written in Drive.** New files and existing ones, stored by themselves as new versions; a change by somebody else is never overwritten. |
 | December 27, 2026 | **Analytics** in the settings: what takes the space by kind, the space used in each month, the largest files and files that are here more than once. The server counts; nobody else sees it. |
 | December 27, 2026 | **What happened** on the dashboard, and a **profile page** with a photo of one's own. The server records activities now and draws every photo anew, so nothing hidden in it is kept. |
@@ -76,6 +77,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Action |
 | --- | --- |
+| December 27, 2026 | New setting `DRIVE_TRASH_DAYS`. Without it nothing changes: things stay in the trash until somebody deletes them. |
 | December 22, 2026 | `deploy/backend/compose.yaml` has new settings for previews. The backend refuses to start without them. |
 | December 27, 2026 | The route table has to be created again (`init routes`) for what happened. Without it the dashboard shows the files changed last instead. |
 | December 22, 2026 | The route table has to be created again (`init routes`) for uploads. See the [deployment guide](../deploy/backend/README.md). |

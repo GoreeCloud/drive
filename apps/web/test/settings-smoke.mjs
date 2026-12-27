@@ -10,7 +10,7 @@ const files=[{id:S+"!f",name:"House",folder:{},lastModifiedDateTime:when(3)},...
 let revision=null,down=false,deleted=[],offered=[],lost=false;const inside=new Map([["me","312c0871-5ef7-4b3a-85b6-0e4074c64049"]]),called={me:"Alex",drive:"Drive Programs",server:"Home <b>Server</b>"};
 const server=createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"),path=decodeURIComponent(url.pathname),send=(code,value)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(value===undefined?"":JSON.stringify(value));};
-  if(path==="/settings.json"){send(200,{versionDays:90});return;}
+  if(path==="/settings.json"){send(200,{versionDays:90,trashDays:90});return;}
   if(path==="/build.json"&&revision!==null){revision?send(200,{revision,built:null}):send(502,{});return;}
   if(!/^\/(graph|dav)\//.test(path)){serveStatic(req,res);return;}
   if(down){send(503,{});return;}

@@ -32,7 +32,7 @@
 		header Cache-Control no-cache
 		header X-Content-Type-Options nosniff
 		header -Server
-		respond `{"versionDays":{$DRIVE_VERSION_DAYS}}`
+		respond `{"versionDays":{$DRIVE_VERSION_DAYS},"trashDays":{$DRIVE_TRASH_DAYS}}`
 	}
 
 	# A link to one item. The page gets the ID behind "#", the backend decides who may open it.
