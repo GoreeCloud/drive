@@ -74,6 +74,7 @@ type Graph struct {
 	metrics                  *metrics.Metrics
 	traceProvider            trace.TracerProvider
 	natskv                   jetstream.KeyValue
+	analytics                *analyticsKeeper
 	// the maximum file size of a space image in bytes, 0 for unlimited
 	maxSpaceImageSize uint64
 }
