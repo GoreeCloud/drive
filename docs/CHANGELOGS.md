@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 27, 2026 | Follows the current GoreeCloud UI (ed63fb2e). None of the files that Drive uses changed. |
 | December 27, 2026 | Settings, **Programs**: the owner lets a program into the whole Drive, to read or also to change, sees it there and ends it. `DRIVE_PROGRAM_OWNER` names the one person who can do that where several people use a server. |
 | December 26, 2026 | New: [Drive as a folder](FOLDER.md) on a computer of yours, with a key of its own that is made there and can be ended alone. |
 | December 26, 2026 | Web client and Android app 0.4.1-dev: Drive has a **new icon**, a box with its cloud on the front and files going in. The browser tab and the header show simpler drawings of it, and home screens get versions for their own shapes. |
