@@ -2,6 +2,7 @@
 // The look of a folder: a color and a sign. It is kept with the folder on the server, so
 // everybody who can open the folder sees it. The folders pinned to the dashboard are kept
 // with the own space, which only its person can change.
+import {readUsage} from "./analytics.mjs";
 export const COLORS=Object.freeze(["teal","blue","violet","pink","red","orange","gold","green","slate"]);
 export const PLAIN="teal";
 const S={
@@ -50,9 +51,10 @@ export const sameLook=(a,b)=>a.color===b.color&&a.sign===b.sign;
 const SPACE="http://goreecloud.com/ns/drive",HEAD='<?xml version="1.0" encoding="utf-8"?>';
 export const LOOK_QUERY=HEAD+'<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:g="'+SPACE+'"><d:prop><oc:fileid/><g:look/></d:prop></d:propfind>';
 export const PIN_QUERY=HEAD+'<d:propfind xmlns:d="DAV:" xmlns:g="'+SPACE+'"><d:prop><g:pins/></d:prop></d:propfind>';
+export const USAGE_QUERY=PIN_QUERY.replace("<g:pins/>","<g:usage/>");
 // value: only letters, digits and signs that need no escape.
 export function changeBody(name,value){
-  if(!["look","pins"].includes(name)||!/^[A-Za-z0-9 $!_-]*$/.test(value))throw Error("unknown property");
+  if(!["look","pins","usage"].includes(name)||!/^[A-Za-z0-9 $!_:-]*$/.test(value))throw Error("unknown property");
   const prop="<d:prop><g:"+name+(value?">"+value+"</g:"+name+">":"/>")+"</d:prop>";
   return HEAD+'<d:propertyupdate xmlns:d="DAV:" xmlns:g="'+SPACE+'">'+(value?"<d:set>"+prop+"</d:set>":"<d:remove>"+prop+"</d:remove>")+"</d:propertyupdate>";
 }
@@ -68,6 +70,7 @@ export function parseLooks(text){
 export const MAX_PINS=24;
 const UUIDS=/^[A-Za-z0-9$_-]+![A-Za-z0-9_-]+$/;
 export const parsePins=text=>[...new Set(valueOf(text,"pins").split(" ").filter(id=>UUIDS.test(id)))].slice(0,MAX_PINS);
+export const parseUsage=text=>readUsage(valueOf(text,"usage"));
 export const writePins=ids=>[...new Set(ids)].slice(0,MAX_PINS).join(" ");
 
 // Which looks this page knows, by the item. A folder without one is known as well.

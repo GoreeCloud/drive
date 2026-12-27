@@ -1427,6 +1427,8 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
   shell(on){$("file-panel").toggleAttribute("data-settings",on);$("folder-search").placeholder=searchHint(space||collection&&collection!=="dashboard"?$("files-title").textContent:"");controls();overlayChanged();if(!on&&stale)setTimeout(reread);},
   changed(name){if(["sort","turn","folders","ends","space"].includes(name)){if(renderEntry&&!busy)repaint();else showView();}},
   firstSteps:()=>guide.replay(),
+  analytics:{quota:()=>home?.quota??null,read:signal=>counted(c=>c.analytics(home.id,signal)),usage:signal=>counted(c=>c.usage(home.id,signal)),
+    open(id){if(busy)return;settings.close();openLink(id,"Opening…");}},
   profile:{name:()=>account?.name||"",wear:(node,id)=>photos.wear(node,id),has:async()=>!!await photos.ask("me"),
     async choose(file){
       const cut=cutter??=createCutter({$,open:openDialog});let photo;try{photo=await cut(file);}catch(error){status(error.message,"negative");return false;}
@@ -1441,6 +1443,7 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
   async serverWorks(){const active=client;try{return !!active&&!!home&&!!await active.readQuota(home.id);}catch(error){if(error.code==="session"&&client===active)endSession();return false;}},
 }});
 let cutter=null;
+async function counted(run){const active=client;try{return await run(active);}catch(error){if(error.code==="session"&&client===active)endSession();throw error;}}
 async function keepPhoto(photo,text){
   const done=await runApart("Saving…",c=>c.setPhoto(photo));if(!done||done.error)return false;
   photos.forget("me");showAccount();status(text,"positive");return true;
@@ -1540,6 +1543,8 @@ async function readDash(c){
   const before=[...opened.all()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id])=>id).filter(id=>!recents.some(r=>r.id===id));
   const [more,folders,happened]=await Promise.all([orNothing(()=>c.readItems(before)),orNothing(async()=>{const ids=await c.readPins(home.id);return {ids,list:(await c.readItems(ids)).filter(r=>r.kind==="folder")};}),orNothing(async()=>{const [list,me]=await Promise.all([c.happened(home.id,AbortSignal.timeout(8000)),c.whoAmI()]);return tellHappened(list,me,home.name);})]);
   told=happened??[];
+  // Nobody waits for this note, and nothing depends on it.
+  if(home?.quota)c.noteUsage(home.id,home.quota.used).catch(()=>{});
   if(folders){pins=folders.ids;takeLooks(await orNothing(()=>c.looksOf(folders.list.map(r=>r.id))));}
   return [...recents,...(more??[]).filter(r=>r.kind==="file"&&!gone.has(r.id)),...(folders?.list??[])];
 }

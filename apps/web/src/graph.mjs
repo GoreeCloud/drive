@@ -8,8 +8,9 @@ import {createCopier,placeFor} from "./copy.mjs";
 import {compareFolders} from "./compare.mjs";
 import {MAX_FOUND} from "./find.mjs";
 import {MAX_PHOTO} from "./photo.mjs";
+import {readAnalytics,noteUsage,writeUsage} from "./analytics.mjs";
 import {MAX_HAPPENED,readHappened} from "./happened.mjs";
-import {LOOK_QUERY,PIN_QUERY,changeBody,parseLooks,parsePins,writePins,writeLook} from "./looks.mjs";
+import {LOOK_QUERY,PIN_QUERY,USAGE_QUERY,parseUsage,changeBody,parseLooks,parsePins,writePins,writeLook} from "./looks.mjs";
 import {createSharing} from "./sharing.mjs";
 import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
@@ -897,6 +898,18 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(files.get(itemId)?.spaceId!==spaceId)fail("stale","Open the folder first.");
       const {response,requestSignal}=await requestResponse("/dav/spaces/"+encodeURIComponent(itemId)+"?preview=1&x="+Number(width)+"&y="+Number(height)+"&processor=thumbnail",signal,true);
       return readPicture(response,requestSignal);
+    },
+    // How the own files use the space. Null while the server is still counting.
+    async analytics(spaceId,signal){
+      ownSpace(spaceId);const r=await uploadRequest("/graph/v1beta1/me/drive/analytics",{method:"GET",signal,auth:true,again:true});
+      if(![200,202].includes(r.status)){try{await r.body?.cancel();}catch{}fail([403,404,405].includes(r.status)?"denied":"network","Your files could not be counted.");}
+      return readAnalytics((await readJSON(r)).body);
+    },
+    // The space used in each month. Drive notes the present one when it is opened.
+    async usage(spaceId,signal){ownSpace(spaceId);return parseUsage(await property(spaceId,{body:USAGE_QUERY,signal}));},
+    async noteUsage(spaceId,used,signal){
+      const next=noteUsage(await this.usage(spaceId,signal),used);if(!next)return false;
+      await property(spaceId,{change:true,body:changeBody("usage",writeUsage(next)),signal});return true;
     },
     // What happened in the own space, newest first.
     async happened(spaceId,signal){

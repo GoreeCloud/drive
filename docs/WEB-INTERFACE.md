@@ -96,6 +96,14 @@ details are gone. A photo may have up to 1 MB and 1,024 pixels on each side when
 arrives. Everybody who can sign in to this Drive can see it; only the person can change
 or remove it.
 
+**Analytics** in the settings shows how the own files use the space: what each kind of
+file takes, the space used in each month, the largest files, and files whose content is
+exactly the same. The server does the counting (`GET /graph/v1beta1/me/drive/analytics`),
+for the signed-in person and that person's own space only. It answers 202 while it counts,
+keeps the result in memory and writes it nowhere. Drive notes the space of the present
+month when it is opened, as a property of the person's own space. It never guesses earlier
+months, and deletes nothing by itself.
+
 ## Sort and filter
 
 - **Sort** puts a list in order by name, last change, last opening, size, kind, folder
