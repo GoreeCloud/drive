@@ -6,16 +6,17 @@ import {ORDERS} from "./organize.mjs";
 import {createTrash} from "./trash.mjs";
 import {SAME,LIMITS,reportText,shortRevision,matches} from "./prefs.mjs";
 import {createPrograms} from "./programs.mjs";
+import {initials} from "./details.mjs";
 import {QUESTIONS,STOPPED,PROBLEMS,NEWS,LICENSES} from "./words.mjs";
 const REPO="https://github.com/GoreeCloud/drive";
 const make=(tag,name="",text="")=>{const e=document.createElement(tag);if(name)e.className=name;if(text)e.textContent=text;return e;};
 const icon=(name,size=22)=>{const s=make("span");s.dataset.icon=name;s.innerHTML=glyph(name,size);s.setAttribute("aria-hidden","true");return s;};
-const PARTS={files:{group:"Drive",icon:"folder",title:"Files and folders"},trash:{group:"Drive",icon:"trash",title:"Trash"},programs:{group:"Safety",icon:"plug",title:"Programs"},ai:{group:"More",icon:"sparkle",title:"AI"},support:{group:"More",icon:"help",title:"Support"},about:{group:"More",icon:"info",title:"About"}};
+const PARTS={profile:{group:"You",icon:"user",title:"Profile"},files:{group:"Drive",icon:"folder",title:"Files and folders"},trash:{group:"Drive",icon:"trash",title:"Trash"},programs:{group:"Safety",icon:"plug",title:"Programs"},ai:{group:"More",icon:"sparkle",title:"AI"},support:{group:"More",icon:"help",title:"Support"},about:{group:"More",icon:"info",title:"About"}};
 // Pages that a part leads to.
 const BELOW={questions:{of:"support",title:"Questions and answers",list:QUESTIONS},stopped:{of:"support",title:"When a transfer stops",list:STOPPED},problems:{of:"support",title:"Known problems",list:PROBLEMS},
   news:{of:"about",title:"What is new",list:NEWS},licenses:{of:"about",title:"Licenses and thanks",list:LICENSES}};
 // Everything that can be found. row: where the page scrolls to.
-const FINDABLE=[["files","tiles","Open folders as","List or tiles","view grid look"],["files","space","Space between rows","Roomy or compact","density small"],["files","sort","Sort by","","order date size"],["trash",null,"Trash","","deleted bring back restore empty bin"],["files","turn","Other way round","","order reverse"],["files","folders","Folders first","","order"],["files","ends","Show the end of file names","","extension pdf jpg type"],
+const FINDABLE=[["profile","photo","Your photo","","picture face avatar letters"],["profile","name","Name","","account"],["files","tiles","Open folders as","List or tiles","view grid look"],["files","space","Space between rows","Roomy or compact","density small"],["files","sort","Sort by","","order date size"],["trash",null,"Trash","","deleted bring back restore empty bin"],["files","turn","Other way round","","order reverse"],["files","folders","Folders first","","order"],["files","ends","Show the end of file names","","extension pdf jpg type"],
   ["files","ask","Ask before moving to the trash","","delete confirm"],["files","same","When a name exists already","","upload replace duplicate copy version"],["files","days","Earlier versions","","history restore days"],
   ["programs",null,"Programs","","key access let in end backup robot service"],
   ["ai",null,"AI","","GoreeCloud AI OpenRouter assistant key"],["support","report","Report a problem","","bug error help"],["support","first","First steps","Setup guide and tips","tour tutorial"],["questions",null,"Questions and answers","","help faq"],["stopped",null,"When a transfer stops","","upload download resume"],["problems",null,"Known problems","","bug"],["support","security","Report a security problem","","vulnerability private"],["support","suggest","Suggest something","","idea feature"],
@@ -70,6 +71,16 @@ export function createSettings({$,prefs,host,build}){
   const trash=createTrash({host:host.trash});
   const set=(name,value)=>{prefs.set(name,value);host.changed(name);};
   const pages={
+    profile(){
+      const box=make("div","drive-faces2"),input=make("input"),{signal}=checks,mine=host.profile;input.type="file";input.accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/*";input.hidden=true;box.setAttribute("role","radiogroup");box.setAttribute("aria-label","Your photo");
+      const card=(value,heading,text,art,act)=>{const b=make("button","drive-faces2__card"),words=make("span");b.type="button";b.dataset.value=value;b.setAttribute("role","radio");b.setAttribute("aria-checked","false");words.append(make("strong","",heading),make("span","drive-quiet",text));b.append(art,words);b.addEventListener("click",act);return b;};
+      const face=make("span","drive-faces2__art"),letters=make("span","drive-faces2__art drive-faces2__letters",initials(mine.name()||"You")),again=plain("Choose another photo",()=>input.click());face.innerHTML=glyph("user",34);again.hidden=true;
+      const show=async()=>{const has=await mine.has();if(signal.aborted)return;for(const b of box.children)b.setAttribute("aria-checked",String((b.dataset.value==="own")===has));again.hidden=!has;if(has){delete face.dataset.photo;await mine.wear(face,"me");}else{delete face.dataset.photo;face.innerHTML=glyph("camera",34);}};
+      input.addEventListener("change",async()=>{const [file]=input.files;input.value="";if(file&&await mine.choose(file))await show();});
+      box.append(card("own","A photo only for Drive","Choose one and cut it to fit",face,async()=>{if(!await mine.has())input.click();}),card("letters","Your letters","No photo",letters,async()=>{if(await mine.has()&&await mine.remove())await show();}));show();
+      const photo=part("Your photo",box,again,input,paragraph("The photo in GoreeCloud Identity cannot be used here yet, because Identity does not hand it to other apps."));photo.dataset.row="photo";
+      return ["How others see you when you share something.",photo,part("About you",row("name","Name",(mine.name()||"Not known")+". It comes from the page where you sign in and is changed there"))];
+    },
     files(){
       const days=make("span","drive-set__fixed");days.innerHTML=glyph("lock",20);days.setAttribute("role","img");days.setAttribute("aria-label","Cannot be changed here");
       const kept=row("days","Earlier versions","Set by the person who runs this server",days),{signal}=checks;
@@ -143,7 +154,7 @@ export function createSettings({$,prefs,host,build}){
   $("report-copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(text());$("report-copy").textContent="Copied";}catch{$("report-copy").textContent="Not copied";}});
 
   // The list, and what is found in it
-  const summary={files:()=>(host.tiles()?"Tiles":"List")+", "+ORDERS[prefs.get("sort")].replace(/^[A-Z]/,c=>c.toLowerCase()),trash:()=>"Bring back what you deleted",programs:()=>programs.summary(),ai:()=>"Off",support:()=>"Help and reporting a problem",about:()=>shortRevision(build.revision)?"Revision "+shortRevision(build.revision):"Development version"};
+  const summary={profile:()=>"Your photo and name",files:()=>(host.tiles()?"Tiles":"List")+", "+ORDERS[prefs.get("sort")].replace(/^[A-Z]/,c=>c.toLowerCase()),trash:()=>"Bring back what you deleted",programs:()=>programs.summary(),ai:()=>"Off",support:()=>"Help and reporting a problem",about:()=>shortRevision(build.revision)?"Revision "+shortRevision(build.revision):"Development version"};
   function item(label,note,act,{sign=null,current=false,id=""}={}){
     const b=make("button","drive-set__item"),words=make("span");b.type="button";if(id)b.id=id;if(sign)b.append(icon(sign,21));words.append(make("span","drive-set__name",label));if(note)words.append(make("span","drive-quiet",note));b.append(words);
     if(current)b.setAttribute("aria-current","page");b.addEventListener("click",act);return b;

@@ -6,6 +6,7 @@ import {organize,favoriteKey,summarizeListing,groupOf,ORDERS,WAYS,GROUPS} from "
 import {createOrders,createOpened,isList} from "./order.mjs";
 import {MAX_PINS,COLORS,PLAIN,SIGNS,NO_LOOK,lookOf,sameLook,signName,signPath} from "./looks.mjs";
 import {createDash,pickUp} from "./dash.mjs";
+import {createPhotos,createCutter} from "./photo.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin} from "./workspace.mjs";
 import {MAX_BYTES} from "./integrity.mjs";
@@ -52,6 +53,8 @@ const listNode=()=>pair.on()?pair.list():$("entries"),titleNode=()=>pair.on()?pa
 const actionOf=record=>openings.get(record.id)??null;
 const spaceOf=record=>record.space??space?.id??"";
 const pictures=createPictures({watch:callback=>new IntersectionObserver(callback,{rootMargin:"160px"}),load:(record,size,signal)=>client.picture(spaceOf(record),record.id,size,signal)});
+// Photos of people, and the window that cuts one to fit.
+const photos=createPhotos({load:id=>client?.photoOf(id)??null});
 // What the browser's Back button returns to. The history itself holds only numbers.
 let views=new Map(),at=null,viewNumber=0,returning=false,dropping=null;
 history.scrollRestoration="manual";
@@ -88,7 +91,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","sort-menu","filter-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -270,7 +273,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-folder").value="";
   if(hadUpload){message+=" An unfinished upload was stopped; check the folder before trying again.";quiet=false;}
 
-  clearDownload();clearSubtree();looks.clear();people=null;pins=null;recents=[];dash.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
+  clearDownload();clearSubtree();looks.clear();people=null;pins=null;recents=[];dash.clear();photos.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;stale=false;closeForever();closeDialog("folder-dialog");closeDialog("pins-dialog");
   for(const id of MENUS)if($(id).matches(":popover-open"))$(id).hidePopover();
   difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();finder.reset();settings.reset();closeDialog("trash-ask");closeDialog("report-dialog");
@@ -292,7 +295,7 @@ function showAccount(){
   const name=account?.name||"Signed in";
   $("account-name").textContent=name;$("account").textContent=account?.name?[...account.name][0].toUpperCase():"";
   if(!account?.name)$("account").innerHTML=glyph("user");
-  $("account").setAttribute("aria-label","Account: "+name);
+  $("account").setAttribute("aria-label","Account: "+name);delete $("account").dataset.photo;if(client)photos.wear($("account"),"me");
 }
 function openSession(token,writes={}){
   client=createGraphClient({origin:location.origin,token,authorize:currentToken,...writes});
@@ -1243,7 +1246,7 @@ async function dialogStep({dialog,say,current:now,show,again,left=()=>{}},progre
 }
 function personLine(p,...tools){
   const line=document.createElement("li"),mark=document.createElement("span"),text=document.createElement("span"),name=document.createElement("span");
-  mark.className="gc-avatar drive-person__mark";mark.setAttribute("aria-hidden","true");mark.textContent=[...p.name][0].toUpperCase();
+  mark.className="gc-avatar drive-person__mark";mark.setAttribute("aria-hidden","true");mark.textContent=[...p.name][0].toUpperCase();photos.wear(mark,p.id);
   text.className="drive-person__text";name.textContent=p.name;name.dir="auto";text.append(name);
   if(p.note){const note=document.createElement("span");note.className="drive-quiet";note.textContent=p.note;note.dir="auto";text.append(note);}
   const end=document.createElement("div");end.className="drive-person__tools";end.append(...tools);
@@ -1325,7 +1328,7 @@ const markShown=(id,on)=>{const line=lines.get(id);if(!line)return;line.toggleAt
 const stackOrList=()=>collection||stack.length;
 // The panel with details, and what it may ask of this page.
 const details=createDetails({$,host:{
-  client:()=>client,space:record=>record?spaceOf(record):"",above:wayAbove,me:()=>account?.name||"You",
+  client:()=>client,space:record=>record?spaceOf(record):"",above:wayAbove,me:()=>account?.name||"You",wear:(node,id)=>photos.wear(node,id),
   folder:()=>space&&!space.received&&stack.length>1?{id:stack.at(-1).id,name:stack.at(-1).name,kind:"folder",open:true}:null,
   members:id=>{const s=spaceNamed(id);return s&&!s.personal?s.name:null;},
   received:record=>!record?null:collection==="shared"?{by:record.by,edit:record.edit}:space?.received?{by:space.name}:null,
@@ -1421,12 +1424,24 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
   shell(on){$("file-panel").toggleAttribute("data-settings",on);$("folder-search").placeholder=searchHint(space||collection&&collection!=="dashboard"?$("files-title").textContent:"");controls();overlayChanged();if(!on&&stale)setTimeout(reread);},
   changed(name){if(["sort","turn","folders","ends","space"].includes(name)){if(renderEntry&&!busy)repaint();else showView();}},
   firstSteps:()=>guide.replay(),
+  profile:{name:()=>account?.name||"",wear:(node,id)=>photos.wear(node,id),has:async()=>!!await photos.ask("me"),
+    async choose(file){
+      const cut=cutter??=createCutter({$,open:openDialog});let photo;try{photo=await cut(file);}catch(error){status(error.message,"negative");return false;}
+      return photo?keepPhoto(photo,"Your photo is saved. Others see it when you share something."):false;
+    },
+    remove:()=>keepPhoto(null,"Your letters are shown now."),
+  },
   trash:{status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
     place:()=>{const s=client?.canUseTrash(space?.id)?space:client?.canUseTrash(home?.id)?home:null;stale=true;return s&&{id:s.id,name:spaceLabel(s)};},
     changed(){gone.clear();stale=true;refreshQuota();},hold:(line,choose)=>holdable(line,null,null,()=>{dropHold();held=performance.now()+1500;choose();})},
   programs:()=>ofMine((c,space)=>c.programs(space)),letIn:(id,role)=>ofMine((c,space)=>c.letIn(space,id,role)),endAccess:permission=>ofMine((c,space)=>c.endAccess(space,permission)),
   async serverWorks(){const active=client;try{return !!active&&!!home&&!!await active.readQuota(home.id);}catch(error){if(error.code==="session"&&client===active)endSession();return false;}},
 }});
+let cutter=null;
+async function keepPhoto(photo,text){
+  const done=await runApart("Saving…",c=>c.setPhoto(photo));if(!done||done.error)return false;
+  photos.forget("me");showAccount();status(text,"positive");return true;
+}
 import("./build-info.mjs").then(m=>{build=readBuild(m.default)??build;},()=>{});
 function openSettings(){
   if(!client||settings.on()||guide.isOpen())return;
