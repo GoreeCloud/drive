@@ -1,9 +1,14 @@
 package svc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif" // can be read
+	"image/jpeg"
+	_ "image/png" // can be read
 	"io"
 	"net/http"
 	"strings"
@@ -36,8 +41,18 @@ var (
 	// ErrInvalidContentType is returned when the content type is invalid
 	ErrInvalidContentType = errors.New("invalid content type")
 
+	// ErrPhotoTooLarge is returned when a photo has too many bytes or pixels
+	ErrPhotoTooLarge = errors.New("photo is too large")
+
 	// ErrMissingArgument is returned when a required argument is missing
 	ErrMissingArgument = errors.New("required argument is missing")
+)
+
+// Limits for photos. Everybody who signed in may send one, and it is decoded completely.
+const (
+	maxPhotoBytes    = 1 << 20
+	maxPhotoEdge     = 1024
+	photoJPEGQuality = 90
 )
 
 // UsersUserProfilePhotoService is the implementation of the UsersUserProfilePhotoProvider interface
@@ -68,7 +83,7 @@ func (s UsersUserProfilePhotoService) UpdatePhoto(ctx context.Context, id string
 		return fmt.Errorf("%w: %s", ErrMissingArgument, "id")
 	}
 
-	photo, err := io.ReadAll(r)
+	photo, err := io.ReadAll(io.LimitReader(r, maxPhotoBytes+1))
 	if err != nil {
 		return err
 	}
@@ -77,12 +92,42 @@ func (s UsersUserProfilePhotoService) UpdatePhoto(ctx context.Context, id string
 		return ErrNoBytes
 	}
 
+	if len(photo) > maxPhotoBytes {
+		return ErrPhotoTooLarge
+	}
+
 	contentType := http.DetectContentType(photo)
 	if !strings.HasPrefix(contentType, "image/") {
 		return fmt.Errorf("%w: %s", ErrInvalidContentType, contentType)
 	}
 
+	photo, err = cleanPhoto(photo)
+	if err != nil {
+		return err
+	}
+
 	return s.storage.SimpleUpload(ctx, id, photo)
+}
+
+// cleanPhoto draws the picture anew. What else a file may hold, such as the place where a
+// photo was taken, or something that is no picture at all, is not kept.
+func cleanPhoto(photo []byte) ([]byte, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(photo))
+	if err != nil {
+		return nil, fmt.Errorf("%w: unreadable picture", ErrInvalidContentType)
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxPhotoEdge || cfg.Height > maxPhotoEdge {
+		return nil, ErrPhotoTooLarge
+	}
+	picture, _, err := image.Decode(bytes.NewReader(photo))
+	if err != nil {
+		return nil, fmt.Errorf("%w: unreadable picture", ErrInvalidContentType)
+	}
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, picture, &jpeg.Options{Quality: photoJPEGQuality}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 // UsersUserProfilePhotoApi contains all photo related api endpoints
@@ -114,6 +159,9 @@ func (api UsersUserProfilePhotoApi) GetProfilePhoto(h HTTPDataHandler[string]) h
 			return
 		}
 
+		w.Header().Set("Content-Type", http.DetectContentType(photo))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "private, no-cache")
 		render.Status(r, http.StatusOK)
 		_, _ = w.Write(photo)
 	}
@@ -129,7 +177,14 @@ func (api UsersUserProfilePhotoApi) UpsertProfilePhoto(h HTTPDataHandler[string]
 
 		if err := api.usersUserProfilePhotoService.UpdatePhoto(r.Context(), v, r.Body); err != nil {
 			api.logger.Debug().Err(err)
-			errorcode.GeneralException.Render(w, r, http.StatusInternalServerError, "failed to update photo")
+			status := http.StatusInternalServerError
+			switch {
+			case errors.Is(err, ErrPhotoTooLarge):
+				status = http.StatusRequestEntityTooLarge
+			case errors.Is(err, ErrNoBytes), errors.Is(err, ErrInvalidContentType):
+				status = http.StatusBadRequest
+			}
+			errorcode.GeneralException.Render(w, r, status, "failed to update photo")
 			return
 		}
 		defer func() {

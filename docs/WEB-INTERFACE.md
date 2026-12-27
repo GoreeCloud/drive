@@ -75,12 +75,26 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 ## Dashboard
 
 - **Pick up where you left off** shows the three files that were opened in this
-  browser or changed last. **Changed lately** names the next ones.
+  browser or changed last.
+- **What happened** tells who added, changed, moved, renamed, deleted or shared what in
+  the own files, newest first. The same with several files of one folder within an hour
+  is one line. The server keeps up to 6,000 such notes for a folder; who only looked at
+  a file is not recorded. Without the server's record, the files changed last are
+  named here.
 - **Pinned folders** are chosen here, or with **Pin to the dashboard** in the ⋯ menu
   of a folder. Up to 24 folders of the own files can be pinned. The server keeps them
   as a property of the person's own space, so they are the same on every device.
   Folders that others share cannot be pinned yet.
 - **Start something new** makes a folder or uploads into My files.
+
+## Profile
+
+**Settings, Profile** shows the name from the sign-in page and lets a person choose a
+photo for Drive, or none. The browser cuts it to a square of 512 pixels and draws it
+anew, and the server does so again, so the place where it was taken and other hidden
+details are gone. A photo may have up to 1 MB and 1,024 pixels on each side when it
+arrives. Everybody who can sign in to this Drive can see it; only the person can change
+or remove it.
 
 ## Sort and filter
 

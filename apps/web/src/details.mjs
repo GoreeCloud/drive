@@ -14,9 +14,9 @@ export function initials(name){
   return (words.length>1?[words[0],words.at(-1)]:words.slice(0,1)).map(w=>[...w].find(c=>/[\p{L}\p{N}]/u.test(c)).toUpperCase()).join("")||"?";
 }
 export function tone(id){let n=0;for(const c of id)n=(n*31+c.codePointAt(0))%9973;return 1+n%TONES;}
-function face({name,id,you=false},own){
+function face({name,id,you=false},own,wear){
   const mark=make("span","drive-face",you?initials(own):initials(name));
-  mark.dataset.tone=you?"0":String(tone(id??name));if(you)mark.dataset.you="";mark.setAttribute("aria-hidden","true");return mark;
+  mark.dataset.tone=you?"0":String(tone(id??name));if(you)mark.dataset.you="";mark.setAttribute("aria-hidden","true");wear?.(mark,you?"me":id);return mark;
 }
 export function createDetails({$,host}){
   const dialog=$("lens"),shell=$("file-panel"),narrow=matchMedia("(max-width:1099px)");
@@ -59,7 +59,7 @@ export function createDetails({$,host}){
     if(view==="trust")showTrust(record);
     host.marked(pinned&&wide()||over()?item?.id??null:null);
   }
-  const marks=found=>[...(host.members(found.space)?[]:[{name:"You",you:true}]),...found.others].map(p=>face(p,host.me()));
+  const marks=found=>[...(host.members(found.space)?[]:[{name:"You",you:true}]),...found.others].map(p=>face(p,host.me(),host.wear));
   function showFacts(record,versions){
     const rows=[],received=host.received(record);
     const add=(name,value)=>{const dt=make("dt","",name),dd=make("dd");dd.append(value);dd.dir="auto";rows.push(dt,dd);};
@@ -115,7 +115,7 @@ export function createDetails({$,host}){
     const found=data;
     $("lens-levels").replaceChildren(...found.levels.map((level,i)=>{
       const line=make("li","drive-level"),text=make("span","drive-level__text"),name=make("strong","",level.name),note=make("span","drive-quiet",level.note),who=make("span","drive-faces");
-      name.dir=note.dir="auto";line.dataset.depth=String(Math.min(i,5));text.append(name,note);who.append(...level.marks.slice(0,3).map(m=>face(m,host.me())));
+      name.dir=note.dir="auto";line.dataset.depth=String(Math.min(i,5));text.append(name,note);who.append(...level.marks.slice(0,3).map(m=>face(m,host.me(),host.wear)));
       line.append(typeIcon(level.kind==="folder"?"folder":fileType(record),level.id?host.look({kind:"folder",id:level.id}):null),text,who);return line;
     }));
     const members=host.members(found.space);
@@ -134,7 +134,7 @@ export function createDetails({$,host}){
       const stop=make("button","drive-stop",way.stop);stop.type="button";stop.dir="auto";stop.setAttribute("aria-label",way.stop+" with "+name);
       stop.addEventListener("click",()=>askStop(person,way));body.append(stop);
     }
-    line.append(face({name,id,you},host.me()),body);return line;
+    line.append(face({name,id,you},host.me(),host.wear),body);return line;
   }
   function askStop(person,way){
     stopping={person,way,space:data.space};

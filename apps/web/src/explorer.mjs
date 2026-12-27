@@ -6,6 +6,7 @@ import {organize,favoriteKey,summarizeListing,groupOf,ORDERS,WAYS,GROUPS} from "
 import {createOrders,createOpened,isList} from "./order.mjs";
 import {MAX_PINS,COLORS,PLAIN,SIGNS,NO_LOOK,lookOf,sameLook,signName,signPath} from "./looks.mjs";
 import {createDash,pickUp} from "./dash.mjs";
+import {createPhotos,createCutter} from "./photo.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin} from "./workspace.mjs";
 import {MAX_BYTES} from "./integrity.mjs";
@@ -15,7 +16,8 @@ import {MAX_FILES,createBatch,remaining,stopBatch,describe,summarize,runBatch} f
 import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSignInResponse,rememberSession,takeSession} from "./signin.mjs";
 import {fileType,knownEnd,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
 import {createPictures,hasPicture} from "./pictures.mjs";
-import {createDetails} from "./details.mjs";
+import {createDetails,initials,tone} from "./details.mjs";
+import {tellHappened} from "./happened.mjs";
 import {createPair} from "./pair.mjs";
 import {createCompareView} from "./compare-view.mjs";
 import {createRenamer} from "./rename.mjs";
@@ -52,6 +54,8 @@ const listNode=()=>pair.on()?pair.list():$("entries"),titleNode=()=>pair.on()?pa
 const actionOf=record=>openings.get(record.id)??null;
 const spaceOf=record=>record.space??space?.id??"";
 const pictures=createPictures({watch:callback=>new IntersectionObserver(callback,{rootMargin:"160px"}),load:(record,size,signal)=>client.picture(spaceOf(record),record.id,size,signal)});
+// Photos of people, and the window that cuts one to fit.
+const photos=createPhotos({load:id=>client?.photoOf(id)??null});
 // What the browser's Back button returns to. The history itself holds only numbers.
 let views=new Map(),at=null,viewNumber=0,returning=false,dropping=null;
 history.scrollRestoration="manual";
@@ -88,7 +92,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","happened-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","sort-menu","filter-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -270,7 +274,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-folder").value="";
   if(hadUpload){message+=" An unfinished upload was stopped; check the folder before trying again.";quiet=false;}
 
-  clearDownload();clearSubtree();looks.clear();people=null;pins=null;recents=[];dash.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
+  clearDownload();clearSubtree();looks.clear();people=null;pins=null;recents=[];told=[];dash.clear();photos.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;stale=false;closeForever();closeDialog("folder-dialog");closeDialog("pins-dialog");
   for(const id of MENUS)if($(id).matches(":popover-open"))$(id).hidePopover();
   difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();finder.reset();settings.reset();closeDialog("trash-ask");closeDialog("report-dialog");
@@ -292,7 +296,7 @@ function showAccount(){
   const name=account?.name||"Signed in";
   $("account-name").textContent=name;$("account").textContent=account?.name?[...account.name][0].toUpperCase():"";
   if(!account?.name)$("account").innerHTML=glyph("user");
-  $("account").setAttribute("aria-label","Account: "+name);
+  $("account").setAttribute("aria-label","Account: "+name);delete $("account").dataset.photo;if(client)photos.wear($("account"),"me");
 }
 function openSession(token,writes={}){
   client=createGraphClient({origin:location.origin,token,authorize:currentToken,...writes});
@@ -843,11 +847,13 @@ async function freshen(){
     const changed=[...now].some(([id,mark])=>marks.has(id)&&marks.get(id)!==mark);
     for(const [id,mark] of now)if(!marks.has(id))marks.set(id,mark);
     if(!changed)return;
+    // The looks come first, because nothing is locked for them.
+    await folderLooks(active,mine.id,folder.id);if(!same())return;
     // Buttons are locked for a moment, and a locked one loses the focus.
     const at=document.activeElement,held=[...openings.keys(),...lines.keys()].find(id=>lines.get(id)?.contains(at)),part=held?[...lines.get(held).querySelectorAll("button,a,input")].indexOf(at):-1;
     busy=true;controls();
     try{
-      const seen=folderLooks(active,mine.id,folder.id),records=await active.listChildren(mine.id,folder.id);await seen;if(client!==active||generation!==view)return;
+      const records=await active.listChildren(mine.id,folder.id);if(client!==active||generation!==view)return;
       if(pair.on())await readRest(active);
       if(client!==active||generation!==view)return;
       const page=scrollY,frame=$("file-panel").scrollTop;
@@ -1243,7 +1249,7 @@ async function dialogStep({dialog,say,current:now,show,again,left=()=>{}},progre
 }
 function personLine(p,...tools){
   const line=document.createElement("li"),mark=document.createElement("span"),text=document.createElement("span"),name=document.createElement("span");
-  mark.className="gc-avatar drive-person__mark";mark.setAttribute("aria-hidden","true");mark.textContent=[...p.name][0].toUpperCase();
+  mark.className="gc-avatar drive-person__mark";mark.setAttribute("aria-hidden","true");mark.textContent=[...p.name][0].toUpperCase();photos.wear(mark,p.id);
   text.className="drive-person__text";name.textContent=p.name;name.dir="auto";text.append(name);
   if(p.note){const note=document.createElement("span");note.className="drive-quiet";note.textContent=p.note;note.dir="auto";text.append(note);}
   const end=document.createElement("div");end.className="drive-person__tools";end.append(...tools);
@@ -1325,7 +1331,7 @@ const markShown=(id,on)=>{const line=lines.get(id);if(!line)return;line.toggleAt
 const stackOrList=()=>collection||stack.length;
 // The panel with details, and what it may ask of this page.
 const details=createDetails({$,host:{
-  client:()=>client,space:record=>record?spaceOf(record):"",above:wayAbove,me:()=>account?.name||"You",
+  client:()=>client,space:record=>record?spaceOf(record):"",above:wayAbove,me:()=>account?.name||"You",wear:(node,id)=>photos.wear(node,id),
   folder:()=>space&&!space.received&&stack.length>1?{id:stack.at(-1).id,name:stack.at(-1).name,kind:"folder",open:true}:null,
   members:id=>{const s=spaceNamed(id);return s&&!s.personal?s.name:null;},
   received:record=>!record?null:collection==="shared"?{by:record.by,edit:record.edit}:space?.received?{by:space.name}:null,
@@ -1421,12 +1427,24 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
   shell(on){$("file-panel").toggleAttribute("data-settings",on);$("folder-search").placeholder=searchHint(space||collection&&collection!=="dashboard"?$("files-title").textContent:"");controls();overlayChanged();if(!on&&stale)setTimeout(reread);},
   changed(name){if(["sort","turn","folders","ends","space"].includes(name)){if(renderEntry&&!busy)repaint();else showView();}},
   firstSteps:()=>guide.replay(),
+  profile:{name:()=>account?.name||"",wear:(node,id)=>photos.wear(node,id),has:async()=>!!await photos.ask("me"),
+    async choose(file){
+      const cut=cutter??=createCutter({$,open:openDialog});let photo;try{photo=await cut(file);}catch(error){status(error.message,"negative");return false;}
+      return photo?keepPhoto(photo,"Your photo is saved. Others see it when you share something."):false;
+    },
+    remove:()=>keepPhoto(null,"Your letters are shown now."),
+  },
   trash:{status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
     place:()=>{const s=client?.canUseTrash(space?.id)?space:client?.canUseTrash(home?.id)?home:null;stale=true;return s&&{id:s.id,name:spaceLabel(s)};},
     changed(){gone.clear();stale=true;refreshQuota();},hold:(line,choose)=>holdable(line,null,null,()=>{dropHold();held=performance.now()+1500;choose();})},
   programs:()=>ofMine((c,space)=>c.programs(space)),letIn:(id,role)=>ofMine((c,space)=>c.letIn(space,id,role)),endAccess:permission=>ofMine((c,space)=>c.endAccess(space,permission)),
   async serverWorks(){const active=client;try{return !!active&&!!home&&!!await active.readQuota(home.id);}catch(error){if(error.code==="session"&&client===active)endSession();return false;}},
 }});
+let cutter=null;
+async function keepPhoto(photo,text){
+  const done=await runApart("Saving…",c=>c.setPhoto(photo));if(!done||done.error)return false;
+  photos.forget("me");showAccount();status(text,"positive");return true;
+}
 import("./build-info.mjs").then(m=>{build=readBuild(m.default)??build;},()=>{});
 function openSettings(){
   if(!client||settings.on()||guide.isOpen())return;
@@ -1515,22 +1533,23 @@ $("look-form").addEventListener("submit",event=>{event.preventDefault();if(choos
 $("look-plain").addEventListener("click",()=>{if(choosing)saveLook({...choosing,color:PLAIN,sign:""});});
 
 // The dashboard
-let pins=null,recents=[];
+let pins=null,recents=[],told=[];
 const orNothing=async run=>{try{return await run();}catch(error){if(error.code==="session")throw error;return null;}};
 async function readDash(c){
   recents=(await c.listRecent()).filter(r=>!gone.has(r.id));
   const before=[...opened.all()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id])=>id).filter(id=>!recents.some(r=>r.id===id));
-  const [more,folders]=await Promise.all([orNothing(()=>c.readItems(before)),orNothing(async()=>{const ids=await c.readPins(home.id);return {ids,list:(await c.readItems(ids)).filter(r=>r.kind==="folder")};})]);
+  const [more,folders,happened]=await Promise.all([orNothing(()=>c.readItems(before)),orNothing(async()=>{const ids=await c.readPins(home.id);return {ids,list:(await c.readItems(ids)).filter(r=>r.kind==="folder")};}),orNothing(async()=>{const [list,me]=await Promise.all([c.happened(home.id,AbortSignal.timeout(8000)),c.whoAmI()]);return tellHappened(list,me,home.name);})]);
+  told=happened??[];
   if(folders){pins=folders.ids;takeLooks(await orNothing(()=>c.looksOf(folders.list.map(r=>r.id))));}
   return [...recents,...(more??[]).filter(r=>r.kind==="file"&&!gone.has(r.id)),...(folders?.list??[])];
 }
 function dashData(){
   const files=inventory.filter(r=>r.kind==="file"),cards=pickUp(files,opened.all()),there=new Set(cards.map(c=>c.record.id));
-  return {cards,folders:inventory.filter(r=>r.kind==="folder"),recent:recents.filter(r=>!there.has(r.id)).slice(0,5)};
+  return {cards,folders:inventory.filter(r=>r.kind==="folder"),recent:recents.filter(r=>!there.has(r.id)).slice(0,5),lines:told};
 }
 const dash=createDash({$,host:{
   open(record){if(busy)return;if(record.kind==="file"&&client.canDownload(spaceOf(record),record.id))selectDownload(record);else openLink(record.id,"Opening…");},
-  menu(button,record,event){openMenu(button,record,()=>openLink(record.id,"Opening…"),event);},look:record=>lookOf(looks,record),picture:(node,record,size,show)=>pictures.add(node,record,size,show),
+  menu(button,record,event){openMenu(button,record,()=>openLink(record.id,"Opening…"),event);},face(node,{id,name}){node.textContent=initials(name);node.dataset.tone=String(tone(id||name));node.setAttribute("aria-hidden","true");photos.wear(node,id);},look:record=>lookOf(looks,record),picture:(node,record,size,show)=>pictures.add(node,record,size,show),
   start:startNew,goto:id=>$(id).click(),where:record=>record.path?.at(-1)??spaceLabel(spaceNamed(record.space)),openDialog,
   async topFolders(){const active=client,own=home,[list]=await Promise.all([active.topFolders(own.id),folderLooks(active,own.id,own.root)]);return client===active?list.map(r=>({...r,space:own.id})):[];},
   async savePins(ids){const active=client;await active.setPins(home.id,ids);if(client!==active)return;pins=ids;setTimeout(()=>{if(collection==="dashboard")showCollection("dashboard");});},
@@ -1605,7 +1624,8 @@ function askForever(title,names,run){forever=run;$("trash-question").textContent
 function closeForever(){forever=null;closeDialog("trash-confirm");}
 $("trash-keep").addEventListener("click",()=>{if(!busy)closeForever();});
 $("trash-purge").addEventListener("click",()=>{if(busy||!forever)return;const run=forever;closeForever();run();});
-$("trash-confirm").addEventListener("close",()=>{forever=null;});
+// The event of an earlier closing may arrive when the next question is already open.
+$("trash-confirm").addEventListener("close",()=>{if(!$("trash-confirm").open)forever=null;});
 
 $("folder-create-form").addEventListener("submit",async event=>{
   event.preventDefault();

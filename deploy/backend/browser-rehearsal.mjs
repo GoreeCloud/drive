@@ -75,7 +75,9 @@ try{
   // Synthetic content which any run of this script can recalculate.
   const size=8*1024*1024+3,content='Uint8Array.from({length:SIZE},(_,i)=>(i*31+(i>>8))&255)';
   const digestOf=length=>createHash("sha256").update(Uint8Array.from({length},(_,i)=>(i*31+(i>>8))&255)).digest("hex");
+  // Drive looks once a minute if the open folder changed, and takes no clicks while it reads it again.
   const manage=async(name,button)=>{
+    for(let n=0;n<50&&!await evaluate(`!(${`document.getElementById("file-panel").getAttribute("aria-busy")==="true"`})&&!![...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}&&!b.disabled)`);n++)await delay(100);
     await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}).click()`);
     await evaluate(`document.querySelector('#item-menu [data-act="${button}"]').click()`);
   };
@@ -169,7 +171,7 @@ try{
   // Observe the response address to replay it later.
   await cdp("Page.setLifecycleEventsEnabled",{enabled:true});
   let answer=null;
-  let asked=null,bearer=null;
+  let asked=null,bearer=null,aliceId=null;
   const earlier=socket.onmessage;
   socket.onmessage=event=>{
     const m=JSON.parse(event.data);
@@ -219,6 +221,16 @@ try{
   await manage("folder","pin");await until("pinned",says("On your dashboard: folder"));await click("go-dash");await until("it is on the dashboard, with its look",`${lookOf("folder","dash")}==="violet"&&${ready}`);
   await evaluate('document.querySelector(".drive-pin").click()');await until("it opens from there",`${title}==="folder"&&document.querySelectorAll("#folder-crumbs li").length===2&&${ready}`);await click("go-home");await until("the files after that",`${title}==="My files"&&${ready}`);
   await manage("folder","pin");await until("not pinned any more",says("Off your dashboard: folder"));await manage("folder","color");await click("look-plain");await until("plain again",`${says("Saved: the look of folder")}&&!${lookOf("folder")}`);await delay(200);
+  // A photo of her own: cut in the browser, and drawn anew by the server.
+  const photoOf=(path,options="{}")=>evaluate(`fetch("/graph/v1.0/${path}/photo/$value",Object.assign({headers:{Authorization:${JSON.stringify(bearer)}}},${options})).then(async r=>[r.status,r.headers.get("content-type"),(await r.arrayBuffer()).byteLength>0])`);
+  await click("settings-open");await click("settings-go-profile");await until("the profile",`document.querySelector('[data-value="letters"][aria-checked="true"]')!==null`);
+  await evaluate('(async()=>{const c=document.createElement("canvas");c.width=400;c.height=300;c.getContext("2d").fillRect(0,0,200,300);const b=await new Promise(r=>c.toBlob(r,"image/png")),d=new DataTransfer(),i=document.querySelector("#settings-body input[type=file]");d.items.add(new File([b],"me.png",{type:"image/png"}));i.files=d.files;i.dispatchEvent(new Event("change"));})()');
+  await until("the photo can be cut",'document.getElementById("photo-dialog").open');await delay(300);await evaluate('document.querySelector("#photo-form [type=submit]").click()');await until("the photo is at the top",'document.querySelector("#account img")!==null&&document.querySelector(\'[data-value="own"][aria-checked="true"]\')!==null');
+  aliceId=await evaluate(`fetch("/graph/v1.0/me",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json()).then(u=>u.id)`);
+  check("the server has the photo",JSON.stringify(await photoOf("me"))==='[200,"image/jpeg",true]');
+  check("something that is no picture is refused",(await photoOf("me",'{method:"PUT",body:"no picture"}'))[0]===400);check("a photo that is too large is refused",[413,null].includes(await photoOf("me",'{method:"PUT",body:new Uint8Array(1100000)}').then(r=>r[0],()=>null)));
+  check("the photo is still the one from before",(await photoOf("me"))[0]===200);
+  await click("settings-open");await delay(200);await click("go-home");await until("the files after the photo",`${title}==="My files"&&${ready}`);
   await enter("folder");
   await until("the folder is open again",`(${entries}).join()==="report.txt"&&${ready}`);
 
@@ -612,6 +624,10 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await click("pair-toggle");await until("one folder at the end",`${visible("entries")}&&${title}==="From"&&${ready}`);await wide(false);
   await up("Pair");await up("My files");await manage("Pair","delete");await until("the folder for this goes",says("Moved to trash: Pair"));
   await openTrash();await until("in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-1}&&${ready}`);await mark(["Pair","Side.txt"]);await click("trash-kill");await click("trash-purge");await until("and gone for good, as before",says("2 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
+  // What happened is recorded by the server, which writes it down after some seconds.
+  for(let n=0;n<30&&!await evaluate(`document.querySelector(".drive-dash__side h2")?.textContent==="What happened"`);n++){await click("go-dash");await until("the dashboard once more",`${visible("dash")}&&${ready}`);await delay(1500);}
+  await until("the dashboard tells what happened",`(l=>l.length>0&&l.some(t=>t.startsWith("You added")))([...document.querySelectorAll(".drive-dash__side .drive-lately strong")].map(e=>e.textContent))`);
+  await evaluate('document.querySelector(".drive-dash__side .drive-dash__more")?.click()');await until("the whole list, where the top is called My files",'(l=>l.length>6&&l.some(t=>t.endsWith(", in My files"))&&!l.some(t=>t.endsWith(", in Fixture Alice")))([...document.querySelectorAll("#happened-list .drive-quiet")].map(e=>e.textContent))');await evaluate('document.getElementById("happened-dialog").close()');await delay(200);
   // Refused to everyone else, and to nobody at all.
   // The dashboard may have asked for the same picture already; the page keeps what it has.
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");
@@ -714,6 +730,8 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     check("the share is not in his own files",!(await evaluate(entries)).includes("For Bob"));
     await click("go-shared");await until("bob sees who shares what",`${title}==="Shared with me"&&(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can view"&&${ready}`);
     await until("bob sees the look alice chose",`${lookOf("For Bob")}==="gold"`);
+    check("bob sees the photo of alice",await evaluate(`fetch("/graph/v1.0/users/${aliceId}/photo/$value",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)===200);
+    check("bob cannot change it",await evaluate(`fetch("/graph/v1.0/users/${aliceId}/photo/$value",{method:"DELETE",headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.status)`)===405);
     await enter("For Bob");await until("bob looks inside",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}&&!${visible("new-button")}`);
     await enter("note.txt");await click("download-plain");await until("bob gets the content",`document.getElementById("download-digest").textContent==="${digestOf(4000)}"`);await click("download-clear");
     // Out of a folder that he may only look at, he can copy but not move.

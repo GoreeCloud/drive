@@ -106,6 +106,7 @@ export function createSharing({request,json}){
       for(const {id,name} of ancestors)for(const p of await people(space,id,signal))found.push(Object.freeze({...p,via:name}));
       return found;
     },
+    async whoAmI(signal){return me??=person(await read("/graph/v1.0/me",signal)).id;},
     async find(text,signal){
       const term=text.normalize("NFC").replace(/["\\\x00-\x1f\x7f]/g," ").trim();
       if([...term].length<MIN_SEARCH||term.length>200)fail("invalid","Type at least three letters.");

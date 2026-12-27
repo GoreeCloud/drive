@@ -24,6 +24,7 @@ import (
 // UI, office, federation, guest access, public links, password and app-token
 // authentication are deliberately absent.
 var services = []string{
+	"activitylog",
 	"app-registry",
 	"auth-machine",
 	"auth-service",

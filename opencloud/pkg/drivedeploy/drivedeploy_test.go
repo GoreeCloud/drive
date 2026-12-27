@@ -88,8 +88,8 @@ func TestCheckRefusesEachWeakening(t *testing.T) {
 			r.Sharing.ProgramOwner = "0a1b2c3d-1111-4111-8111-0123456789ab"
 			r.Sharing.ProgramAccounts = []string{r.Sharing.ProgramOwner}
 		}, "DRIVE_PROGRAM_OWNER"},
-		"every program":      {func(r run, _ proxy) { r.Sharing.ProgramAccounts = []string{""} }, "DRIVE_PROGRAM_ACCOUNTS"},
-		"public links":       {func(r run, _ proxy) { r.Sharing.DisableNewPublicLinks = false }, "OC_DISABLE_NEW_PUBLIC_LINKS"},
+		"every program": {func(r run, _ proxy) { r.Sharing.ProgramAccounts = []string{""} }, "DRIVE_PROGRAM_ACCOUNTS"},
+		"public links":  {func(r run, _ proxy) { r.Sharing.DisableNewPublicLinks = false }, "OC_DISABLE_NEW_PUBLIC_LINKS"},
 		"other idp route": {func(_ run, p proxy) {
 			p.Policies[0].Routes = append(p.Policies[0].Routes, config.Route{Endpoint: "/konnect/", Service: "eu.opencloud.web.idp", Unprotected: true})
 		}, "is not selected"},
@@ -198,8 +198,9 @@ func TestProxyConfig(t *testing.T) {
 		"/dav/spaces/x":            false,
 		"/remote.php/dav/spaces/x": false,
 		"/ocs/v1.php/cloud/user":   false,
-		"/api/v0/settings/x":       false,
-		"/archiver":                false,
+		"/graph/v1beta1/extensions/org.libregraph/activities": false,
+		"/api/v0/settings/x": false,
+		"/archiver":          false,
 		"/graph/v1beta1/extensions/org.libregraph/guestLinks": false, // falls back to the graph route
 		"/status.php":                       true,
 		"/data/tus/x":                       true,

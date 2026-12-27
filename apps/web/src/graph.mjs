@@ -7,6 +7,8 @@ import {createManager} from "./manage.mjs";
 import {createCopier,placeFor} from "./copy.mjs";
 import {compareFolders} from "./compare.mjs";
 import {MAX_FOUND} from "./find.mjs";
+import {MAX_PHOTO} from "./photo.mjs";
+import {MAX_HAPPENED,readHappened} from "./happened.mjs";
 import {LOOK_QUERY,PIN_QUERY,changeBody,parseLooks,parsePins,writePins,writeLook} from "./looks.mjs";
 import {createSharing} from "./sharing.mjs";
 import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
@@ -474,6 +476,21 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     }
     return Object.assign([...records],{more});
   }
+  async function readPicture(response,requestSignal){
+      const type=/^image\/(jpeg|png|gif)$/.exec(response.headers.get("content-type")||""),reader=response.body?.getReader();
+      if(!type||!reader){try{await response.body?.cancel();}catch{}fail("denied","There is no preview.");}
+      const parts=[];let size=0;
+      try{
+        for(;;){
+          const {done,value}=await reader.read();if(done)break;
+          size+=value.byteLength;if(size>MAX_PICTURE)fail("denied","The preview is too large.");
+          parts.push(value);
+        }
+      }catch(error){if(error instanceof GraphError)throw error;fail("network","The preview was interrupted.");}
+      finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+      if(closed||requestSignal.aborted)fail("network","The preview was interrupted.");
+      return new Blob(parts,{type:type[0]});
+  }
   const sharing=createSharing({request:uploadRequest,json:readJSON});
   function ownSpace(spaceId){const s=spaces.get(spaceId);if(closed)fail("session","Session closed.");if(!writesEnabled||!s?.personal||s.virtual||s.received)fail("denied","This is not your own Drive.");}
   const versions=createVersions({request:uploadRequest,readDelay:2*processingDelay,...(parseVersions?{parse:parseVersions}:{})});
@@ -879,19 +896,29 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     async picture(spaceId,itemId,[width,height],signal){
       if(files.get(itemId)?.spaceId!==spaceId)fail("stale","Open the folder first.");
       const {response,requestSignal}=await requestResponse("/dav/spaces/"+encodeURIComponent(itemId)+"?preview=1&x="+Number(width)+"&y="+Number(height)+"&processor=thumbnail",signal,true);
-      const type=/^image\/(jpeg|png|gif)$/.exec(response.headers.get("content-type")||""),reader=response.body?.getReader();
-      if(!type||!reader){try{await response.body?.cancel();}catch{}fail("denied","There is no preview.");}
-      const parts=[];let size=0;
-      try{
-        for(;;){
-          const {done,value}=await reader.read();if(done)break;
-          size+=value.byteLength;if(size>MAX_PICTURE)fail("denied","The preview is too large.");
-          parts.push(value);
-        }
-      }catch(error){if(error instanceof GraphError)throw error;fail("network","The preview was interrupted.");}
-      finally{try{await reader.cancel();}catch{}reader.releaseLock();}
-      if(closed||requestSignal.aborted)fail("network","The preview was interrupted.");
-      return new Blob(parts,{type:type[0]});
+      return readPicture(response,requestSignal);
+    },
+    // What happened in the own space, newest first.
+    async happened(spaceId,signal){
+      ownSpace(spaceId);
+      const r=await uploadRequest("/graph/v1beta1/extensions/org.libregraph/activities?kql="+encodeURIComponent("itemid:"+spaceId+"!"+spaceId.split("$")[1]+" AND depth:-1 AND limit:"+MAX_HAPPENED+" AND sort:desc"),{method:"GET",signal,auth:true,headers:{"Accept-Language":"en"}});
+      if(r.status!==200){try{await r.body?.cancel();}catch{}fail([403,404].includes(r.status)?"denied":"network","What happened could not be read.");}
+      return readHappened((await readJSON(r)).body);
+    },
+    // The own identity, to tell "you" from others.
+    whoAmI:signal=>sharing.whoAmI(signal),
+    // The photo of a person, or null. "me" is this person. It gets in the way of nothing.
+    async photoOf(id,signal){
+      if(id!=="me"&&!/^[0-9a-f-]{36}$/.test(id))return null;
+      try{const {response,requestSignal}=await requestResponse((id==="me"?"/me":"/users/"+id)+"/photo/$value",signal);return await readPicture(response,requestSignal);}
+      catch(error){if(error.code==="denied")return null;throw error;}
+    },
+    // photo: a small JPEG picture, or null to have none.
+    async setPhoto(photo,signal){
+      if(!writesEnabled||photo&&(photo.type!=="image/jpeg"||!photo.size||photo.size>MAX_PHOTO))fail("invalid","This photo cannot be used.");
+      const r=await uploadRequest(PREFIX+"/me/photo/$value",{method:photo?"PUT":"DELETE",signal,auth:true,again:true,...(photo?{body:photo,headers:{"Content-Type":"image/jpeg"}}:{})});
+      try{await r.body?.cancel();}catch{}
+      if(![200,201,204].includes(r.status))fail("network",photo?"The photo could not be saved.":"The photo could not be removed.");
     },
     canStar(spaceId,itemId){return writesEnabled&&!closed&&spaces.has(spaceId)&&!spaces.get(spaceId).received&&itemId.startsWith(spaceId+"!")&&["file","folder"].includes(listed(itemId)?.kind);},
     // Stars belong to the person, not to the item, and need no right to change it.
