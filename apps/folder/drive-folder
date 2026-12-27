@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Show one Drive as a folder on a computer of yours, with a key instead of a password.
+
+drive-folder key PROGRAM --drive URL --identity URL   makes the key here and prints its public half
+drive-folder check                                    signs in and says which account this is
+drive-folder use SPACE                                names the Drive that its owner let this program into
+drive-folder open FOLDER                              shows it there until the program ends (needs rclone)
+drive-folder token                                    for rclone only: a token for five minutes
+
+The private half of the key stays in ~/.config/goreecloud/drive-folder on this computer.
+"""
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HOME = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "goreecloud/drive-folder"
+OPENSSL = "/usr/bin/openssl"
+P256 = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
+SPACE = re.compile(r"[0-9a-f-]{36}\$[0-9a-f-]{36}")
+SCHEMES = ("https",)
+
+
+def fail(text):
+    raise SystemExit("drive-folder: " + text)
+
+
+def short(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def openssl(*args, data=None):
+    done = subprocess.run([OPENSSL, *args], input=data, capture_output=True, timeout=20, check=False)
+    if done.returncode:
+        fail("openssl refused the key")
+    return done.stdout
+
+
+def address(text):
+    """A plain address without a user, a query or a number sign."""
+    parts = urllib.parse.urlsplit(text)
+    if parts.scheme not in SCHEMES or not parts.hostname or parts.username or parts.query or parts.fragment:
+        fail("an address must begin with https:// and hold nothing but the server and a path")
+    return text.rstrip("/")
+
+
+def private(path, kind):
+    """Only this account may read it, and it is no link to somewhere else."""
+    try:
+        found = path.lstat()
+    except FileNotFoundError:
+        fail("there is no key here yet. Begin with: drive-folder key")
+    if not kind(found.st_mode) or found.st_uid != os.getuid() or stat.S_IMODE(found.st_mode) & 0o077:
+        fail(f"{path} must belong to you, and nobody else may read it")
+    return path
+
+
+def settings():
+    private(HOME, stat.S_ISDIR)
+    private(HOME / "key.pem", stat.S_ISREG)
+    return json.loads(private(HOME / "settings.json", stat.S_ISREG).read_text(encoding="utf-8"))
+
+
+def remember(new):
+    """The old settings stay complete until the new ones are."""
+    path = HOME / "settings.new"
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        file.write(json.dumps(new, indent=2) + "\n")
+    path.replace(HOME / "settings.json")
+
+
+def public_half(pem):
+    raw = openssl("pkey", "-pubout", "-outform", "DER", data=pem)
+    if len(raw) != 91 or not raw.startswith(P256):
+        fail("this is not a P-256 key")
+    x, y = short(raw[27:59]), short(raw[59:])
+    name = short(hashlib.sha256(json.dumps({"crv": "P-256", "kty": "EC", "x": x, "y": y}, separators=(",", ":")).encode()).digest())
+    return {"kty": "EC", "crv": "P-256", "x": x, "y": y, "kid": name, "alg": "ES256", "use": "sig"}
+
+
+def signed(pem, claims):
+    body = short(json.dumps({"alg": "ES256", "typ": "JWT", "kid": public_half(pem)["kid"]}).encode()) + "." + short(json.dumps(claims).encode())
+    # The key goes through a pipe, so that it is never in the list of running programs. openssl answers in DER.
+    read, write = os.pipe()
+    try:
+        os.write(write, pem)
+        os.close(write)
+        done = subprocess.run([OPENSSL, "dgst", "-sha256", "-sign", f"/dev/fd/{read}"], input=body.encode(), capture_output=True, pass_fds=(read,), timeout=20, check=False)
+    finally:
+        os.close(read)
+    if done.returncode:
+        fail("openssl refused the key")
+    der, at, numbers = done.stdout, 2, []
+    for _ in range(2):
+        size = der[at + 1]
+        numbers.append(int.from_bytes(der[at + 2:at + 2 + size], "big").to_bytes(32, "big"))
+        at += 2 + size
+    return body + "." + short(b"".join(numbers))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A token goes to the address that was named, and nowhere else."""
+    def redirect_request(self, *args):
+        return None
+
+
+def ask(where, data=None, head=None):
+    request = urllib.request.Request(where, data=data, headers={"Accept": "application/json", **(head or {})})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as answer:
+            return json.loads(answer.read(1 << 20))
+    except urllib.error.HTTPError as error:
+        error.close()
+        fail(f"{urllib.parse.urlsplit(where).hostname} refused this program ({error.code})")
+    except (OSError, ValueError):
+        fail(f"{urllib.parse.urlsplit(where).hostname} cannot be reached right now")
+
+
+def token():
+    own, now = settings(), int(time.time())
+    claims = {"iss": own["program"], "sub": own["program"], "aud": own["identity"], "jti": secrets.token_urlsafe(24), "iat": now, "exp": now + 60}
+    form = {"grant_type": "client_credentials", "scope": "openid", "client_id": own["program"], "client_assertion": signed((HOME / "key.pem").read_bytes(), claims),
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}
+    given = ask(own["identity"] + "/protocol/openid-connect/token", urllib.parse.urlencode(form).encode(), {"Content-Type": "application/x-www-form-urlencoded"}).get("access_token")
+    if not isinstance(given, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{20,8192}", given):
+        fail("Identity gave no token")
+    return given
+
+
+def key(args):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{2,62}", args.program):
+        fail("the program has a name like drive-home-server")
+    new = {"program": args.program, "drive": address(args.drive), "identity": address(args.identity)}
+    HOME.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        HOME.mkdir(mode=0o700)
+    except FileExistsError:
+        fail(f"there is a key already. To make a new one, first move {HOME} away")
+    pem = openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256")
+    with os.fdopen(os.open(HOME / "key.pem", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+        file.write(pem)
+    remember(new)
+    print(json.dumps({"keys": [public_half(pem)]}))
+
+
+def check(_):
+    own = settings()
+    me = ask(own["drive"] + "/graph/v1.0/me", head={"Authorization": "Bearer " + token()})
+    print(f"Signed in to {own['drive']} as {me['displayName']}, account {me['id']}")
+    print("Shows the Drive " + own["space"] if own.get("space") else "No Drive is chosen yet. Its owner lets this account in first; then: drive-folder use SPACE")
+
+
+def use(args):
+    if not SPACE.fullmatch(args.space):
+        fail("a Drive has a name like 0a1b2c3d-…$0a1b2c3d-…")
+    own = settings()
+    # Whoever let this program in can also take it out again. Until then, the folder at the top answers.
+    request = urllib.request.Request(own["drive"] + "/dav/spaces/" + args.space, method="PROPFIND", headers={"Authorization": "Bearer " + token(), "Depth": "0"})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as answer:
+            opened = answer.status == 207
+    except urllib.error.HTTPError as error:
+        error.close()
+        opened = False
+    except OSError:
+        fail("Drive cannot be reached right now")
+    if not opened:
+        fail("this program was not let into that Drive")
+    remember({**own, "space": args.space})
+    print("From now on it shows this Drive.")
+
+
+def mounting(own, folder, itself):
+    """What rclone gets: no settings file, and the command for tokens instead of a token."""
+    env = {n: v for n, v in os.environ.items() if not n.startswith("RCLONE_")}
+    env.update(RCLONE_CONFIG=os.devnull, RCLONE_CONFIG_DRIVE_TYPE="webdav", RCLONE_CONFIG_DRIVE_VENDOR="infinitescale",
+               RCLONE_CONFIG_DRIVE_URL=own["drive"] + "/dav/spaces/" + own["space"], RCLONE_CONFIG_DRIVE_BEARER_TOKEN_COMMAND=itself)
+    # Changes of others show after half a minute. A file is sent when it is closed. The copies for that are small and owner-only.
+    return env, ["mount", "drive:", str(folder), "--vfs-cache-mode", "writes", "--vfs-cache-max-size", "2Gi", "--vfs-cache-max-age", "1h", "--vfs-write-back", "2s",
+                 "--dir-cache-time", "30s", "--poll-interval", "0", "--umask", "077", "--transfers", "4", "--log-level", "NOTICE"]
+
+
+def clean(line):
+    """An address for an upload holds a code that lets anybody finish it. It does not belong into a log."""
+    return re.sub(r"eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*)*", "[not shown]", re.sub(r"(https?://[^\s\"'/]+/data/)[^\s\"']*", r"\1[not shown]", line))
+
+
+def filtered():
+    """What rclone says goes through a helper that leaves codes out. rclone itself takes the place of this program."""
+    read, write = os.pipe()
+    if os.fork() == 0:
+        os.close(write)
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)  # It ends when rclone has said its last word.
+        with os.fdopen(read, encoding="utf-8", errors="replace") as said:
+            for line in said:
+                sys.stderr.write(clean(line))
+                sys.stderr.flush()
+        os._exit(0)
+    os.close(read)
+    os.dup2(write, 1)
+    os.dup2(write, 2)
+    os.close(write)
+
+
+def show(args):
+    own, folder = settings(), Path(args.folder).absolute()
+    if not own.get("space"):
+        fail("no Drive is chosen yet. See: drive-folder check")
+    if folder.is_symlink() or not folder.is_dir() or any(folder.iterdir()):
+        fail(f"{folder} must be an empty folder")
+    program = shutil.which("rclone")
+    if not program:
+        fail("rclone is missing")
+    itself = Path(__file__).resolve()
+    if re.search(r"[\s\"']", str(itself)):
+        fail("this program must lie in a folder without spaces in its name")
+    token()  # Say at once what is wrong, before the folder appears.
+    env, rest = mounting(own, folder, f"/usr/bin/python3 -I {itself} token")
+    filtered()
+    os.execve(program, [program, *rest], env)
+
+
+def main(given=None):
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(prog="drive-folder", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parts = parser.add_subparsers(dest="what", required=True)
+    one = parts.add_parser("key"); one.add_argument("program"); one.add_argument("--drive", required=True); one.add_argument("--identity", required=True)
+    parts.add_parser("check"); parts.add_parser("token")
+    one = parts.add_parser("use"); one.add_argument("space")
+    one = parts.add_parser("open"); one.add_argument("folder")
+    args = parser.parse_args(given)
+    if args.what == "token":
+        if sys.stdout.isatty():
+            fail("a token is a secret and is not shown on a screen")
+        print(token())
+    else:
+        {"key": key, "check": check, "use": use, "open": show}[args.what](args)
+
+
+if __name__ == "__main__":
+    main()

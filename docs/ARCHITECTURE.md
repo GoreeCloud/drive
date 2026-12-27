@@ -11,6 +11,7 @@ Preserve the tested upstream directory and Go package relationships during initi
 | tests/ | Existing upstream test suites and fixtures |
 | scripts/, devtools/ | Retained developer support and policy/schema fixtures; no upstream demo deployment recipes |
 | apps/web/ and apps/android/ | Independent native client development foundations |
+| apps/folder/ | One Drive as a folder on a computer of the owner, with a key instead of a password |
 | third_party/gc-ui/ | Immutable shared UI sources and original license |
 | third_party/brand-assets/ | Unchanged copies of Drive's icon, pinned by revision and digest |
 | scripts/drive/ | Offline migration and shared UI source verification |
