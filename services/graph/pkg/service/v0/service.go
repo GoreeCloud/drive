@@ -110,6 +110,7 @@ type Service interface { //nolint:interfacebloat
 
 	GetSharedByMe(w http.ResponseWriter, r *http.Request)
 	ListPrograms(w http.ResponseWriter, r *http.Request)
+	GetAnalytics(w http.ResponseWriter, r *http.Request)
 	ListSharedWithMe(w http.ResponseWriter, r *http.Request)
 
 	GetRootDriveChildren(w http.ResponseWriter, r *http.Request)
@@ -209,6 +210,7 @@ func NewService(opts ...Option) (Graph, error) { //nolint:maintidx
 		traceProvider:            options.TraceProvider,
 		valueService:             options.ValueService,
 		natskv:                   options.NatsKeyValue,
+		analytics:                newAnalyticsKeeper(),
 	}
 
 	if raw := strings.TrimSpace(options.Config.Thumbnails.SpaceImageMaxInputImageFileSize); raw != "" {
@@ -264,6 +266,7 @@ func NewService(opts ...Option) (Graph, error) { //nolint:maintidx
 			r.Route("/me", func(r chi.Router) {
 				r.Get("/drives", svc.GetDrives(APIVersion_1_Beta_1))
 				r.Route("/drive", func(r chi.Router) {
+					r.Get("/analytics", svc.GetAnalytics)
 					r.Get("/programs", svc.ListPrograms)
 					r.Get("/sharedByMe", svc.GetSharedByMe)
 					r.Get("/sharedWithMe", svc.ListSharedWithMe)

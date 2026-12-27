@@ -13,7 +13,7 @@ const tree=new Map([[S,[D("car","Car",400,31e7),D("fam","Family",5,124e8),D("gar
  [S+"!hou",[D("kit","Kitchen renovation",2,9e8),F("pla","Floor plan.pdf",1,42e5),F("oak","Oak and sage.jpg",200,31e5)]]]);
 const where=id=>[...tree].find(([,l])=>l.some(r=>r.id===id))?.[0],item=id=>[...tree.values()].flat().find(r=>r.id===id);
 const looks=new Map([["car","slate car"],["fam","pink heart"],["gar","green leaf"],["hou","green home"],["rec","red food"],["sch","blue school"],["tri","violet plane"]].map(([k,v])=>[S+"!"+k,v]));
-let refuse=false,own=null,happened=null;let pins=["hou","fam","sch","tri","rec","gar"].map(k=>S+"!"+k).join(" ");
+let refuse=false,own=null,happened=null,counted=null,waits=0,usage="";let pins=["hou","fam","sch","tri","rec","gar"].map(k=>S+"!"+k).join(" ");
 const trash=[["k1","Tile samples",true,3,"House/Kitchen renovation"],["k2","Blurry.jpg",false,80,"Trips"],["k3","Letter draft.docx",false,170,""],["k4","Budget old.xlsx",false,600,"House"]];
 const parent=r=>{const p=where(r.id);return {driveId:S,id:p,path:p===S?"/":"/"+item(p).name};};
 const calls=[];
@@ -33,6 +33,7 @@ const server=createServer((req,res)=>{
     if(path==="/graph/v1beta1/search/query"){const q=JSON.parse(body).requests[0].query.queryString,all=[...tree.values()].flat(),hit=(q==="is:favorite"?all.filter(r=>r["@libre.graph.me.following"]):q==="type:file"?all.filter(r=>r.file):all.filter(r=>r.name.toLowerCase().includes("a"))).sort((a,b)=>b.lastModifiedDateTime.localeCompare(a.lastModifiedDateTime));send(200,{value:[{hitsContainers:[{hits:hit.map(r=>({resource:{...r,parentReference:parent(r)}}))}]}]});return;}
     if(path==="/graph/v1.0/me"){send(200,{id:"11111111-1111-4111-8111-111111111111",displayName:"Alex"});return;}
     if(path.endsWith("/org.libregraph/activities")){happened?send(200,{value:happened}):send(404,{});return;}
+    if(path.endsWith("/me/drive/analytics")){if(!counted)send(404,{});else if(waits-->0)send(202,{state:"counting"});else send(200,counted);return;}
     if(path.endsWith("/sharedByMe")){send(200,{value:[]});return;}
     if(path.endsWith("/sharedWithMe")||path.endsWith("/permissions")||path.endsWith("programs")){send(200,{value:[]});return;}
     if(req.method==="GET"&&url.searchParams.has("preview")){res.writeHead(200,{"Content-Type":"image/png"});res.end(photo);return;}
@@ -42,6 +43,8 @@ const server=createServer((req,res)=>{
       const at=trash.findIndex(t=>path.split("/")[5]===t[0]);if(at>=0)trash.splice(at,1);res.writeHead(req.method==="DELETE"?204:201);res.end();return;
     }
     if(req.method==="PROPPATCH"&&refuse){res.writeHead(403);res.end();return;}
+    if(req.method==="PROPPATCH"&&body.includes("g:usage")){usage=/<g:usage>([^<]*)</.exec(body)[1];xml("<d:response><d:href>/x</d:href></d:response>");return;}
+    if(req.method==="PROPFIND"&&body.includes("g:usage")){xml("<d:response><d:href>/x</d:href><d:propstat><d:prop>"+(usage?'<usage xmlns="http://goreecloud.com/ns/drive">'+usage+"</usage>":"")+"</d:prop></d:propstat></d:response>");return;}
     if(req.method==="PROPPATCH"){const id=path.split("/").at(-1),v=/<g:(look|pins)>([^<]*)</.exec(body);if(body.includes("g:pins"))pins=v?.[2]??"";else if(v)looks.set(id,v[2]);else looks.delete(id);xml("<d:response><d:href>/x</d:href></d:response>");return;}
     if(req.method==="PROPFIND"&&body.includes("g:look")){const id=path.split("/").at(-1);xml((req.headers.depth==="1"?[{id},...(tree.get(id)??[])]:[{id}]).map(r=>'<d:response><d:href>/x</d:href><d:propstat><d:prop><oc:fileid>'+r.id+"</oc:fileid>"+(looks.has(r.id)?'<look xmlns="http://goreecloud.com/ns/drive">'+looks.get(r.id)+"</look>":"")+"</d:prop></d:propstat></d:response>").join(""));return;}
     if(req.method==="PROPFIND"&&body.includes("g:pins")){xml('<d:response><d:href>/x</d:href><d:propstat><d:prop>'+(pins?'<pins xmlns="http://goreecloud.com/ns/drive">'+pins+"</pins>":"")+"</d:prop></d:propstat></d:response>");return;}
@@ -119,12 +122,28 @@ try{
   await evaluate(pickPhoto);await until("again",cutting);await key("Escape");await until("nothing changed",`!${cutting}&&${chosen}==="own"`);await delay(300);refuse=true;await press('document.querySelector("[data-value=letters]")');await until("refused",`${text("graph-status")}==="The photo could not be removed."&&${chosen}==="own"`);refuse=false;
   await press('document.querySelector("[data-value=letters]")');await until("letters again",`${chosen}==="letters"&&document.querySelector("#account img")===null`);assert.equal(own,null);await click("settings-open");await until("the files",`!${shown("settings")}&&(${names}).length===11`);await delay(200);
 
+  // What takes the space: noted by month, counted by the server, shown in the settings
+  const month=(back,d=new Date())=>{const m=new Date(d.getFullYear(),d.getMonth()-back,1);return m.getFullYear()+"-"+String(m.getMonth()+1).padStart(2,"0");},big=(id,name,path,size)=>({id:S+"!"+id,name,path,size,modified:when(500)}),bars='[...document.querySelectorAll(".drive-count__kinds tr")].map(e=>e.querySelector("th").textContent+" "+e.lastChild.textContent)',counts=document=>`document.getElementById("analytics")?.${document}`;
+  assert.equal(usage,month(0)+":38000000000");
+  await click("settings-open");await click("settings-go-analytics");await until("a server that cannot count",`${counts("textContent")}==="This server cannot count your files yet."`);
+  usage=[31e9,325e8,33e9,341e8,35e9,36e9,372e8].map((b,i)=>month(7-i)+":"+b).join(" ")+" "+month(0)+":38000000000";waits=2;
+  counted={state:"done",at:new Date().toISOString(),files:12480,folders:1312,bytes:38e9,incomplete:false,ends:[["mov",212,196e8],["jpg",9120,102e8],["",80,34e8],["pdf",410,21e8],["mp3",300,16e8],["docx",400,11e8]].map(([end,files,bytes])=>({end,files,bytes})),
+    largest:[big("lake","Lake at sunrise.mov","Trips/Lake",32e8),big("bday","Birthday 2025.mp4","Family",27e8),...Array.from({length:18},(_,i)=>big("f"+i,"Film "+(i+1)+".mov","Trips",2e9-i*1e8)),big("oak","Oak and sage.jpg","House",31e5)],repeated:26,spare:12e8,groups:[{size:31e5,copies:2,items:[big("oak","Oak and sage.jpg","House",31e5),big("oak2","Oak and sage copy.jpg","",31e5)]}]};
+  await click("settings-go-analytics");await until("counting",`${counts("textContent.startsWith('Counting your files.')")}`);await until("counted",`(${bars}).length===6`);
+  await sees("the kinds",bars,["Videos 19.6 GB","Pictures 10.2 GB","Other files 3.4 GB","PDF files 2.1 GB","Sound 1.6 GB","Documents 1.1 GB"]);await sees("how much",'document.querySelector(".drive-count__sum").textContent',"38 GBof 100 GB, in 12,480 files and 1,312 folders");
+  await sees("the year",'[...document.querySelectorAll(".drive-count__plot li")].map(e=>e.tabIndex===0).join()',Array.from({length:12},(_,i)=>i>3).join());await sees("the scale",'[...document.querySelectorAll(".drive-count__scale span")].map(e=>e.textContent)',["40 GB","20 GB","0"]);
+  await evaluate('document.querySelector(".drive-count__plot li:nth-child(8)").focus()');await sees("a month",'(()=>{const t=document.querySelector(".drive-count__tip");return !t.hidden&&t.textContent.endsWith(": 34.1 GB");})()',true);await shot("analytics-tip");await evaluate("document.activeElement.blur()");
+  const biggest=all(".drive-count__files > li");await sees("five",`(${biggest}).length`,5);await press('document.querySelector(".drive-count__head button")');await sees("more",`[(${biggest}).length,document.activeElement.querySelector("strong").textContent]`,[20,"Film 4.mov"]);await sees("fits",fits("#settings"),[true,[]]);await shot("analytics");await c.scheme("dark");await shot("analytics-dark");await c.scheme("");
+  await click("settings-repeated");await until("the same files",`${at}==="repeated"&&${text("settings-part")}==="Files that are here more than once"`);await sees("the copies",biggest,["Oak and sage.jpg","Oak and sage copy.jpg"]);await sees("the rest",'document.getElementById("settings-body").textContent.includes("25 more files that take less are not listed.")',true);await sees("fits",fits("#settings"),[true,[]]);await shot("analytics-twice");
+  await press('document.querySelector(".drive-count__file")');await until("in its folder",`!${shown("settings")}&&${text("files-title")}==="House"`);await delay(300);await key("Escape");await click("go-home");await until("my files",`(${names}).length===11`);await delay(200);
+
   // On a phone
   await screen(390,844,true,2);await click("go-dash");await until("the dashboard",shown("dash"));await delay(200);await sees("fits",fits("#file-panel"),[true,[]]);await shot("dash-phone");await click("go-home");await until("my files",`(${names}).length===11`);await sees("the list starts under the search bar",'document.querySelector(".drive-entry").getBoundingClientRect().top<110',true);await shot("files-phone");
   await press('document.getElementById("sort-open")');await delay(300);await sees("from below",'(()=>{const q=document.getElementById("sort-menu").getBoundingClientRect();return [q.left,q.width,q.bottom,q.top>0];})()',[0,390,844,true]);await sees("fits",fits("#sort-menu"),[true,[]]);await shot("order-phone");await click("sort-view");await sees("tiles",'document.getElementById("entries").dataset.view',"grid");await delay(200);
   await press('document.getElementById("sort-open")');await delay(200);await evaluate("history.back()");await until("Back closes it",`!document.getElementById("sort-menu").matches(":popover-open")&&${text("files-title")}==="My files"`);await delay(300);
   trash.push(["k9","Old.txt",false,2,""],["k8","Older.txt",false,3,"Trips"]);await click("account");await click("account-settings");await click("settings-go-trash");await until("the trash on a phone",`(${bin}).length===2`);await sees("fits",fits("#settings"),[true,[]]);await shot("trash-phone");
-  await evaluate('document.getElementById("disconnect").click()');await c.until("signed out",`!${shown("file-panel")}&&document.querySelectorAll(".drive-card,.drive-pin,#trash-entries").length===0&&localStorage.getItem("drive-opened")===null`);
+  await evaluate("history.back()");await until("the list of settings",`!${at}`);await click("settings-go-analytics");await until("counted on a phone",`(${bars}).length===6`);await sees("fits",fits("#settings"),[true,[]]);await shot("analytics-phone");await evaluate('document.querySelector(".drive-count__year").scrollIntoView({block:"center"})');await shot("analytics-phone-2");
+  await evaluate('document.getElementById("disconnect").click()');await c.until("signed out",`!${shown("file-panel")}&&document.querySelectorAll(".drive-card,.drive-pin,#trash-entries,#analytics").length===0&&localStorage.getItem("drive-opened")===null`);
   assert.deepEqual(errors,[]);
-  console.log("Chromium dashboard: first in the bar, last files, pinned folders, order, groups, filter, looks kept on the server, trash in the settings, a photo cut to fit, refusals, Back, phone, dark and sign-out PASS");
+  console.log("Chromium dashboard: first in the bar, last files, pinned folders, order, groups, filter, looks kept on the server, trash in the settings, a photo cut to fit, what takes the space, refusals, Back, phone, dark and sign-out PASS");
 }finally{await c?.stop();server.closeAllConnections();await new Promise(ok=>server.close(ok));}

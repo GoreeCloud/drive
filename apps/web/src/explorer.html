@@ -94,8 +94,10 @@
 
 <button id="new-button" class="gc-button drive-new" type="button" hidden><span data-icon="plus" data-size="24"></span><span>New</span></button>
 <div id="new-menu" class="gc-menu gc-overlay-motion drive-sheet" role="menu" popover="auto" aria-label="New">
-<button class="gc-menu__item" role="menuitem" type="button" data-act="folder"><span data-icon="folderPlus"></span>New folder</button>
+<p id="new-title" class="drive-new__title" dir="auto"></p>
+<button class="gc-menu__item drive-new__doc" role="menuitem" type="button" data-act="text"><span data-type="document"></span><span><strong>Text or Markdown</strong><span>Just words, readable everywhere</span></span></button>
 <hr class="gc-menu__divider">
+<button class="gc-menu__item" role="menuitem" type="button" data-act="folder"><span data-icon="folderPlus"></span>New folder</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="files"><span data-icon="upload"></span>Upload files</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="tree"><span data-icon="folderUp"></span>Upload a folder</button>
 </div>
@@ -121,6 +123,14 @@
 <nav id="settings-menu" aria-label="Settings"></nav></div>
 <section id="settings-page" class="drive-settings__page" aria-labelledby="settings-part"><img id="settings-art" class="drive-set__art" src="./art/about.svg" alt="" width="760" height="210" hidden><div class="drive-settings__head"><button id="settings-back" class="gc-button gc-button--quiet gc-button--icon" type="button"><span data-icon="arrowLeft"></span></button><h2 id="settings-part" tabindex="-1"></h2><div id="settings-tools" class="drive-settings__tools"></div></div><p id="settings-lead" class="drive-settings__lead"></p><div id="settings-body"></div></section>
 <span id="settings-said" class="drive-hidden" role="status" aria-live="polite"></span>
+</section>
+<section id="writer" class="drive-writer" hidden aria-labelledby="writer-name">
+<div class="drive-writer__head"><button id="writer-leave" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Back to the files"><span data-icon="arrowLeft"></span></button><span id="writer-icon"></span>
+<div class="drive-writer__name"><h2 id="writer-name" dir="auto"></h2><p id="writer-state" role="status" aria-live="polite"></p></div>
+<button id="writer-again" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Try again</button><button id="writer-copy" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Save mine as a copy</button>
+<button id="writer-versions" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Earlier versions"><span data-icon="clock"></span></button><button id="writer-share" class="gc-button gc-button--round" type="button">Share</button></div>
+<div class="drive-writer__page"><textarea id="writer-text" dir="auto" maxlength="1000000" placeholder="Write something" autocomplete="off"></textarea></div>
+<p id="writer-words" class="drive-writer__words drive-quiet"></p>
 </section>
 <section id="move-panel" class="drive-move" hidden aria-label="Move">
 <p>Moving <strong id="move-name" dir="auto"></strong>. Open the folder <span id="move-it">it</span> should go to.</p>
@@ -225,6 +235,7 @@
 <div id="item-menu" class="gc-menu gc-overlay-motion drive-sheet" role="menu" popover="auto" aria-labelledby="item-menu-name">
 <p id="item-menu-name" class="drive-sheet__name" dir="auto"></p>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="open"><span data-icon="eye"></span>Open</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="write"><span data-icon="edit"></span>Edit</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="download"><span data-icon="download"></span>Download</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="share"><span data-icon="users"></span>Share…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="details"><span data-icon="info"></span>Details</button>
@@ -251,6 +262,16 @@
 <form id="folder-create-form" autocomplete="off"><h2 id="folder-dialog-title">New folder</h2>
 <div class="gc-field"><label for="new-folder-name">Folder name</label><input id="new-folder-name" class="gc-input" maxlength="255" required aria-describedby="folder-error"><span id="folder-error" class="gc-field__error" role="alert"></span></div>
 <div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Cancel</button><button id="create-folder" class="gc-button" type="submit">Create</button></div></form>
+</dialog>
+<dialog id="text-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="text-title">
+<form id="text-form" autocomplete="off"><h2 id="text-title">New text</h2>
+<fieldset class="drive-seg"><legend class="drive-hidden">Kind</legend><label><input type="radio" name="text-kind" value="text" checked><span>Plain text</span></label><label><input type="radio" name="text-kind" value="markdown"><span>Markdown</span></label></fieldset>
+<div class="gc-field"><label for="text-name">Name</label><input id="text-name" class="gc-input" maxlength="250" required aria-describedby="text-error text-hint"><span id="text-hint" class="gc-field__hint"></span><span id="text-error" class="gc-field__error" role="alert"></span></div>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Cancel</button><button class="gc-button" type="submit">Start writing</button></div></form>
+</dialog>
+<dialog id="writer-ask" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="writer-ask-title">
+<h2 id="writer-ask-title">Your changes are not saved</h2><p>Drive could not save what you wrote. You can keep it in a file on this device and save it in Drive later.</p>
+<div class="gc-dialog__actions"><button id="writer-keep" class="gc-button gc-button--quiet" type="button">Keep it on this device</button><button id="writer-stay" class="gc-button" type="button">Go on writing</button></div>
 </dialog>
 <dialog id="rename-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="rename-title">
 <form id="rename-form" autocomplete="off"><h2 id="rename-title">Rename</h2>
@@ -344,7 +365,7 @@
 <div id="viewer" class="drive-viewer__body"></div>
 <p id="download-facts" class="drive-quiet"></p>
 <p id="download-status" class="drive-viewer__status" role="status" aria-live="polite"></p>
-<div class="drive-actions"><button class="gc-button" id="download-plain" type="button"><span data-icon="download"></span>Download</button><button class="gc-button gc-button--outline" id="download-cancel" type="button" hidden>Cancel download</button></div>
+<div class="drive-actions"><button class="gc-button" id="download-write" type="button" hidden><span data-icon="edit"></span>Edit</button><button class="gc-button" id="download-plain" type="button"><span data-icon="download"></span>Download</button><button class="gc-button gc-button--outline" id="download-cancel" type="button" hidden>Cancel download</button></div>
 <details id="download-check"><summary>Check this file</summary>
 <div id="download-result" hidden><p class="drive-quiet">SHA-256 fingerprint of the content that arrived:</p><code id="download-digest" class="drive-digest"></code></div>
 <form id="download-form" autocomplete="off">

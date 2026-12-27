@@ -64,11 +64,11 @@ export function createBreather(every=30){
 }
 
 const UNITS=["KB","MB","GB","TB"];
-export function formatSize(bytes){
+export function formatSize(bytes,digits=0){
   if(bytes<1000)return bytes===1?"1 byte":bytes+" bytes";
   let n=bytes,unit=-1;
   while(unit<0||(n>=999.5&&unit<UNITS.length-1)){n/=1000;unit++;}
-  return n.toLocaleString(undefined,{maximumFractionDigits:n<10?1:0})+" "+UNITS[unit];
+  return n.toLocaleString(undefined,{maximumFractionDigits:n<10?1:digits})+" "+UNITS[unit];
 }
 
 // Waits, but goes on at once when the device is online again or the page is

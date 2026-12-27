@@ -7,8 +7,10 @@ import {createOrders,createOpened,isList} from "./order.mjs";
 import {MAX_PINS,COLORS,PLAIN,SIGNS,NO_LOOK,lookOf,sameLook,signName,signPath} from "./looks.mjs";
 import {createDash,pickUp} from "./dash.mjs";
 import {createPhotos,createCutter} from "./photo.mjs";
+import {createWriter} from "./writer.mjs";
+import {mayWrite,documentName,firstText} from "./documents.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
-import {isLocalWriteOrigin} from "./workspace.mjs";
+import {isLocalWriteOrigin,validateFolderName,nameKey} from "./workspace.mjs";
 import {MAX_BYTES} from "./integrity.mjs";
 import {formatSize,waitForNetwork} from "./transfer.mjs";
 import {fromEntries,fromPicker} from "./folders.mjs";
@@ -92,9 +94,9 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","happened-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","text-dialog","writer-ask","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","happened-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","sort-menu","filter-menu","account-menu"];
-const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":difference.on()?"compare":selecting?"select-bar":undefined);
+const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":writer.on()?"writer":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
 // Back button of a phone closes it instead of leaving the folder or the page.
 function overlayChanged(){
@@ -161,6 +163,7 @@ function manageControls(locked){
 }
 function workspaceControls(){
   const folder=stack.at(-1);
+  $("new-title").textContent="New in "+(collection==="dashboard"||!folder?"My files":folder.name);
   $("new-button").hidden=collection==="dashboard"?!client?.canUseTrash(home?.id):!folder||!client?.canCreateFolder(space?.id,folder.id);
   $("view-toggle").hidden=selecting||collection==="dashboard";
   for(const id of ["new-button","new-folder-name","create-folder"])$(id).disabled=busy;
@@ -270,6 +273,7 @@ function clearDownload() {
 }
 function reset(message="Disconnected.",kind="info",quiet=false) {
   const hadUpload=!!pendingUpload();batch=null;closeTray();
+  if(writer.drop()){message+=" What you wrote last is in your downloads.";quiet=false;}
   bundling?.abort();bundling=null;$("bundle-panel").hidden=true;dropBundleUrl();
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-folder").value="";
   if(hadUpload){message+=" An unfinished upload was stopped; check the folder before trying again.";quiet=false;}
@@ -385,14 +389,14 @@ function controls() {
   $("folder-crumbs").querySelectorAll("button").forEach(button=>button.disabled=locked);
   if(pending)for(const id of ["new-button","subtree-run"])$(id).disabled=true;
   manageControls(locked);selectionControls(locked);
-  difference.controls(locked);details.controls(!!client&&collection!=="dashboard"&&!settings.on()&&!difference.on()&&!!(space||collection)&&!!stackOrList(),locked);
+  difference.controls(locked);details.controls(!!client&&collection!=="dashboard"&&!settings.on()&&!writer.on()&&!difference.on()&&!!(space||collection)&&!!stackOrList(),locked);
   guide.look();
   $("file-panel").setAttribute("aria-busy",String(busy));
   $("entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
   pairControls(locked);
   for(const id of ["download-plain","download-hash","download-verify","download-resume"])$(id).disabled=busy;
   $("download-pause").disabled=!transferController;
-  for(const id of ["folder-search","folder-favorites","clear-filters"])$(id).disabled=collection!=="dashboard"&&!settings.on()&&(busy||!renderEntry);
+  for(const id of ["folder-search","folder-favorites","clear-filters"])$(id).disabled=collection!=="dashboard"&&!settings.on()&&!writer.on()&&(busy||!renderEntry);
   for(const id of ["sort-open","filter-open"])$(id).disabled=busy||!client;
 }
 
@@ -413,7 +417,7 @@ addEventListener("popstate",async event=>{
   if(!client||!at||!target)return;
   if(target.view===at.view){
     at=target;
-    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="guide"){if(guide.back())overlayChanged();}else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="settings"){if(settings.back())overlayChanged();else settings.close(true);}else if(open==="compare")endCompare();else if(open==="select-bar")endSelection();else $(open).hidePopover();}
+    if(open&&!target.over&&!dropping){if(DIALOGS.includes(open))closeDialog(open);else if(open==="guide"){if(guide.back())overlayChanged();}else if(open==="lens"){if(details.back())overlayChanged();else details.close();}else if(open==="settings"){if(settings.back())overlayChanged();else settings.close(true);}else if(open==="writer")writer.leave().then(()=>overlayChanged());else if(open==="compare")endCompare();else if(open==="select-bar")endSelection();else $(open).hidePopover();}
     if(!open)overlayChanged();
     return;
   }
@@ -705,7 +709,7 @@ function openMenu(button,record,action,event){
   if(busy||pendingUpload()||rowMenu?.button===button)return;
   rowMenu?.menu.dispose();rowMenu=null;
   const changeable=!!space&&!!client?.canChange(space.id,stack.at(-1)?.id,record.id),actions={
-    open:action,download:client?.canBundle([{space:spaceOf(record),id:record.id}])&&(()=>downloadTogether([record])),rename:changeable&&(()=>openRename(record)),move:changeable&&!pair.on()&&(()=>startMove(record)),
+    open:action,write:mayEdit(record)&&(()=>{if(details.over())details.close();openWriter(record);}),download:client?.canBundle([{space:spaceOf(record),id:record.id}])&&(()=>downloadTogether([record])),rename:changeable&&(()=>openRename(record)),move:changeable&&!pair.on()&&(()=>startMove(record)),
     star:client?.canStar(spaceOf(record),record.id)&&(()=>switchStar(record)),color:!!space&&!!client?.canLook(space.id,stack.at(-1)?.id,record.id)&&(()=>openLook(record)),
     pin:record.kind==="folder"&&spaceOf(record)===home?.id&&client?.canUseTrash(home.id)&&(()=>switchPin(record)),
     replace:changeable&&client.canReplace(space.id,stack.at(-1).id,record.id)&&(()=>pickReplacement(record)),
@@ -731,16 +735,27 @@ $("item-menu").addEventListener("toggle",event=>{
   // After the menu has given the focus back.
   if(event.newState==="closed")setTimeout(()=>{if(rowMenu&&!$("item-menu").matches(":popover-open")){rowMenu.menu.dispose();rowMenu=null;}});
 });
+for(const node of $("new-menu").querySelectorAll("[data-type]"))node.replaceWith(typeIcon(node.dataset.type));
 initActionMenu($("new-button"),$("new-menu"),{onSelect(item){
   startNew(item.dataset.act);
 }});
 // From the dashboard, what is new goes to the top of the own files.
 async function startNew(act){
-  if(act==="folder"&&collection==="dashboard"&&!await openSpace(home))return;
+  if(["folder","text"].includes(act)&&collection==="dashboard"&&!await openSpace(home))return;
+  if(act==="text"){setTimeout(()=>{if(!busy){$("text-error").textContent="";$("text-name").value="";textHint();openDialog("text-dialog");$("text-name").focus();}});return;}
   if(act==="folder")setTimeout(()=>{if(!busy){$("folder-error").textContent="";$("new-folder-name").value="";openDialog("folder-dialog");}});
   else $(act==="files"?"upload-file":"upload-folder").click();
 }
 
+const textKind=()=>$("text-form").elements["text-kind"].value,textHint=()=>{$("text-hint").textContent=textKind()==="markdown"?"Headings, lists and links are written as simple signs. Its end is .md.":"Its end is .txt.";};
+$("text-form").addEventListener("change",textHint);
+$("text-form").addEventListener("submit",event=>{
+  event.preventDefault();const kind=textKind(),name=documentName($("text-name").value,kind),folder=stack.at(-1);
+  if(busy||!folder||!client?.canUpload(space?.id,folder.id))return;
+  try{validateFolderName(name);}catch{$("text-error").textContent="This name does not work on every device. Try another one.";return;}
+  if(inventory.some(r=>nameKey(r.name)===nameKey(name))){$("text-error").textContent="There is already something with this name here.";return;}
+  closeDialog("text-dialog");writer.create({place:{space:space.id,folder:folder.id},name,text:firstText($("text-name").value,kind)});
+});
 async function showSpaces(first=false) {
   if(busy||pendingUpload())return;
   dropPair();space=null;stack=[];
@@ -833,7 +848,7 @@ const FRESH=60000;
 // The mark of each open folder from when it was read.
 const marks=new Map();let freshening=false;
 const keepMark=(c,spaceId,id)=>{marks.delete(id);return c.folderMark(spaceId,id).then(mark=>{if(client===c)marks.set(id,mark);},()=>{});};
-const settled=()=>!!client&&!!space&&!!stack.length&&!collection&&!document.hidden&&!settings.on()&&!busy&&!pendingUpload()&&!selecting&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!guide.isOpen();
+const settled=()=>!!client&&!!space&&!!stack.length&&!collection&&!document.hidden&&!settings.on()&&!writer.on()&&!busy&&!pendingUpload()&&!selecting&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!guide.isOpen();
 async function freshen(){
   if(freshening||!settled())return;
   const active=client,view=generation,mine=space,folder=stack.at(-1),beside=pair.on()?pair.rest:null;
@@ -1061,7 +1076,7 @@ function selectDownload(record) {
   $("download-name").textContent=record.name;$("download-icon").replaceChildren(typeIcon(type));
   $("download-facts").textContent=[typeLabel(type),formatSize(record.size),record.modified&&"changed "+new Date(record.modified).toLocaleString()].filter(Boolean).join(" · ");
   $("viewer").replaceChildren(typeIcon(type));
-  $("download-resume").hidden=record.size===0;$("download-check").hidden=record.size>MAX_BYTES;
+  $("download-write").hidden=!mayEdit(record);$("download-resume").hidden=record.size===0;$("download-check").hidden=record.size>MAX_BYTES;
   openDialog("download-panel");
   if(preview)performDownload("preview");
   else{$("download-plain").focus();status("Ready to download.","info",true);$("download-status").textContent="";}
@@ -1088,6 +1103,7 @@ function safeDownloadName(name) {
   const clean=name.replace(/[<>:"/\\|?*]/g,"_").slice(0,180).replace(/^[. ]+|[. ]+$/g,"");
   return clean||"file";
 }
+$("download-write").addEventListener("click",()=>{if(selectedFile)openWriter(selectedFile.record);});
 $("download-clear").addEventListener("click",()=>closeDialog("download-panel"));
 // Also after Escape or a tap beside it. A running download ends with it.
 $("download-panel").addEventListener("close",()=>{if(selectedFile&&!$("download-panel").open)clearDownload();});
@@ -1413,7 +1429,43 @@ const finder=createFinder({$,store:()=>localStorage,host:{
   share:r=>afterFound({...r,kind:"file"},found=>openShare(found)),
   who:r=>afterFound({...r,kind:"file"},found=>details.open(found,"trust")),
 }});
-const openFinder=(text="")=>{if(client&&!$("file-panel").hidden&&!busy&&!pendingUpload()&&!DIALOGS.some(id=>$(id).open)&&!guide.isOpen())finder.open(text);};
+const openFinder=async(text="")=>{if(!await writer.leave())return;if(client&&!$("file-panel").hidden&&!busy&&!pendingUpload()&&!DIALOGS.some(id=>$(id).open)&&!guide.isOpen())finder.open(text);};
+// A text is written over the files as well.
+const writer=createWriter({$,host:{
+  status,save:saveBlob,mayShare:r=>!!client?.canShare(spaceOf(r),r.id),share:r=>openShare(r),versions:r=>openVersions(r),
+  shell(on){$("file-panel").toggleAttribute("data-writing",on);controls();overlayChanged();if(!on&&stale)setTimeout(reread);},
+  async read({space:at,folder},id,version){
+    if(busy||!client||pendingUpload())return null;const done=await runApart("",async c=>{const record=(await c.listChildren(at,folder)).find(r=>r.id===id);return record&&{record,blob:record.version===version?null:(await c.download(at,id)).blob};},true);return done?.value??null;
+  },
+  async store(what){
+    if(busy||!client||pendingUpload())return null;// What went wrong is said on the page of the text itself.
+    let wrong=null;const done=await runApart("Saving…",c=>storeText(c,what).catch(error=>{if(error.code==="session")throw error;wrong=error;return null;}),true);
+    if(done)stale=true;if(wrong)throw wrong;return done?.value??null;
+  },
+}});
+// Stores a text as a new file, or as a new version of the one that was read before.
+async function storeText(c,{place:{space:at,folder},record,raw,file,free}){
+  const signal=AbortSignal.timeout(120000),records=await c.listChildren(at,folder,signal);let version=null,sent=file,id=null;
+  if(record){
+    const now=records.find(r=>r.id===record.id);if(!now)throw Object.assign(Error("This file is not in its folder any more."),{code:"conflict"});
+    // A star or a color changes the version too, but not what is written.
+    if(now.version!==record.version&&await (await c.download(at,now.id,signal)).blob.text().then(t=>t!==raw.replace(/^\ufeff/,"")))throw Object.assign(Error("This file was changed meanwhile."),{code:"conflict"});
+    version=now.version;
+  }else if(free||records.some(r=>nameKey(r.name)===nameKey(file.name)))sent=new File([file],freeName(file.name,name=>records.some(r=>nameKey(r.name)===nameKey(name))),{type:file.type});
+  const queue=createBatch([sent]);let end="held";
+  try{
+    end=await runBatch(queue,{signal,pending:c.uploadState,retryWait:ms=>waitForNetwork(ms,signal),onChange(){},open:names=>c.openPath(at,folder,names,queue.known,signal),
+      start:async(f,target)=>{const done=await (record?c.startReplace(at,target,{id:record.id,version},f,signal):c.startUpload(at,target,f,signal));id=done?.id??id;return null;},resume:async()=>{const done=await c.resumeUpload(signal);id=done?.id??id;return null;}});
+  }finally{if(c.uploadState()&&!c.dismissUpload())await c.cancelUpload().catch(error=>{if(error.code==="session")throw error;c.dismissUpload();});}
+  const item=queue.items[0];if(end!=="finished"||item.state!=="done")throw Error(item.note||"It could not be saved.");
+  const stored=(await c.listChildren(at,folder,signal)).find(r=>r.id===id);if(!stored)throw Error("It could not be confirmed that this is saved.");return stored;
+}
+const mayEdit=record=>!!space&&!!stack.length&&mayWrite(record)&&!!client?.canReplace(space.id,stack.at(-1).id,record.id);
+async function openWriter(record){
+  if(!mayEdit(record))return;const place={space:space.id,folder:stack.at(-1).id};clearDownload();closeDialog("download-panel");
+  const done=await runApart("Opening…",c=>c.download(place.space,record.id),true);if(!done?.value)return;
+  try{await writer.open({place,record,blob:done.value.blob});opened.note(record.id);status("",undefined,true);}catch(error){status(error.message,"negative");}
+}
 // The settings lie over the files, which stay as they are behind them.
 let build={revision:"unknown",built:null};
 const readJSON=async path=>{try{const r=await fetch(path,{credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});return r.ok?readBuild(await r.json()):null;}catch{return null;}};
@@ -1427,6 +1479,8 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
   shell(on){$("file-panel").toggleAttribute("data-settings",on);$("folder-search").placeholder=searchHint(space||collection&&collection!=="dashboard"?$("files-title").textContent:"");controls();overlayChanged();if(!on&&stale)setTimeout(reread);},
   changed(name){if(["sort","turn","folders","ends","space"].includes(name)){if(renderEntry&&!busy)repaint();else showView();}},
   firstSteps:()=>guide.replay(),
+  analytics:{quota:()=>home?.quota??null,read:signal=>counted(c=>c.analytics(home.id,signal)),usage:signal=>counted(c=>c.usage(home.id,signal)),
+    open(id){if(busy)return;settings.close();openLink(id,"Opening…");}},
   profile:{name:()=>account?.name||"",wear:(node,id)=>photos.wear(node,id),has:async()=>!!await photos.ask("me"),
     async choose(file){
       const cut=cutter??=createCutter({$,open:openDialog});let photo;try{photo=await cut(file);}catch(error){status(error.message,"negative");return false;}
@@ -1441,6 +1495,7 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
   async serverWorks(){const active=client;try{return !!active&&!!home&&!!await active.readQuota(home.id);}catch(error){if(error.code==="session"&&client===active)endSession();return false;}},
 }});
 let cutter=null;
+async function counted(run){const active=client;try{return await run(active);}catch(error){if(error.code==="session"&&client===active)endSession();throw error;}}
 async function keepPhoto(photo,text){
   const done=await runApart("Saving…",c=>c.setPhoto(photo));if(!done||done.error)return false;
   photos.forget("me");showAccount();status(text,"positive");return true;
@@ -1455,19 +1510,23 @@ function openSettings(){
 }
 $("settings-open").addEventListener("click",()=>settings.on()?settings.close(true):openSettings());
 $("account-settings").addEventListener("click",()=>{$("account-menu").hidePopover();openSettings();});
+// What leads away from a text waits until it is stored.
+for(const box of [...document.querySelectorAll(".drive-side > button"),$("new-menu"),$("account-settings"),$("disconnect")])box.addEventListener("click",event=>{
+  const button=event.target.closest("button");if(!writer.on()||!button)return;event.preventDefault();event.stopImmediatePropagation();writer.leave().then(gone=>{if(gone)button.click();});
+},true);
 // Whatever leads to files leads out of the settings.
 for(const box of [...document.querySelectorAll(".drive-side > button:not(#settings-open)"),$("new-menu")])box.addEventListener("click",event=>{if(settings.on()&&event.target.closest("button"))settings.close();},true);
 if(/^(Mac|iP)/.test(navigator.platform))$("find-key").textContent="⌘ K";
 $("find-open").addEventListener("click",()=>openFinder());
-$("folder-search").addEventListener("click",()=>{if(phone.matches||settings.on()||collection==="dashboard"){$("folder-search").blur();openFinder();}});
-$("folder-search").addEventListener("input",event=>{if(settings.on()||collection==="dashboard"){event.stopImmediatePropagation();const text=$("folder-search").value;$("folder-search").value="";openFinder(text);}},true);
+$("folder-search").addEventListener("click",()=>{if(phone.matches||settings.on()||writer.on()||collection==="dashboard"){$("folder-search").blur();openFinder();}});
+$("folder-search").addEventListener("input",event=>{if(settings.on()||writer.on()||collection==="dashboard"){event.stopImmediatePropagation();const text=$("folder-search").value;$("folder-search").value="";openFinder(text);}},true);
 addEventListener("keydown",event=>{
   if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==="k"&&client){event.preventDefault();openFinder();}
 });
 // The setup guide and the tips.
 const guide=createGuide({$,store:()=>localStorage,host:{
   named:key=>finder.owner(key),tiles:()=>gridView,setTiles,still:subject=>account?.subject===subject,overlay:()=>overlayChanged(),
-  calm:()=>!!client&&!settings.on()&&!busy&&!pendingUpload()&&!selecting&&!pair.on()&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!$("toast").hasAttribute("data-show"),
+  calm:()=>!!client&&!settings.on()&&!writer.on()&&!busy&&!pendingUpload()&&!selecting&&!pair.on()&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!$("toast").hasAttribute("data-show"),
   focus:()=>{if(!$("file-panel").hidden)titleNode().focus({preventScroll:true});},
   choose:folder=>{if(!busy&&!pendingUpload()&&client?.canUpload(space?.id,stack.at(-1)?.id))$(folder?"upload-folder":"upload-file").click();else status("Open one of your folders first, then use New.");},
 }});
@@ -1483,6 +1542,7 @@ $("ask-run").addEventListener("click",()=>{const run=asked;asked=null;closeDialo
 $("trash-ask").addEventListener("close",()=>{asked=null;});
 // The list behind the dialog still shows the file as it was.
 function reloadAfter(last){if(last?.changed&&!busy&&client){if(collection)showCollection(collection);else if(space)showFolder();}}
+$("versions-dialog").addEventListener("close",()=>setTimeout(()=>writer.refresh()));
 $("versions-dialog").addEventListener("close",()=>{const last=versions;versions=null;$("versions-list").replaceChildren();last?.stop.abort();reloadAfter(last);});
 // The looks of folders. They come together with a list; one that takes long is not waited for.
 function takeLooks(found){
@@ -1540,6 +1600,8 @@ async function readDash(c){
   const before=[...opened.all()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id])=>id).filter(id=>!recents.some(r=>r.id===id));
   const [more,folders,happened]=await Promise.all([orNothing(()=>c.readItems(before)),orNothing(async()=>{const ids=await c.readPins(home.id);return {ids,list:(await c.readItems(ids)).filter(r=>r.kind==="folder")};}),orNothing(async()=>{const [list,me]=await Promise.all([c.happened(home.id,AbortSignal.timeout(8000)),c.whoAmI()]);return tellHappened(list,me,home.name);})]);
   told=happened??[];
+  // Nobody waits for this note, and nothing depends on it.
+  if(home?.quota)c.noteUsage(home.id,home.quota.used).catch(()=>{});
   if(folders){pins=folders.ids;takeLooks(await orNothing(()=>c.looksOf(folders.list.map(r=>r.id))));}
   return [...recents,...(more??[]).filter(r=>r.kind==="file"&&!gone.has(r.id)),...(folders?.list??[])];
 }
@@ -1615,7 +1677,7 @@ async function runApart(progress,action,quiet=false){
 // The trash ends the listing of the open folder, which is read again after the settings.
 let stale=false;
 async function reread(){
-  if(!stale||busy||!client||settings.on()||pendingUpload())return;
+  if(!stale||busy||!client||settings.on()||writer.on()||pendingUpload())return;
   stale=false;if(collection)await showCollection(collection);else if(space)await showFolder();
 }
 // Deleting for good needs a second, separate step which names what is lost.
@@ -1803,7 +1865,7 @@ $("upload-folder").addEventListener("change",()=>{
 });
 // A file dropped beside the page would otherwise replace it and end the session.
 const holdsFiles=event=>[...event.dataTransfer?.types??[]].includes("Files");
-const mayDrop=()=>!busy&&!pendingUpload()&&!!client?.canUpload(space?.id,stack.at(-1)?.id);
+const mayDrop=()=>!writer.on()&&!busy&&!pendingUpload()&&!!client?.canUpload(space?.id,stack.at(-1)?.id);
 const markDrop=(on,node=null)=>{for(const id of ["file-panel","guide"])$(id).toggleAttribute("data-drop",on);pair.markDrop(on?node:null);};
 const mayDropOn=node=>pair.isRest(node)?!busy&&!pendingUpload()&&!!client?.mayFill(pair.rest.space.id,pair.rest.stack.at(-1).id):mayDrop();
 addEventListener("dragover",event=>{
