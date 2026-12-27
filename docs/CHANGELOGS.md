@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 27, 2026 | Server and web image: packages with repaired security problems, golang.org/x/net 0.64.0 with the versions it needs, and current OpenSSL and BusyBox in the web image. Nothing changes for people. |
 | December 27, 2026 | The web app has no Refresh button any more. An open folder keeps itself up to date: when you come back to the page, when the network is back, and once a minute. Nothing jumps, and filters and focus stay. |
 | December 27, 2026 | Follows the current GoreeCloud UI (ed63fb2e). None of the files that Drive uses changed. |
 | December 27, 2026 | Settings, **Programs**: the owner lets a program into the whole Drive, to read or also to change, sees it there and ends it. `DRIVE_PROGRAM_OWNER` names the one person who can do that where several people use a server. |
