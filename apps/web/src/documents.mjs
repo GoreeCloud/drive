@@ -10,7 +10,7 @@ export async function readDocument(blob){
   if(blob.size>MAX_DOCUMENT)refuse("Texts of more than 1 MB cannot be changed here. You can download it.");
   let raw;try{raw=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await blob.arrayBuffer());}catch{refuse("This file is not plain text in UTF-8, so it cannot be changed here. You can download it.");}
   const mark=raw.startsWith("\ufeff"),body=mark?raw.slice(1):raw,windows=body.includes("\r\n"),text=body.replaceAll("\r\n","\n");
-  if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(text)||(windows&&body.replaceAll("\r\n","").includes("\n")))refuse("This file has signs that would be lost here. You can download it.");
+  if(text.includes("\r")||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(text)||(windows&&body.replaceAll("\r\n","").includes("\n")))refuse("This file has signs that would be lost here. You can download it.");
   return {text,raw,form:{mark,windows}};
 }
 // A file cannot be stored without any content, so nothing becomes an empty line.
