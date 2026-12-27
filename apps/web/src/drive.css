@@ -858,3 +858,6 @@ kbd { padding:2px 8px; border-radius:6px; background:color-mix(in srgb,var(--gc-
 .drive-entry > .drive-actions { padding:0 var(--gc-space-2) var(--gc-space-2); }
 @media (max-width:379px) { .drive-app .drive-select { gap:0; } }
 @media (max-width:439px) { #select-count > :last-child { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); } }
+
+/* Keep this at the very end, see start.mjs. */
+:root { --drive-ready:1; }
