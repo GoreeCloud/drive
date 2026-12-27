@@ -631,9 +631,9 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   // The server counts the files; the month was noted when Drive was opened.
   await click("settings-open");await click("settings-go-analytics");await until("the files are counted",`/in [\\d,]+ files and [\\d,]+ folders?$/.test([...document.querySelectorAll(".drive-count__sum > *")].map(e=>e.textContent).join(" "))`,60);
   check("kinds, the largest files and this month are shown",await evaluate('document.querySelectorAll(".drive-count__kinds tr").length>1&&document.querySelectorAll(".drive-count__files > li").length===5&&[...document.querySelectorAll(".drive-count__plot li")].map(e=>e.tabIndex).join().endsWith("-1,0")'));
-  const counted=await evaluate(`fetch("/graph/v1beta1/me/drive/analytics",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json())`);
-  check("the numbers belong together",counted.state==="done"&&!counted.incomplete&&counted.files>9&&counted.ends.reduce((n,e)=>n+e.files,0)===counted.files&&counted.ends.reduce((n,e)=>n+e.bytes,0)===counted.bytes&&counted.largest.every((f,i,l)=>!i||l[i-1].size>=f.size),counted.files);
-  check("files with the same content are found",counted.repeated>0&&counted.groups[0].copies>1&&counted.groups[0].items.every(f=>f.size===counted.groups[0].size));
+  const sums=await evaluate(`fetch("/graph/v1beta1/me/drive/analytics",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json())`);
+  check("the numbers belong together",sums.state==="done"&&!sums.incomplete&&sums.files>9&&sums.ends.reduce((n,e)=>n+e.files,0)===sums.files&&sums.ends.reduce((n,e)=>n+e.bytes,0)===sums.bytes&&sums.largest.every((f,i,l)=>!i||l[i-1].size>=f.size),sums.files);
+  check("files with the same content are found",sums.repeated>0&&sums.groups[0].copies>1&&sums.groups[0].items.every(f=>f.size===sums.groups[0].size));
   check("nobody else can ask",await evaluate('fetch("/graph/v1beta1/me/drive/analytics").then(r=>r.status)')===401);
   await click("settings-open");await until("the files after counting",`!${visible("settings")}&&${ready}`);
   // Refused to everyone else, and to nobody at all.
