@@ -154,14 +154,12 @@ function manageControls(locked){
   for(const id of ["rename-name","rename-run","trash-all","trash-keep","trash-purge"])$(id).disabled=locked;
   $("trash-entries").querySelectorAll("button").forEach(b=>b.disabled=locked);
   for(const id of ["organize-panel","entries"])$(id).hidden=trashOpen;
-  if(trashOpen)for(const id of ["refresh-folder","new-button","subtree-run","view-toggle","folder-count"])$(id).hidden=true;
+  if(trashOpen)for(const id of ["new-button","subtree-run","view-toggle","folder-count"])$(id).hidden=true;
 }
 function workspaceControls(){
   const folder=stack.at(-1),open=!!folder&&!trashOpen;
-  $("refresh-folder").hidden=!open;$("refresh-folder").disabled=busy;
   $("new-button").hidden=!open||!client?.canCreateFolder(space?.id,folder.id);
   $("view-toggle").hidden=selecting;$("folder-count").hidden=false;
-  if(selecting)$("refresh-folder").hidden=true;
   for(const id of ["new-button","new-folder-name","create-folder"])$(id).disabled=busy;
   if(selecting)$("new-button").disabled=true;
 }
@@ -367,7 +365,7 @@ function controls() {
   const pending=uploadControls(),locked=busy||pending;
   workspaceControls();subtreeControls();navigationControls(locked);
   $("folder-crumbs").querySelectorAll("button").forEach(button=>button.disabled=locked);
-  if(pending)for(const id of ["refresh-folder","new-button","subtree-run"])$(id).disabled=true;
+  if(pending)for(const id of ["new-button","subtree-run"])$(id).disabled=true;
   manageControls(locked);selectionControls(locked);
   difference.controls(locked);details.controls(!!client&&!trashOpen&&!settings.on()&&!difference.on()&&!!(space||collection)&&!!stackOrList(),locked);
   guide.look();
@@ -807,7 +805,7 @@ async function showFolder() {
   const selected=space,folder=stack.at(-1),before=views.get(at?.view);
   const same=before&&!before.trash&&before.space?.id===selected.id&&before.stack.length===stack.length&&before.stack.at(-1)?.id===folder.id&&pairKey(before.pair)===pairKey(pair.snapshot());
   const done=await load(folder.name,async c=>{
-    const records=await c.listChildren(selected.id,folder.id);
+    const kept=keepMark(c,selected.id,folder.id),records=await c.listChildren(selected.id,folder.id);await kept;
     // Read again: what happened here may have changed the other side as well.
     if(pair.on()&&(same||!pair.rest.inventory))await readRest(c);
     return records;
@@ -817,12 +815,59 @@ async function showFolder() {
   return done;
 }
 
+// What is open keeps itself up to date: when the page is looked at again, when the network
+// is back, and once a minute. A mark of the folder tells if anything changed in it. Only
+// then it is read again, and nothing jumps or loses what is typed, chosen or focused.
+const FRESH=60000;
+// The mark of each open folder from when it was read.
+const marks=new Map();let freshening=false;
+const keepMark=(c,spaceId,id)=>{marks.delete(id);return c.folderMark(spaceId,id).then(mark=>{if(client===c)marks.set(id,mark);},()=>{});};
+const settled=()=>!!client&&!!space&&!!stack.length&&!collection&&!trashOpen&&!document.hidden&&!settings.on()&&!busy&&!pendingUpload()&&!selecting&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!guide.isOpen();
+async function freshen(){
+  if(freshening||!settled())return;
+  const active=client,view=generation,mine=space,folder=stack.at(-1),beside=pair.on()?pair.rest:null;
+  const same=()=>client===active&&generation===view&&stack.at(-1)===folder&&settled();
+  freshening=true;
+  try{
+    const now=new Map([[folder.id,await active.folderMark(mine.id,folder.id)]]);
+    if(beside)now.set(beside.stack.at(-1).id,await active.folderMark(beside.space.id,beside.stack.at(-1).id));
+    if(!same())return;
+    for(const id of marks.keys())if(!now.has(id))marks.delete(id);
+    const changed=[...now].some(([id,mark])=>marks.has(id)&&marks.get(id)!==mark);
+    for(const [id,mark] of now)if(!marks.has(id))marks.set(id,mark);
+    if(!changed)return;
+    // Buttons are locked for a moment, and a locked one loses the focus.
+    const at=document.activeElement,held=[...openings.keys(),...lines.keys()].find(id=>lines.get(id)?.contains(at)),part=held?[...lines.get(held).querySelectorAll("button,a,input")].indexOf(at):-1;
+    busy=true;controls();
+    try{
+      const records=await active.listChildren(mine.id,folder.id);if(client!==active||generation!==view)return;
+      if(pair.on())await readRest(active);
+      if(client!==active||generation!==view)return;
+      const page=scrollY,frame=$("file-panel").scrollTop;
+      inventory=records;repaint();if(pair.on())pair.showRest();
+      for(const [id,mark] of now)marks.set(id,mark);
+      scrollTo(0,page);$("file-panel").scrollTop=frame;
+    }finally{
+      if(client===active&&generation===view){
+        busy=false;controls();
+        if(document.activeElement===document.body){if(!held)at.focus?.({preventScroll:true});else lines.get(held)?.querySelectorAll("button,a,input")[part]?.focus({preventScroll:true});}
+      }
+    }
+  }catch(error){
+    // Whoever works on finds out by that. A folder that is gone is said when it is opened.
+    if(error.code==="session"&&client===active)endSession();
+  }finally{freshening=false;}
+}
+document.addEventListener("visibilitychange",()=>{freshen();});
+for(const name of ["focus","online"])addEventListener(name,()=>{freshen();});
+setInterval(freshen,FRESH);
+
 // Two folders side by side. What is open here is the active side.
 let lastPair=null;
 const ownSpace=s=>s.id===home?.id?home:s;
 async function readRest(c){
   const {rest}=pair;
-  try{rest.inventory=await c.listBeside(rest.space.id,rest.stack.at(-1).id);}
+  try{const kept=keepMark(c,rest.space.id,rest.stack.at(-1).id);rest.inventory=await c.listBeside(rest.space.id,rest.stack.at(-1).id);await kept;}
   catch(error){
     if(error.code==="session")throw error;
     // It may be gone. The top of the same place takes its room.
@@ -1501,7 +1546,6 @@ async function useTrash(progress,action=null){
   if(refreshSoon)refreshQuota();
 }
 $("open-trash").addEventListener("click",()=>useTrash("Reading the trash…"));
-$("refresh-folder").addEventListener("click",()=>showFolder());
 $("folder-create-form").addEventListener("submit",async event=>{
   event.preventDefault();
   const folder=stack.at(-1);
@@ -1715,7 +1759,7 @@ $("upload-check").addEventListener("click",async()=>{
   batch=null;controls();
   if(await showFolder()&&client===active){
     renderBatch();uploadControls();
-    status("Folder refreshed. If the file is listed, it arrived; otherwise upload it again.");
+    status("The folder was read again. If the file is listed, it arrived; otherwise upload it again.");
   }
 });
 // Ask before leaving while an upload can still be finished.
