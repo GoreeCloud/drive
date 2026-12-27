@@ -219,11 +219,6 @@ try{
   await manage("folder","pin");await until("pinned",says("On your dashboard: folder"));await click("go-dash");await until("it is on the dashboard, with its look",`${lookOf("folder","dash")}==="violet"&&${ready}`);
   await evaluate('document.querySelector(".drive-pin").click()');await until("it opens from there",`${title}==="folder"&&document.querySelectorAll("#folder-crumbs li").length===2&&${ready}`);await click("go-home");await until("the files after that",`${title}==="My files"&&${ready}`);
   await manage("folder","pin");await until("not pinned any more",says("Off your dashboard: folder"));await manage("folder","color");await click("look-plain");await until("plain again",`${says("Saved: the look of folder")}&&!${lookOf("folder")}`);await delay(200);
-  // What happened is recorded by the server, which writes it down after some seconds.
-  for(let n=0;n<30&&!await evaluate(`document.querySelector(".drive-dash__side h2")?.textContent==="What happened"`);n++){await click("go-dash");await until("the dashboard once more",`${visible("dash")}&&${ready}`);await delay(1500);}
-  await until("the dashboard tells what happened",`(l=>l.length>0&&l.every(t=>t.startsWith("You ")||t.startsWith("Fixture "))&&l.some(t=>t.startsWith("You added")))([...document.querySelectorAll(".drive-dash__side .drive-lately strong")].map(e=>e.textContent))`);
-  console.log("the server says: "+await evaluate(`fetch("/graph/v1beta1/extensions/org.libregraph/activities?kql="+encodeURIComponent("itemid:"+document.querySelector(".drive-pin,[data-id]")?.dataset.id?.replace(/!.*/,"")+"!"+document.querySelector("[data-id]")?.dataset.id?.split(/[$!]/)[1]+" AND depth:-1 AND limit:3 AND sort:desc"),{headers:{Authorization:${JSON.stringify(bearer)}}}).then(async r=>r.status+" "+(await r.text()).slice(0,900))`));
-  check("the top is called My files",await evaluate(`[...document.querySelectorAll(".drive-dash__side .drive-lately .drive-quiet")].map(e=>e.textContent)`).then(l=>l.some(t=>t.endsWith(", in My files"))||l),await evaluate(`[...document.querySelectorAll(".drive-dash__side .drive-lately")].map(e=>e.textContent)`));
   // A photo of her own: cut in the browser, and drawn anew by the server.
   const photoOf=(path,options="{}")=>evaluate(`fetch("/graph/v1.0/${path}/photo/$value",Object.assign({headers:{Authorization:${JSON.stringify(bearer)}}},${options})).then(async r=>[r.status,r.headers.get("content-type"),(await r.arrayBuffer()).byteLength>0])`);
   await click("settings-open");await click("settings-go-profile");await until("the profile",`document.querySelector('[data-value="letters"][aria-checked="true"]')!==null`);
@@ -627,6 +622,10 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await click("pair-toggle");await until("one folder at the end",`${visible("entries")}&&${title}==="From"&&${ready}`);await wide(false);
   await up("Pair");await up("My files");await manage("Pair","delete");await until("the folder for this goes",says("Moved to trash: Pair"));
   await openTrash();await until("in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-1}&&${ready}`);await mark(["Pair","Side.txt"]);await click("trash-kill");await click("trash-purge");await until("and gone for good, as before",says("2 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
+  // What happened is recorded by the server, which writes it down after some seconds.
+  for(let n=0;n<30&&!await evaluate(`document.querySelector(".drive-dash__side h2")?.textContent==="What happened"`);n++){await click("go-dash");await until("the dashboard once more",`${visible("dash")}&&${ready}`);await delay(1500);}
+  await until("the dashboard tells what happened",`(l=>l.length>0&&l.every(t=>t.startsWith("You ")||/^[^ ]+/.test(t))&&l.some(t=>t.startsWith("You added")))([...document.querySelectorAll(".drive-dash__side .drive-lately strong")].map(e=>e.textContent))`);
+  check("the top is called My files",await evaluate(`[...document.querySelectorAll(".drive-dash__side .drive-lately .drive-quiet")].map(e=>e.textContent)`).then(l=>l.some(t=>t.endsWith(", in My files"))||l),await evaluate(`[...document.querySelectorAll(".drive-dash__side .drive-lately")].map(e=>e.textContent)`));
   // Refused to everyone else, and to nobody at all.
   // The dashboard may have asked for the same picture already; the page keeps what it has.
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");

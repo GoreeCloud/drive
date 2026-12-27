@@ -1622,7 +1622,8 @@ function askForever(title,names,run){forever=run;$("trash-question").textContent
 function closeForever(){forever=null;closeDialog("trash-confirm");}
 $("trash-keep").addEventListener("click",()=>{if(!busy)closeForever();});
 $("trash-purge").addEventListener("click",()=>{if(busy||!forever)return;const run=forever;closeForever();run();});
-$("trash-confirm").addEventListener("close",()=>{forever=null;});
+// The event of an earlier closing may arrive when the next question is already open.
+$("trash-confirm").addEventListener("close",()=>{if(!$("trash-confirm").open)forever=null;});
 
 $("folder-create-form").addEventListener("submit",async event=>{
   event.preventDefault();
