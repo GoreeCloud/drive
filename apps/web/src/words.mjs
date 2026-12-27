@@ -24,7 +24,8 @@ export const PROBLEMS=[
   ["A change is reported as interrupted when the network changes at that moment","Drive never sends a change twice by itself. Look into the folder, and repeat the change if it did not happen."],
 ];
 export const NEWS=[
-  ["Dashboard","Drive opens with what you worked on last and the folders you pin. They are on it on every device."],
+  ["Profile","Give Drive a photo of yourself, in the settings. Others see it when you share something."],
+  ["Dashboard","Drive opens with what you worked on last, the folders you pin, and what happened. The pinned folders are on it on every device."],
   ["Search bar","It is always at the top. Sort and Filter are inside it, with more ways to sort, groups, and an order of its own for a folder."],
   ["Colors and signs for folders","Kept on the server, so everybody who can open the folder sees them."],
   ["Trash in the settings","What you deleted is under Settings, Trash. You can still bring it back or delete it forever."],

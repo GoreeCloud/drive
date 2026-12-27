@@ -130,7 +130,7 @@ before the start; this keeps the internal secrets and replaces `proxy.yaml`:
     docker compose up -d web
 
 Not selected and therefore unavailable: public links, guests, federation,
-app tokens, notifications by mail, activity feeds and server-sent
+app tokens, notifications by mail and server-sent
 events. Selecting more services requires a reviewed change of
 `opencloud/pkg/drivedeploy`, not an environment variable.
 

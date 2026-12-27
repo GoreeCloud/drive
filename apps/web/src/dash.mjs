@@ -33,7 +33,12 @@ export function createDash({$,host}){
   }
   const pinned=record=>{const b=opens(make("button","drive-pin"),record);b.append(typeIcon("folder",host.look(record)),words(record.name,record.size===null?"Folder":formatSize(record.size)));return b;};
   const lately=record=>{const li=make("li"),b=opens(make("button","drive-lately"),record),where=host.where(record);b.append(typeIcon(fileType(record)),words(record.name,large(dayText(record.modified))+(where?", in "+where:"")));li.append(b);return li;};
-  function show({cards,folders,recent}){
+  function happen(e){
+    const li=make("li"),b=make(e.item?"button":"div","drive-lately"),face=make("span","drive-face drive-lately__face");host.face(face,e.who);b.append(face,words(e.text,large(dayText(e.at))+(e.folder?", in "+e.folder:"")));
+    if(e.item){b.type="button";b.addEventListener("click",()=>{$("happened-dialog").close();setTimeout(()=>host.open({...e.item,kind:"any"}));});}
+    li.append(b);return li;
+  }
+  function show({cards,folders,recent,lines=[]}){
     pins=folders;const main=make("div","drive-dash__main"),nodes=[];
     if(cards.length){const row=make("div","drive-cards");row.append(...cards.map(card));nodes.push(part("cards",head("Pick up where you left off"),row));}
     else nodes.push(part("cards",head("Welcome to your Drive"),make("p","drive-quiet","The files you add and open show up here.")));
@@ -41,7 +46,10 @@ export function createDash({$,host}){
     nodes.push(part("pins",head("Pinned folders",folders.length?"Choose folders":"",()=>choose()),folders.length?row:(()=>{const b=make("button","drive-dash__first","Choose the folders you use most");b.type="button";b.addEventListener("click",()=>choose());return b;})()));
     const start=make("div","drive-starts");start.append(...NEW.map(([act,icon,text])=>{const b=make("button");b.type="button";b.dataset.act=act;b.innerHTML=glyph(icon,24);b.append(text);b.addEventListener("click",()=>host.start(act));return b;}));nodes.push(part("new",head("Start something new"),start));
     main.append(...nodes);root.replaceChildren(main);
-    if(recent.length){const side=make("aside","drive-dash__side"),list=make("ul");side.setAttribute("aria-label","Changed lately");list.append(...recent.map(lately));side.append(head("Changed lately","See all",()=>host.goto("go-recent")),list);root.append(side);}
+    if(lines.length){
+      const side=make("aside","drive-dash__side"),list=make("ul");side.setAttribute("aria-label","What happened");list.append(...lines.slice(0,6).map(happen));
+      side.append(head("What happened",lines.length>6?"See all":"",()=>{$("happened-list").replaceChildren(...lines.map(happen));host.openDialog("happened-dialog");$("happened-title").focus();}),list);root.append(side);
+    }else if(recent.length){const side=make("aside","drive-dash__side"),list=make("ul");side.setAttribute("aria-label","Changed lately");list.append(...recent.map(lately));side.append(head("Changed lately","See all",()=>host.goto("go-recent")),list);root.append(side);}
   }
   // Which folders are pinned. Folders deeper inside are pinned from their own menu.
   async function choose(){

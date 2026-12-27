@@ -16,7 +16,8 @@ import {MAX_FILES,createBatch,remaining,stopBatch,describe,summarize,runBatch} f
 import {discoverSignIn,beginSignIn,completeSignIn,renewSession,signOutUrl,isSignInResponse,rememberSession,takeSession} from "./signin.mjs";
 import {fileType,knownEnd,typeLabel,typeIcon,fillIcons,glyph,shortDate,previewKind} from "./icons.mjs";
 import {createPictures,hasPicture} from "./pictures.mjs";
-import {createDetails} from "./details.mjs";
+import {createDetails,initials,tone} from "./details.mjs";
+import {tellHappened} from "./happened.mjs";
 import {createPair} from "./pair.mjs";
 import {createCompareView} from "./compare-view.mjs";
 import {createRenamer} from "./rename.mjs";
@@ -91,7 +92,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","happened-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","sort-menu","filter-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -273,7 +274,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   uploadController?.abort();uploadController=null;$("upload-file").value="";$("upload-folder").value="";
   if(hadUpload){message+=" An unfinished upload was stopped; check the folder before trying again.";quiet=false;}
 
-  clearDownload();clearSubtree();looks.clear();people=null;pins=null;recents=[];dash.clear();photos.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
+  clearDownload();clearSubtree();looks.clear();people=null;pins=null;recents=[];told=[];dash.clear();photos.clear();pictures.clear();starChanges=new Map();gone=new Map();collection=null;dropSelection();inventory=[];renderEntry=null;resetFilters();clearListingSummary();
   clearTimeout(renewal);renewal=null;account=null;stale=false;closeForever();closeDialog("folder-dialog");closeDialog("pins-dialog");
   for(const id of MENUS)if($(id).matches(":popover-open"))$(id).hidePopover();
   difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();finder.reset();settings.reset();closeDialog("trash-ask");closeDialog("report-dialog");
@@ -1530,22 +1531,23 @@ $("look-form").addEventListener("submit",event=>{event.preventDefault();if(choos
 $("look-plain").addEventListener("click",()=>{if(choosing)saveLook({...choosing,color:PLAIN,sign:""});});
 
 // The dashboard
-let pins=null,recents=[];
+let pins=null,recents=[],told=[];
 const orNothing=async run=>{try{return await run();}catch(error){if(error.code==="session")throw error;return null;}};
 async function readDash(c){
   recents=(await c.listRecent()).filter(r=>!gone.has(r.id));
   const before=[...opened.all()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id])=>id).filter(id=>!recents.some(r=>r.id===id));
-  const [more,folders]=await Promise.all([orNothing(()=>c.readItems(before)),orNothing(async()=>{const ids=await c.readPins(home.id);return {ids,list:(await c.readItems(ids)).filter(r=>r.kind==="folder")};})]);
+  const [more,folders,happened]=await Promise.all([orNothing(()=>c.readItems(before)),orNothing(async()=>{const ids=await c.readPins(home.id);return {ids,list:(await c.readItems(ids)).filter(r=>r.kind==="folder")};}),orNothing(async()=>{const [list,me]=await Promise.all([c.happened(home.id,AbortSignal.timeout(8000)),c.whoAmI()]);return tellHappened(list,me,home.name);})]);
+  told=happened??[];
   if(folders){pins=folders.ids;takeLooks(await orNothing(()=>c.looksOf(folders.list.map(r=>r.id))));}
   return [...recents,...(more??[]).filter(r=>r.kind==="file"&&!gone.has(r.id)),...(folders?.list??[])];
 }
 function dashData(){
   const files=inventory.filter(r=>r.kind==="file"),cards=pickUp(files,opened.all()),there=new Set(cards.map(c=>c.record.id));
-  return {cards,folders:inventory.filter(r=>r.kind==="folder"),recent:recents.filter(r=>!there.has(r.id)).slice(0,5)};
+  return {cards,folders:inventory.filter(r=>r.kind==="folder"),recent:recents.filter(r=>!there.has(r.id)).slice(0,5),lines:told};
 }
 const dash=createDash({$,host:{
   open(record){if(busy)return;if(record.kind==="file"&&client.canDownload(spaceOf(record),record.id))selectDownload(record);else openLink(record.id,"Opening…");},
-  menu(button,record,event){openMenu(button,record,()=>openLink(record.id,"Opening…"),event);},look:record=>lookOf(looks,record),picture:(node,record,size,show)=>pictures.add(node,record,size,show),
+  menu(button,record,event){openMenu(button,record,()=>openLink(record.id,"Opening…"),event);},face(node,{id,name}){node.textContent=initials(name);node.dataset.tone=String(tone(id||name));node.setAttribute("aria-hidden","true");photos.wear(node,id);},look:record=>lookOf(looks,record),picture:(node,record,size,show)=>pictures.add(node,record,size,show),
   start:startNew,goto:id=>$(id).click(),where:record=>record.path?.at(-1)??spaceLabel(spaceNamed(record.space)),openDialog,
   async topFolders(){const active=client,own=home,[list]=await Promise.all([active.topFolders(own.id),folderLooks(active,own.id,own.root)]);return client===active?list.map(r=>({...r,space:own.id})):[];},
   async savePins(ids){const active=client;await active.setPins(home.id,ids);if(client!==active)return;pins=ids;setTimeout(()=>{if(collection==="dashboard")showCollection("dashboard");});},

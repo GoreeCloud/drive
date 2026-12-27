@@ -8,6 +8,7 @@ import {createCopier,placeFor} from "./copy.mjs";
 import {compareFolders} from "./compare.mjs";
 import {MAX_FOUND} from "./find.mjs";
 import {MAX_PHOTO} from "./photo.mjs";
+import {MAX_HAPPENED,readHappened} from "./happened.mjs";
 import {LOOK_QUERY,PIN_QUERY,changeBody,parseLooks,parsePins,writePins,writeLook} from "./looks.mjs";
 import {createSharing} from "./sharing.mjs";
 import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
@@ -897,6 +898,15 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       const {response,requestSignal}=await requestResponse("/dav/spaces/"+encodeURIComponent(itemId)+"?preview=1&x="+Number(width)+"&y="+Number(height)+"&processor=thumbnail",signal,true);
       return readPicture(response,requestSignal);
     },
+    // What happened in the own space, newest first.
+    async happened(spaceId,signal){
+      ownSpace(spaceId);
+      const r=await uploadRequest("/graph/v1beta1/extensions/org.libregraph/activities?kql="+encodeURIComponent("itemid:"+spaceId+" AND depth:-1 AND limit:"+MAX_HAPPENED+" AND sort:desc"),{method:"GET",signal,auth:true,headers:{"Accept-Language":"en"}});
+      if(r.status!==200){try{await r.body?.cancel();}catch{}fail([403,404].includes(r.status)?"denied":"network","What happened could not be read.");}
+      return readHappened((await readJSON(r)).body);
+    },
+    // The own identity, to tell "you" from others.
+    whoAmI:signal=>sharing.whoAmI(signal),
     // The photo of a person, or null. "me" is this person. It gets in the way of nothing.
     async photoOf(id,signal){
       if(id!=="me"&&!/^[0-9a-f-]{36}$/.test(id))return null;

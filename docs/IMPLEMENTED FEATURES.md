@@ -21,7 +21,7 @@ client in Chromium with made-up accounts and files.
 | Feature | Limits | Evidence |
 | --- | --- | --- |
 | Sign-in at the operator's identity provider; tokens stay in memory | Needs a provider with OpenID Connect discovery | Rehearsal, unit tests |
-| **Dashboard** with the last files and pinned folders, first in the bar and shown at the start | 24 folders of the own files. When a file was opened is known only in one browser | Rehearsal, unit tests, Chromium |
+| **Dashboard** with the last files, pinned folders and what happened, first in the bar and shown at the start | 24 folders of the own files. When a file was opened is known only in one browser | Rehearsal, unit tests, Chromium |
 | Folders, list and tiles, path, Back button | 5,000 items per folder | Rehearsal, Chromium and Firefox |
 | **Sorting** in seven ways, groups by kind or date, an order for a single folder, and filters, inside the search bar | Kept in one browser | Unit tests, Chromium |
 | Upload of files and whole folders, with pause and resume | 2 GiB per file, 2,000 files at once. The page has to stay open | Rehearsal, with real interruptions |
@@ -40,6 +40,7 @@ client in Chromium with made-up accounts and files.
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
 | Stars kept for each person, **Starred** and **Recent** pages | 500 starred items, 100 recent files | Rehearsal |
 | **Settings**: files and folders, trash, AI, support and about | Kept in one browser. No AI features yet. A report is saved as a file, not sent | Rehearsal, unit tests, Chromium |
+| **Profile** with a photo of one's own, cut to fit | JPEG, PNG and what the browser can read. The photo of GoreeCloud Identity cannot be used yet | Rehearsal with two people, unit tests, Chromium |
 | **Search window** (Ctrl+K) for all of Drive and what others share, by words, type, date and folder; searches can be kept | Names only, not what is written in files. 100 results. Kept in one browser | Rehearsal with two people, unit tests, Chromium |
 | Search in the open folder and below it | File names only; 32 folders, 100 matches | Rehearsal, unit tests |
 | **Colors and signs for folders**, kept on the server and seen by everybody who can open the folder | Nine colors, 23 signs. Not in the Android app yet | Rehearsal with two people, unit tests, Chromium |

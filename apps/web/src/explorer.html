@@ -278,6 +278,10 @@
 <div id="pins-list" class="drive-pinning__list"></div><p id="pins-problem" class="gc-field__error" role="alert"></p>
 <div class="gc-dialog__actions drive-sheet__actions"><button class="gc-button gc-button--secondary gc-button--round" type="button" data-close>Cancel</button><button id="pins-save" class="gc-button gc-button--round" type="submit">Save</button></div></form>
 </dialog>
+<dialog id="happened-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-sheet drive-pinning" aria-labelledby="happened-title">
+<h2 id="happened-title" tabindex="-1">What happened</h2><ul id="happened-list" class="drive-pinning__list"></ul>
+<div class="gc-dialog__actions drive-sheet__actions"><button class="gc-button gc-button--secondary gc-button--round" type="button" data-close>Close</button></div>
+</dialog>
 <dialog id="photo-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-sheet drive-cut" aria-labelledby="photo-title" aria-describedby="photo-note">
 <form id="photo-form"><h2 id="photo-title">Cut your photo to fit</h2><p id="photo-note" class="drive-quiet">Move it with a finger, the mouse or the arrow keys. The place where it was taken and other hidden details are left out.</p>
 <canvas id="photo-canvas" tabindex="0" role="img" aria-label="Your photo as others will see it"></canvas>

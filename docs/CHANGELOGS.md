@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 27, 2026 | **What happened** on the dashboard, and a **profile page** with a photo of one's own. The server records activities now and draws every photo anew, so nothing hidden in it is kept. |
 | December 27, 2026 | **Dashboard, search bar and folder looks** in the web app. Drive opens with the last files and the pinned folders. The search bar is always at the top, with Sort and Filter inside it; there are more ways to sort, groups, and an order for a single folder. Folders have colors and signs that the server keeps. The trash is a page of the settings. |
 | December 27, 2026 | Server and web image: packages with repaired security problems, golang.org/x/net 0.64.0 with the versions it needs, and current OpenSSL and BusyBox in the web image. Nothing changes for people. |
 | December 27, 2026 | The web app has no Refresh button any more. An open folder keeps itself up to date: when you come back to the page, when the network is back, and once a minute. Nothing jumps, and filters and focus stay. |
@@ -74,4 +75,5 @@ noted. Details are in the linked documents and in the pull requests.
 | Date | Action |
 | --- | --- |
 | December 22, 2026 | `deploy/backend/compose.yaml` has new settings for previews. The backend refuses to start without them. |
+| December 27, 2026 | The route table has to be created again (`init routes`) for what happened. Without it the dashboard shows the files changed last instead. |
 | December 22, 2026 | The route table has to be created again (`init routes`) for uploads. See the [deployment guide](../deploy/backend/README.md). |
