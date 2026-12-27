@@ -629,11 +629,16 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await until("the dashboard tells what happened",`(l=>l.length>0&&l.some(t=>t.startsWith("You added")))([...document.querySelectorAll(".drive-dash__side .drive-lately strong")].map(e=>e.textContent))`);
   await evaluate('document.querySelector(".drive-dash__side .drive-dash__more")?.click()');await until("the whole list, where the top is called My files",'(l=>l.length>6&&l.some(t=>t.endsWith(", in My files"))&&!l.some(t=>t.endsWith(", in Fixture Alice")))([...document.querySelectorAll("#happened-list .drive-quiet")].map(e=>e.textContent))');await evaluate('document.getElementById("happened-dialog").close()');await delay(200);
   // The server counts the files; the month was noted when Drive was opened.
+  check("two files with the same content",(await evaluate(`(async()=>{
+    const headers={Authorization:${JSON.stringify(bearer)}},home=(await (await fetch("/graph/v1.0/me/drives",{headers})).json()).value.find(d=>d.driveType==="personal"),sent=[];
+    for(const name of ["Same A.txt","Same B.txt"])sent.push((await fetch("/dav/spaces/"+encodeURIComponent(home.root.id)+"/"+name,{method:"PUT",headers,body:"the same in both"})).status);return sent.join();
+  })()`))==="201,201");
   await click("settings-open");await click("settings-go-analytics");await until("the files are counted",`/in [\\d,]+ files and [\\d,]+ folders?$/.test([...document.querySelectorAll(".drive-count__sum > *")].map(e=>e.textContent).join(" "))`,60);
   check("kinds, the largest files and this month are shown",await evaluate('document.querySelectorAll(".drive-count__kinds tr").length>1&&document.querySelectorAll(".drive-count__files > li").length===5&&[...document.querySelectorAll(".drive-count__plot li")].map(e=>e.tabIndex).join().endsWith("-1,0")'));
   const sums=await evaluate(`fetch("/graph/v1beta1/me/drive/analytics",{headers:{Authorization:${JSON.stringify(bearer)}}}).then(r=>r.json())`);
   check("the numbers belong together",sums.state==="done"&&!sums.incomplete&&sums.files>9&&sums.ends.reduce((n,e)=>n+e.files,0)===sums.files&&sums.ends.reduce((n,e)=>n+e.bytes,0)===sums.bytes&&sums.largest.every((f,i,l)=>!i||l[i-1].size>=f.size),sums.files);
-  check("files with the same content are found",sums.repeated>0&&sums.groups[0].copies>1&&sums.groups[0].items.every(f=>f.size===sums.groups[0].size));
+  check("files with the same content are found",sums.groups.some(g=>g.copies===2&&g.size===16&&g.items.map(f=>f.name).join()==="Same A.txt,Same B.txt"),sums.repeated);
+  await click("settings-repeated");await until("they are shown",'[...document.querySelectorAll(".drive-count__file strong")].map(e=>e.textContent).join().includes("Same A.txt,Same B.txt")');
   check("nobody else can ask",await evaluate('fetch("/graph/v1beta1/me/drive/analytics").then(r=>r.status)')===401);
   await click("settings-open");await until("the files after counting",`!${visible("settings")}&&${ready}`);
   // Refused to everyone else, and to nobody at all.

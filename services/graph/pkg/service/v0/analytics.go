@@ -35,6 +35,9 @@ const (
 	analyticsTwice    = 100
 	analyticsCopies   = 20
 	analyticsEnds     = 300
+
+	// The only property that counting needs besides the usual facts.
+	checksumsKey = "http://owncloud.org/ns/checksums"
 )
 
 type (
@@ -215,7 +218,7 @@ func countFiles(ctx context.Context, client gateway.GatewayAPIClient, root *prov
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		res, err := client.ListContainer(ctx, &provider.ListContainerRequest{Ref: &provider.Reference{ResourceId: here.id, Path: "."}})
+		res, err := client.ListContainer(ctx, &provider.ListContainerRequest{Ref: &provider.Reference{ResourceId: here.id, Path: "."}, ArbitraryMetadataKeys: []string{checksumsKey}})
 		if err != nil || res.GetStatus().GetCode() != rpc.Code_CODE_OK {
 			if here.path == "" {
 				return nil, errors.Join(errors.New("could not read the top folder"), err)

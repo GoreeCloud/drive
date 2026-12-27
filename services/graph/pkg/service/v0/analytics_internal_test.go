@@ -46,6 +46,9 @@ func (t *tree) Stat(ctx context.Context, _ *provider.StatRequest, _ ...grpc.Call
 }
 
 func (t *tree) ListContainer(ctx context.Context, in *provider.ListContainerRequest, _ ...grpc.CallOption) (*provider.ListContainerResponse, error) {
+	if keys := in.GetArbitraryMetadataKeys(); len(keys) != 1 || keys[0] != checksumsKey {
+		return nil, errors.New("the checksums are not asked for")
+	}
 	if t.block != nil {
 		<-t.block
 	}
