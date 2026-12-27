@@ -613,7 +613,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await up("Pair");await up("My files");await manage("Pair","delete");await until("the folder for this goes",says("Moved to trash: Pair"));
   await openTrash();await until("in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-1}&&${ready}`);await mark(["Pair","Side.txt"]);await click("trash-kill");await click("trash-purge");await until("and gone for good, as before",says("2 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
   // Refused to everyone else, and to nobody at all.
-  asked=null;
+  // The dashboard may have asked for the same picture already; the page keeps what it has.
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");
   await until("the tiles are open",`${title}==="Many"&&(${entries}).length===9&&${ready}`);await look();
   for(let n=0;n<100&&!asked;n++)await new Promise(r=>setTimeout(r,100));
@@ -634,7 +634,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   // The provider still knows him, so a reload does not ask for a tap in Drive.
   await cdp("Page.reload");
   await until("a reload leads back to the provider",`location.origin==="${provider}"&&!!document.querySelector('button[value="bob"]')`);
-  await evaluate(`document.querySelector('button[value="bob"]').click()`);
+  await evaluate(`document.querySelector('button[value="bob"]').click()`);await toFiles("bob again");
   await until("bob is back in his files",`${title}==="My files"&&${ready}`);
   await click("go-starred");
   await until("bob has no stars",`${title}==="Starred"&&(${entries}).length===0&&${visible("folder-empty")}&&${ready}`);
