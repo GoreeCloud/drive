@@ -17,5 +17,5 @@ test("what is not known or not complete is left out, and names stay text",()=>{
 });
 test("only the own space is asked about, in English",async()=>{
   const calls=[],client=createGraphClient({origin:"https://drive.example.test",token:"fixture.test-token",accountWrites:true,fetcher:async(url,o)=>{calls.push([decodeURIComponent(new URL(url).search),o.headers["Accept-Language"]]);return new Response(JSON.stringify(url.endsWith("/me/drives")?{value:[{id:"s$a",name:"Me",driveType:"personal",root:{id:"s$a"}},{id:"s$t",name:"T",driveType:"project",root:{id:"s$t"}}]}:{value:[act(ADDED,0,"a")]}),{headers:{"Content-Type":"application/json"}});}});
-  await client.listSpaces();assert.equal((await client.happened("s$a")).length,1);assert.deepEqual(calls.at(-1),["?kql=itemid:s$a AND depth:-1 AND limit:"+MAX_HAPPENED+" AND sort:desc","en"]);await assert.rejects(client.happened("s$t"),{code:"denied"});
+  await client.listSpaces();assert.equal((await client.happened("s$a")).length,1);assert.deepEqual(calls.at(-1),["?kql=itemid:s$a!a AND depth:-1 AND limit:"+MAX_HAPPENED+" AND sort:desc","en"]);await assert.rejects(client.happened("s$t"),{code:"denied"});
 });

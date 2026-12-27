@@ -901,7 +901,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     // What happened in the own space, newest first.
     async happened(spaceId,signal){
       ownSpace(spaceId);
-      const r=await uploadRequest("/graph/v1beta1/extensions/org.libregraph/activities?kql="+encodeURIComponent("itemid:"+spaceId+" AND depth:-1 AND limit:"+MAX_HAPPENED+" AND sort:desc"),{method:"GET",signal,auth:true,headers:{"Accept-Language":"en"}});
+      const r=await uploadRequest("/graph/v1beta1/extensions/org.libregraph/activities?kql="+encodeURIComponent("itemid:"+spaceId+"!"+spaceId.split("$")[1]+" AND depth:-1 AND limit:"+MAX_HAPPENED+" AND sort:desc"),{method:"GET",signal,auth:true,headers:{"Accept-Language":"en"}});
       if(r.status!==200){try{await r.body?.cancel();}catch{}fail([403,404].includes(r.status)?"denied":"network","What happened could not be read.");}
       return readHappened((await readJSON(r)).body);
     },
