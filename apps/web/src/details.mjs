@@ -74,7 +74,7 @@ export function createDetails({$,host}){
     $("lens-facts").replaceChildren(...rows);
   }
   function showArt(record){
-    dropPicture();const art=$("lens-art");art.replaceChildren(typeIcon(fileType(record)));art.dataset.folderColor=host.color(record);
+    dropPicture();const art=$("lens-art");art.replaceChildren(typeIcon(fileType(record),host.look(record)));
     if(!hasPicture(record))return;
     const {signal}=run,client=host.client();
     (async()=>{
@@ -116,7 +116,7 @@ export function createDetails({$,host}){
     $("lens-levels").replaceChildren(...found.levels.map((level,i)=>{
       const line=make("li","drive-level"),text=make("span","drive-level__text"),name=make("strong","",level.name),note=make("span","drive-quiet",level.note),who=make("span","drive-faces");
       name.dir=note.dir="auto";line.dataset.depth=String(Math.min(i,5));text.append(name,note);who.append(...level.marks.slice(0,3).map(m=>face(m,host.me())));
-      line.append(typeIcon(level.kind==="folder"?"folder":fileType(record)),text,who);return line;
+      line.append(typeIcon(level.kind==="folder"?"folder":fileType(record),level.id?host.look({kind:"folder",id:level.id}):null),text,who);return line;
     }));
     const members=host.members(found.space);
     $("lens-people").replaceChildren(

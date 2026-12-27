@@ -1,20 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-export const FOLDER_COLORS=Object.freeze(["red","coral","orange","amber","yellow","lime","green","mint","teal","cyan","sky","blue","indigo","purple","pink","slate"]);
-export function setFolderColor(colors,space,record,color){
-  if(!space||record.kind!=="folder"||typeof record.id!=="string"||!record.id)return false;
-  const key=favoriteKey(space,record);
-  if(color===""){colors.delete(key);return true;}
-  if(!FOLDER_COLORS.includes(color)||(!colors.has(key)&&colors.size>=5000))return false;
-  colors.set(key,color);return true;
-}
-export function folderColor(colors,space,record){
-  return space&&record.kind==="folder"?colors.get(favoriteKey(space,record))||"":"";
-}
+import {COLORS,lookOf} from "./looks.mjs";
+import {fileType,typeLabel,extensionOf} from "./kinds.mjs";
 
 const fold=value=>value.normalize("NFC").toLowerCase();
 const compare=(a,b)=>a<b?-1:a>b?1:0;
 const extensions={
-  documents:new Set(["pdf","txt","md","doc","docx","odt","rtf","ppt","pptx","odp","xls","xlsx","ods","csv"]),
+  documents:new Set(["pdf","txt","md","doc","docx","odt","rtf","ppt","pptx","odp","xls","xlsx","ods","csv","gmd","gmdx"]),
   images:new Set(["png","jpg","jpeg","gif","webp","heic","avif","svg","bmp","tiff"]),
   media:new Set(["mp3","wav","flac","ogg","m4a","mp4","mkv","mov","webm","avi"]),
   archives:new Set(["zip","tar","gz","7z","rar","bz2","xz"])
@@ -57,7 +48,7 @@ function parseNameQuery(query){
       if(value.includes('"'))return null;
       if(value.startsWith("color:")){
         field="color";value=value.slice(6);
-        if(value!=="default"&&!FOLDER_COLORS.includes(value))return null;
+        if(value!=="default"&&!COLORS.includes(value))return null;
       }else if(value.startsWith("ext:")){
         field="ext";value=value.slice(4);
         if(!/^[a-z0-9]{1,16}$/.test(value))return null;
@@ -71,10 +62,10 @@ function parseNameQuery(query){
   }
   return terms;
 }
-function matchesTerm(record,term,colors,space){
+function matchesTerm(record,term,looks){
   if(term.field==="color"){
-    if(!space||record.kind!=="folder")return false;
-    return ((folderColor(colors,space,record)||"default")===term.value)!==term.exclude;
+    if(record.kind!=="folder")return false;
+    return ((lookOf(looks,record).color||"default")===term.value)!==term.exclude;
   }
   if(term.field==="ext"){
     if(record.kind!=="file")return false;
@@ -88,26 +79,42 @@ function matchesTerm(record,term,colors,space){
   }
   return fold(record.name).includes(term.value)!==term.exclude;
 }
-export function organize(records,{query="",type="all",sort="name",onlyFavorites=false,favorites=new Set(),space="",colors=new Map(),foldersFirst=true}={}){
+// What a list can be put in order by. "turn" is the other way round.
+export const ORDERS=Object.freeze({name:"Name",changed:"Last changed",opened:"Last opened",size:"Size",kind:"Kind",color:"Folder color",shared:"Shared with most people"});
+export const WAYS=Object.freeze({name:["A to Z","Z to A"],changed:["Newest first","Oldest first"],opened:["Newest first","Oldest first"],size:["Largest first","Smallest first"],kind:["A to Z","Z to A"],color:["",""],shared:["Most first","Fewest first"]});
+export const GROUPS=Object.freeze({off:"Off",kind:"Kind",date:"Date"});
+const KINDS={folders:"Folders",documents:"Documents",images:"Pictures",media:"Sound and video",archives:"Archives",other:"Other"};
+// The group of an item: its place among the groups, and its name.
+export function groupOf(record,group,now=new Date()){
+  if(group==="kind"){const kind=classify(record);return [Object.keys(KINDS).indexOf(kind),KINDS[kind]];}
+  if(group!=="date")return [0,""];
+  if(!record.modified)return [5,"No date"];
+  const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),past=days=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-days).getTime(),at=record.modified;
+  return at>=day?[0,"Today"]:at>=past(1)?[1,"Yesterday"]:at>=past(7)?[2,"The last 7 days"]:at>=past(30)?[3,"The last 30 days"]:[4,"Older"];
+}
+// Newest, largest and most first. What is not known comes last either way.
+const byNumber=(a,b,turn)=>a===null||b===null?(a===b?0:a===null?1:-1):a===b?0:(a>b?-1:1)*(turn?-1:1);
+export function organize(records,{query="",type="all",sort="name",turn=false,group="off",onlyFavorites=false,favorites=new Set(),space="",looks=new Map(),opened=new Map(),people=new Map(),foldersFirst=true,now=new Date()}={}){
   const terms=parseNameQuery(query);
   if(terms===null)return [];
   const filtered=records.filter(r=>matchesType(r,type)&&
-    (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&terms.every(t=>matchesTerm(r,t,colors,space)));
+    (!onlyFavorites||favorites.has(favoriteKey(space,r)))&&terms.every(t=>matchesTerm(r,t,looks)));
+  const colorAt=r=>{const at=COLORS.indexOf(lookOf(looks,r).color);return at<0?COLORS.length:at;};
+  const kindOf=r=>r.kind==="folder"||r.kind==="space"?"":typeLabel(fileType(r))+" "+extensionOf(r.name);
+  const judge={
+    changed:(a,b)=>byNumber(a.modified??null,b.modified??null,turn),
+    opened:(a,b)=>byNumber(opened.get(a.id)??null,opened.get(b.id)??null,turn),
+    size:(a,b)=>byNumber(knownSize(a),knownSize(b),turn),
+    kind:(a,b)=>compare(kindOf(a),kindOf(b))*(turn?-1:1),
+    color:(a,b)=>(colorAt(a)-colorAt(b))*(turn?-1:1),
+    shared:(a,b)=>byNumber(people.get(a.id)??0,people.get(b.id)??0,turn),
+  }[sort];
   return filtered.sort((a,b)=>{
-    const group=Number(classify(b)==="folders")-Number(classify(a)==="folders");
-    if(group&&(foldersFirst||[a,b].some(r=>r.kind==="space")))return group;
-    if(sort==="newest"||sort==="oldest"){
-      const av=a.modified??null,bv=b.modified??null;
-      if(av===null&&bv!==null)return 1;if(bv===null&&av!==null)return -1;
-      if(av!==bv)return (av>bv?-1:1)*(sort==="oldest"?-1:1);
-    }
-    if(sort==="size"||sort==="smallest"){
-      const av=knownSize(a),bv=knownSize(b);
-      if(av==null&&bv!=null)return 1;if(bv==null&&av!=null)return -1;
-      if(av!=null&&bv!=null&&av!==bv)return (av>bv?-1:1)*(sort==="smallest"?-1:1);
-    }
+    const together=groupOf(a,group,now)[0]-groupOf(b,group,now)[0];if(together)return together;
+    const folders=Number(classify(b)==="folders")-Number(classify(a)==="folders");
+    if(folders&&(foldersFirst||[a,b].some(r=>r.kind==="space")))return folders;
     const name=compare(fold(a.name),fold(b.name));
-    return (sort==="reverse"?-name:name)||compare(a.id,b.id);
+    return judge?.(a,b)||(sort==="name"&&turn?-name:name)||compare(a.id,b.id);
   });
 }
 

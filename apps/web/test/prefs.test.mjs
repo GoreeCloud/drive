@@ -10,7 +10,7 @@ import {createGraphClient} from "../src/graph.mjs";
 test("settings keep only what differs from the usual, and take no other value",()=>{
   const box=new Map(),store=()=>({getItem:k=>box.get(k)??null,setItem:(k,v)=>box.set(k,v),removeItem:k=>box.delete(k)}),p=createPrefs(store);
   assert.deepEqual(["space","sort","folders","ends","ask","same"].map(p.get),["roomy","name",true,true,false,"version"]);assert.equal(box.size,0);
-  p.set("sort","newest");p.set("ask",true);assert.deepEqual(JSON.parse(box.get("drive-settings")),{sort:"newest",ask:true});assert.equal(createPrefs(store).get("sort"),"newest");
+  p.set("sort","changed");p.set("ask",true);assert.deepEqual(JSON.parse(box.get("drive-settings")),{sort:"changed",ask:true});assert.equal(createPrefs(store).get("sort"),"changed");
   p.set("sort","name");p.set("ask",false);assert.equal(box.size,0);
   for(const [name,value] of [["sort","random"],["ask","yes"],["__proto__","x"],["other",1]])assert.throws(()=>p.set(name,value));assert.throws(()=>p.get("constructor"));
   for(const broken of ["{","null","[]",'{"sort":"random","ask":1,"space":"compact"}']){box.set("drive-settings",broken);const q=createPrefs(store);assert.equal(q.get("sort"),"name");assert.equal(q.get("ask"),false);assert.equal(q.get("space"),broken.includes("compact")?"compact":"roomy");}
@@ -56,4 +56,9 @@ test("the queue says what became of each file",async()=>{
   assert.equal(summarize(await run(["same"])).text,"Already there, with the same content: same");assert.equal(summarize(await run(["both"])).text,"Uploaded and verified as “both (2)”.");assert.equal(summarize(await run(["a"])).text,"Uploaded and verified: a");
   const some=await run(["a","same","b"]);some.items[2].state="failed";assert.match(summarize(some).text,/^2 of 3 files are in the folder now\. The upload list/);
   const twice=await run(["same","a"]);twice.items[1].how="same";assert.equal(summarize(twice).text,"All 2 files were already there, with the same content.");
+});
+test("an order from before keeps its meaning",()=>{
+  for(const [before,sort,turn] of [["newest","changed",false],["oldest","changed",true],["reverse","name",true],["smallest","size",true],["size","size",false]]){
+    const p=createPrefs(()=>({getItem:()=>JSON.stringify({sort:before,ends:false}),setItem(){},removeItem(){}}));assert.deepEqual([p.get("sort"),p.get("turn"),p.get("ends")],[sort,turn,false],before);
+  }
 });

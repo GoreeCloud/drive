@@ -380,6 +380,8 @@ jobs:
         run: node apps/web/test/find-smoke.mjs
       - name: Check the settings in Chromium
         run: node apps/web/test/settings-smoke.mjs
+      - name: Check the dashboard, sorting and folder looks in Chromium
+        run: node apps/web/test/dash-smoke.mjs
       - name: Require current protected-main UI source
         shell: bash
         run: |

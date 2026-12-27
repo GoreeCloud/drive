@@ -30,7 +30,7 @@ test("dates are short, and missing ones stay empty",()=>{
 });
 test("files can be sorted by date; those without one come last",()=>{
   const list=[["a",1],["b",3],["c"],["d",2]].map(([id,modified])=>({id,name:id,kind:"file",size:1,...(modified?{modified}:{})}));
-  assert.equal(organize(list,{sort:"newest"}).map(r=>r.id).join(""),"bdac");assert.equal(organize(list,{sort:"oldest"}).map(r=>r.id).join(""),"adbc");
+  assert.equal(organize(list,{sort:"changed"}).map(r=>r.id).join(""),"bdac");assert.equal(organize(list,{sort:"changed",turn:true}).map(r=>r.id).join(""),"adbc");
 });
 test("spaces tell whose they are and how full they are; odd values are left out",async()=>{
   const space=(id,more)=>({id,name:id,root:{id},...more});let drives=[space("p",{driveType:"personal",quota:{used:5,total:20}}),space("v",{driveType:"virtual"}),space("x",{driveType:"project",quota:{used:-1,total:3}}),space("u",{quota:{used:7,total:0}})],calls=0;

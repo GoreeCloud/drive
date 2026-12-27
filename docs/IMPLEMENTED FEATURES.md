@@ -21,7 +21,9 @@ client in Chromium with made-up accounts and files.
 | Feature | Limits | Evidence |
 | --- | --- | --- |
 | Sign-in at the operator's identity provider; tokens stay in memory | Needs a provider with OpenID Connect discovery | Rehearsal, unit tests |
-| Folders, list and tiles, sorting, filters, path, Back button | 5,000 items per folder | Rehearsal, Chromium and Firefox |
+| **Dashboard** with the last files and pinned folders, first in the bar and shown at the start | 24 folders of the own files. When a file was opened is known only in one browser | Rehearsal, unit tests, Chromium |
+| Folders, list and tiles, path, Back button | 5,000 items per folder | Rehearsal, Chromium and Firefox |
+| **Sorting** in seven ways, groups by kind or date, an order for a single folder, and filters, inside the search bar | Kept in one browser | Unit tests, Chromium |
 | Upload of files and whole folders, with pause and resume | 2 GiB per file, 2,000 files at once. The page has to stay open | Rehearsal, with real interruptions |
 | Download, compared with the server's checksum | 2 GiB per file | Rehearsal |
 | Download of a folder or several items as one ZIP file | 2 GB, 2,000 files and 2,000 folders together. The page has to stay open | Rehearsal, Chromium and Firefox, unpacked with Python |
@@ -37,10 +39,10 @@ client in Chromium with made-up accounts and files.
 | Viewer for images, audio, video and plain text | 32 MiB; text 64 KiB. No SVG, PDF or office files | Rehearsal |
 | Previews of pictures | JPEG, PNG, GIF, WebP, BMP and TIFF up to 50 MB. No HEIC, PDF or video | Rehearsal |
 | Stars kept for each person, **Starred** and **Recent** pages | 500 starred items, 100 recent files | Rehearsal |
-| **Settings**: files and folders, AI, support and about | Kept in one browser. No AI features yet. A report is saved as a file, not sent | Rehearsal, unit tests, Chromium |
+| **Settings**: files and folders, trash, AI, support and about | Kept in one browser. No AI features yet. A report is saved as a file, not sent | Rehearsal, unit tests, Chromium |
 | **Search window** (Ctrl+K) for all of Drive and what others share, by words, type, date and folder; searches can be kept | Names only, not what is written in files. 100 results. Kept in one browser | Rehearsal with two people, unit tests, Chromium |
 | Search in the open folder and below it | File names only; 32 folders, 100 matches | Rehearsal, unit tests |
-| Folder colors | Until sign-out | Unit and browser tests |
+| **Colors and signs for folders**, kept on the server and seen by everybody who can open the folder | Nine colors, 23 signs. Not in the Android app yet | Rehearsal with two people, unit tests, Chromium |
 
 See [Web interface](WEB-INTERFACE.md), [Workspace](WORKSPACE.md),
 [Clients](CLIENTS.md) and [Organization](ORGANIZATION.md).

@@ -98,8 +98,7 @@ try{
   await until("the page",'document.readyState==="complete"&&document.getElementById("connect-form")?.checkVisibility()');
   await evaluate('document.getElementById("test-writes").checked=true;document.getElementById("access-token").value="fixture.test-token";document.getElementById("connect-form").requestSubmit()');
   const enter=async name=>{await press(name);await until(name,`${text("files-title")}===${JSON.stringify(name)}&&${quiet}`);};
-  await until("the files",`document.querySelector("#entries .drive-open")&&${quiet}`);
-  if(await evaluate(`${text("files-title")}==="Spaces"`))await evaluate('document.querySelector("#entries .drive-open").click()');
+  await until("the dashboard first",'document.getElementById("dash").checkVisibility()&&!document.getElementById("go-home").disabled');await click("go-home");
   await until("my files",`${text("files-title")}==="My files"&&${quiet}`);
   assert.equal(await evaluate(shown("lens")),false);assert.equal(await evaluate(shown("folder-faces")),false);
   await enter("House");await enter("Kitchen renovation");
@@ -152,7 +151,7 @@ try{
   await click("go-recent");await until("recent",`${text("files-title")}==="Recent"&&${quiet}&&${shown("lens-empty")}`);
   await press("Floor plan.pdf");await until("a recent file",`${text("lens-access-title")}==="3 people can open this"`);await click("lens-access");
   assert.equal((await evaluate(levels)).length,3);
-  await click("open-trash");await until("no details in the trash",`!${shown("lens")}&&!${shown("lens-toggle")}`);
+  await click("settings-open");await click("settings-go-trash");await until("no details in the trash",`!${shown("lens")}&&!${shown("lens-toggle")}&&document.getElementById("settings").dataset.page==="trash"`);await delay(300);
   await click("go-home");await until("my files",`${text("files-title")}==="My files"&&${quiet}`);
   await enter2("House");await enter2("Kitchen renovation");
   async function enter2(name){await press(name);await until(name+" shown",`${text("lens-name")}===${JSON.stringify(name)}`);await enter(name);}

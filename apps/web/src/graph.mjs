@@ -7,6 +7,7 @@ import {createManager} from "./manage.mjs";
 import {createCopier,placeFor} from "./copy.mjs";
 import {compareFolders} from "./compare.mjs";
 import {MAX_FOUND} from "./find.mjs";
+import {LOOK_QUERY,PIN_QUERY,changeBody,parseLooks,parsePins,writePins,writeLook} from "./looks.mjs";
 import {createSharing} from "./sharing.mjs";
 import {createVersions,versionPath,VERSION_TAG} from "./versions.mjs";
 import {validateFolderName,folderPath,nameKey,isLocalWriteOrigin} from "./workspace.mjs";
@@ -368,6 +369,15 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     const response=await uploadRequest("/dav/spaces/"+encodeURIComponent(id),{method:"PROPFIND",signal,auth:true,body:CHECKSUM_QUERY,headers:{Depth:"1","Content-Type":"application/xml"}});
     if(response.status!==207||Number(response.headers.get("content-length")??0)>MAX_BODY){try{await response.body?.cancel();}catch{}return new Map();}
     try{return parseChecksums(await response.text());}catch{return new Map();}
+  }
+  // Properties of folders which the server keeps for this app, see looks.mjs.
+  async function property(id,{depth="0",body,change=false,signal}){
+    const response=await uploadRequest("/dav/spaces/"+encodeURIComponent(id),{method:change?"PROPPATCH":"PROPFIND",signal,auth:true,body,again:true,headers:{...(change?{}:{Depth:depth}),"Content-Type":"application/xml"}});
+    if(response.status!==207||Number(response.headers.get("content-length")??0)>MAX_BODY){
+      try{await response.body?.cancel();}catch{}
+      fail([403,404].includes(response.status)?"denied":"network",change?"This could not be saved.":"This could not be read.");
+    }
+    try{return await response.text();}catch{fail("network","The connection was interrupted.");}
   }
   // A large file takes longer to be processed.
   async function processedChecksum(id,size,signal){
@@ -894,6 +904,53 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       // A star that was just set can be taken back from any list.
       starTouched.set(itemId,item);
     });},
+    // The looks of the folders in an open folder, or of single folders. They only read, and
+    // get in the way of no other request.
+    async looksIn(spaceId,itemId,signal){
+      if(!this.knowsFolder(spaceId,itemId))fail("denied","Open this folder first.");
+      return parseLooks(await property(itemId,{depth:"1",body:LOOK_QUERY,signal}));
+    },
+    async looksOf(ids,signal){
+      const found=new Map(),left=ids.filter(id=>[...allowed.values()].some(known=>known.has(id)));
+      const next=async()=>{for(let id;(id=left.shift());)try{for(const [key,look] of parseLooks(await property(id,{body:LOOK_QUERY,signal})))found.set(key,look);}catch(error){if(error.code==="session")throw error;}};
+      await Promise.all([next(),next(),next(),next()]);return found;
+    },
+    canLook(spaceId,itemId,id){return this.canChange(spaceId,itemId,id)&&listed(id)?.kind==="folder";},
+    async setLook(spaceId,itemId,id,look,signal){return serial(async()=>{
+      if(!this.canLook(spaceId,itemId,id))fail("denied","Open the folder first.");
+      await property(id,{change:true,body:changeBody("look",writeLook(look)),signal});
+    });},
+    // The folders on the dashboard, in their order. Only the own space keeps them.
+    async readPins(spaceId,signal){ownSpace(spaceId);return parsePins(await property(spaceId,{body:PIN_QUERY,signal}));},
+    async setPins(spaceId,ids,signal){ownSpace(spaceId);await property(spaceId,{change:true,body:changeBody("pins",writePins(ids)),signal});},
+    // Single items by their identity, wherever they are in the own spaces, with the names of
+    // the folders above them. What is gone is left out. They can be opened like a list.
+    async readItems(ids,signal){
+      const left=ids.map((id,i)=>[id,i]).filter(([id])=>{const s=spaces.get(id.split("!")[0]);return !!s&&!s.virtual&&!s.received;}),found=[];
+      const next=async()=>{for(let entry;(entry=left.shift());){
+        const [id,i]=entry,spaceId=id.split("!")[0];let body;
+        try{({body}=await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(id),signal));}catch(error){if(error.code==="session")throw error;continue;}
+        if(!object(body)||body.id!==id||object(body.deleted))continue;
+        const [record]=validateList({value:[body]},false).records;if(record.kind==="other")continue;
+        const path=typeof body.parentReference?.path==="string"?body.parentReference.path.split("/").filter(Boolean):null;
+        found[i]=Object.freeze({...record,space:spaceId,path:path&&path.length<=64?Object.freeze(path.map(label)):null});
+      }};
+      await Promise.all([next(),next(),next(),next()]);
+      const records=found.filter(Boolean);
+      for(const record of records){
+        if(record.kind==="folder")allowed.get(record.space).add(record.id);
+        else if(record.size!==null&&record.size<=MAX_TRANSFER)files.set(record.id,{spaceId:record.space,size:record.size});
+      }
+      collected=[...collected,...records.filter(r=>!collected.some(c=>c.id===r.id))];
+      return records;
+    },
+    // The folders at the top of the own space. The open list stays as it is.
+    async topFolders(spaceId,signal){
+      ownSpace(spaceId);const found=(await readChildren(spaceId,spaces.get(spaceId).root,signal)).filter(r=>r.kind==="folder");
+      if(closed)fail("session","Session closed.");for(const r of found)allowed.get(spaceId).add(r.id);return found;
+    },
+    // With how many people each item is shared by this person.
+    async sharedWith(signal){return new Map((await sharing.shared(signal)).map(f=>[f.entry.id,f.people.length]));},
     async listStarred(signal){return serial(()=>collect({request:{query:{queryString:"is:favorite"},size:MAX_STARRED},
       wanted:r=>r["@libre.graph.me.following"]===true,problem:"The starred items could not be loaded."},signal));},
     // The files that were changed last, newest first.
