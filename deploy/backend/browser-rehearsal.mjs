@@ -79,6 +79,8 @@ try{
   const manage=async(name,button)=>{
     for(let n=0;n<50&&!await evaluate(`!(${`document.getElementById("file-panel").getAttribute("aria-busy")==="true"`})&&!![...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}&&!b.disabled)`);n++)await delay(100);
     await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}).click()`);
+    const seen=await evaluate(`JSON.stringify([document.getElementById("item-menu").matches(":popover-open"),document.querySelector('#item-menu [data-act="${button}"]').hidden,document.getElementById("file-panel").getAttribute("aria-busy"),document.getElementById("upload-panel").hidden])`);
+    if(!seen.startsWith("[true,false"))console.log("note: the menu of "+name+" for "+button+": "+seen);
     await evaluate(`document.querySelector('#item-menu [data-act="${button}"]').click()`);
   };
   const rename=async(name,next)=>{await manage(name,"rename");await evaluate(`document.getElementById("rename-name").value=${JSON.stringify(next)};document.getElementById("rename-form").requestSubmit()`);};

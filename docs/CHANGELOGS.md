@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 27, 2026 | A click in the moment in which an open folder brings itself up to date is not lost any more. |
 | December 27, 2026 | **The trash can empty itself by age**, with `DRIVE_TRASH_DAYS`. The page tells the rule and how many days each item has left. |
 | December 27, 2026 | **Text and Markdown can be written in Drive.** New files and existing ones, stored by themselves as new versions; a change by somebody else is never overwritten. |
 | December 27, 2026 | **Analytics** in the settings: what takes the space by kind, the space used in each month, the largest files and files that are here more than once. The server counts; nobody else sees it. |
