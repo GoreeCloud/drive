@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {organize,classify,favoriteKey,summarizeListing,FOLDER_COLORS,setFolderColor,folderColor} from "../src/organize.mjs";
+import {organize,classify,favoriteKey,summarizeListing,groupOf,ORDERS} from "../src/organize.mjs";
+import {COLORS} from "../src/looks.mjs";
 const rows=[{id:"a",name:"Café Report.PDF",kind:"file",size:8},{id:"b",name:"Photos",kind:"folder"},
  {id:"c",name:"PHOTO.jpg",kind:"file",size:12},{id:"d",name:"report archive.ZIP",kind:"file",size:2},
  {id:"e",name:"unknown",kind:"file",size:null},{id:"f",name:"archive.zip",kind:"other"}];
@@ -16,7 +17,7 @@ test("folder first, deterministic name order, original unchanged",()=>{
  assert.deepEqual(ids(rows),["a","b","c","d","e","f"]);
 });
 test("size descending and unknown last",()=>assert.deepEqual(ids(organize(rows,{sort:"size"})),["b","c","a","d","f","e"]));
-test("reverse order still puts folder first",()=>assert.deepEqual(ids(organize(rows,{sort:"reverse"})),["b","e","d","c","a","f"]));
+test("reverse order still puts folder first",()=>assert.deepEqual(ids(organize(rows,{sort:"name",turn:true})),["b","e","d","c","a","f"]));
 test("favorites are scoped and only select current records",()=>{
  const favorites=new Set([favoriteKey("space",rows[0]),favoriteKey("other",rows[2]),JSON.stringify(["space","missing"])]);
  assert.deepEqual(ids(organize(rows,{onlyFavorites:true,favorites,space:"space"})),["a"]);
@@ -38,7 +39,7 @@ test("listing summary excludes folder and space aggregate sizes; empty is exact"
 
 test("smallest known direct files first, unknown last, stable ties",()=>{
  const extra=[{id:"zero",name:"zero",kind:"file",size:0},{id:"negative",name:"negative",kind:"file",size:-1},{id:"folder",name:"A folder",kind:"folder",size:100},{id:"tie",name:"Café Report.PDF",kind:"file",size:8}];
- assert.deepEqual(ids(organize([...rows,...extra],{sort:"smallest"})),["folder","b","zero","d","a","tie","c","f","negative","e"]);
+ assert.deepEqual(ids(organize([...rows,...extra],{sort:"size",turn:true})),["folder","b","zero","d","a","tie","c","f","negative","e"]);
  assert.deepEqual(ids(organize(extra,{sort:"size"})),["folder","tie","zero","negative"]);
 });
 
@@ -57,27 +58,6 @@ test("empty-file summary counts only visible known zero-byte files",()=>{
  assert.equal(unknown.files,2);assert.equal(unknown.emptyFiles,0);assert.equal(unknown.unknownSizes,2);
 });
 
-test("sixteen unique session folder colors, scope and reset",()=>{
- const colors=new Map(), folder=rows[1];
- assert.equal(FOLDER_COLORS.length,16);assert.equal(new Set(FOLDER_COLORS).size,16);
- for(const color of FOLDER_COLORS){
-   assert.equal(setFolderColor(colors,"space",folder,color),true);
-   assert.equal(folderColor(colors,"space",folder),color);
- }
- assert.equal(folderColor(colors,"other",folder),"");
- assert.equal(setFolderColor(colors,"space",rows[0],"red"),false);
- assert.equal(setFolderColor(colors,"space",folder,"invalid"),false);
- assert.equal(setFolderColor(colors,"space",folder,""),true);
- assert.equal(folderColor(colors,"space",folder),"");
-});
-test("bounded folder annotations allow replacement and clearing",()=>{
- const colors=new Map(Array.from({length:5000},(_,i)=>[String(i),"red"]));
- assert.equal(setFolderColor(colors,"space",rows[1],"blue"),false);
- colors.delete("0");assert.equal(setFolderColor(colors,"space",rows[1],"blue"),true);
- assert.equal(setFolderColor(colors,"space",rows[1],"pink"),true);
- assert.equal(setFolderColor(colors,"space",rows[1],""),true);
-});
-
 test("advanced name terms combine phrases and exclusions",()=>{
  assert.deepEqual(ids(organize(rows,{query:'report -archive'})),["a"]);
  assert.deepEqual(ids(organize(rows,{query:'"cafe\u0301 report"'})),["a"]);
@@ -89,14 +69,11 @@ test("advanced name terms combine phrases and exclusions",()=>{
 });
 
 test("color and extension queries are scoped and composable",()=>{
- const colors=new Map();
- setFolderColor(colors,"space",rows[1],"purple");
- const opts={space:"space",colors};
- assert.deepEqual(ids(organize(rows,{...opts,query:"color:purple photos"})),["b"]);
+ const opts={space:"space",looks:new Map([["b",{color:"violet",sign:""}]])};
+ assert.deepEqual(ids(organize(rows,{...opts,query:"color:violet photos"})),["b"]);
  assert.deepEqual(ids(organize(rows,{...opts,query:"color:default"})),[]);
- assert.deepEqual(ids(organize(rows,{...opts,space:"other",query:"color:default"})),["b"]);
- assert.deepEqual(ids(organize(rows,{...opts,space:"",query:"color:default"})),[]);
- assert.deepEqual(ids(organize(rows,{...opts,query:"-color:purple"})),[]);
+ assert.deepEqual(ids(organize(rows,{query:"color:default"})),["b"]);
+ assert.deepEqual(ids(organize(rows,{...opts,query:"-color:violet"})),[]);
  assert.deepEqual(ids(organize(rows,{query:"report ext:PDF"})),["a"]);
  assert.deepEqual(ids(organize(rows,{query:"report -ext:pdf"})),["d"]);
  assert.deepEqual(ids(organize(rows,{...opts,query:"-color:unknown"})),[]);
@@ -114,4 +91,26 @@ test("inclusive byte ranges only match known cross-platform safe file sizes",()=
  assert.deepEqual(search("-minbytes:8"),["d","zero"]);
  for(const q of ["minbytes:","maxbytes:-1","minbytes:1.5","minbytes:9007199254740992","-maxbytes:bad","minbytes:8 maxbytes:2"])
    assert.deepEqual(search(q),[]);
+});
+
+test("every order has a direction, and what is not known comes last either way",()=>{
+ const list=[{id:"1",name:"b.pdf",kind:"file",size:1,modified:30},{id:"2",name:"a.txt",kind:"file",size:1,modified:10},{id:"3",name:"c.txt",kind:"file",size:1},{id:"4",name:"d.gmd",kind:"file",size:1,modified:20}];
+ const by=(sort,more={})=>ids(organize(list,{sort,...more})).join("");
+ assert.equal(by("name"),"2134");assert.equal(by("name",{turn:true}),"4312");
+ assert.equal(by("changed"),"1423");assert.equal(by("changed",{turn:true}),"2413");
+ const opened=new Map([["3",5],["1",9]]);assert.equal(by("opened",{opened}),"1324");assert.equal(by("opened",{opened,turn:true}),"3124");
+ assert.equal(by("kind"),"2341");assert.equal(by("kind",{turn:true}),"1423");
+ const people=new Map([["4",3],["2",1]]);assert.equal(by("shared",{people}),"4213");assert.equal(by("shared",{people,turn:true}),"1324");
+ assert.deepEqual(Object.keys(ORDERS),["name","changed","opened","size","kind","color","shared"]);
+});
+test("folders stand in the order of the colors, those without one last",()=>{
+ const f=COLORS.map((c,i)=>({id:c,name:"z"+(9-i),kind:"folder"})).concat({id:"none",name:"a",kind:"folder"}),looks=new Map(COLORS.map(c=>[c,{color:c,sign:""}]));
+ assert.deepEqual(ids(organize([...f].reverse(),{sort:"color",looks})),[...COLORS,"none"]);
+});
+test("groups by kind and by date keep the order inside",()=>{
+ const now=new Date(2026,11,27,9,0),at=(...a)=>new Date(...a).getTime();
+ const list=[{id:"o",name:"o.txt",kind:"file",size:1,modified:at(2025,0,1)},{id:"t",name:"t.png",kind:"file",size:1,modified:at(2026,11,27,1)},{id:"y",name:"y.txt",kind:"file",size:1,modified:at(2026,11,26,23)},{id:"n",name:"n.txt",kind:"file",size:1},{id:"w",name:"w",kind:"folder",modified:at(2026,11,21)},{id:"m",name:"m.zip",kind:"file",size:1,modified:at(2026,11,1)}];
+ assert.deepEqual(ids(organize(list,{group:"date",now})),["t","y","w","m","o","n"]);
+ assert.deepEqual(list.map(r=>groupOf(r,"date",now)[1]),["Older","Today","Yesterday","No date","The last 7 days","The last 30 days"]);
+ assert.deepEqual(ids(organize(list,{group:"kind",now,sort:"changed",foldersFirst:false})),["w","y","o","n","t","m"]);assert.equal(groupOf(list[1],"kind")[1],"Pictures");assert.equal(groupOf(list[1],"off")[1],"");
 });

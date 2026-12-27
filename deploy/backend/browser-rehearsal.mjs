@@ -60,6 +60,12 @@ try{
   const entries='[...document.querySelectorAll("#entries .drive-entry")].map(e=>e.querySelector(".drive-name").textContent)';
   const title='document.getElementById("files-title").textContent';
   const enter=name=>evaluate(`[...document.querySelectorAll("#entries button.drive-open")].find(b=>b.querySelector(".drive-name").textContent===${JSON.stringify(name)}).click()`);
+  // The dashboard comes first. Most of what follows is about the files.
+  const toFiles=async name=>{if(await until(name+": the dashboard",`${visible("dash")}&&${ready}`))await click("go-home");};
+  // The trash is a page of the settings; leaving them shows the files again.
+  const binEmpty='document.querySelector(".drive-bin .drive-empty")!==null',inTrash=(n,more="true")=>`document.getElementById("trash-count")?.textContent.startsWith("${n} item")&&${ready}&&(${more})`;
+  const openTrash=async()=>{if(!await evaluate(visible("settings")))await click("settings-open");await click("settings-go-trash");await until("the trash is read",`(document.getElementById("trash-count")!==null||${binEmpty})&&${ready}`);};
+  const goBack=async()=>{const left=await evaluate(visible("settings"));await click(left?"settings-open":"back");if(left){await delay(150);await until("the files again",`${ready}&&!${visible("settings")}`);}};
   const signIn=async(user,name)=>{
     await evaluate('document.getElementById("signin").click()');
     if(!await until(name+": provider page",`location.origin==="${provider}"&&!!document.querySelector('button[value="${user}"]')`))return;
@@ -74,7 +80,7 @@ try{
     await evaluate(`document.querySelector('#item-menu [data-act="${button}"]').click()`);
   };
   const rename=async(name,next)=>{await manage(name,"rename");await evaluate(`document.getElementById("rename-name").value=${JSON.stringify(next)};document.getElementById("rename-form").requestSubmit()`);};
-  const restore=name=>evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Restore "+name)}).click()`);
+  const restore=name=>evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Bring back "+name)}).click()`);
   const says=(message,more="true")=>`${text}===${JSON.stringify(message)}&&${ready}&&(${more})`;
   const upload=(name,length)=>evaluate(`(()=>{const d=new DataTransfer();d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));
     document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));})()`);
@@ -85,7 +91,7 @@ try{
   const folderName="From the browser",fileName="R\u00e9sum\u00e9.bin";
   // Only a mark that this tab was signed in, no token and no name; and which steps of the
   // guide and which tips an account saw, without naming the account.
-  const stored='Object.entries(localStorage).every(([k,v])=>/^drive-first-(guide|tips)-[0-9a-f]{12}$/.test(k)&&/^[a-z0-9 ]*$/.test(v))&&document.cookie===""&&JSON.stringify({...sessionStorage})===\'{"drive-returning":"1"}\'';
+  const stored='Object.entries(localStorage).every(([k,v])=>/^drive-first-(guide|tips)-[0-9a-f]{12}$/.test(k)&&/^[a-z0-9 ]*$/.test(v)||k==="drive-opened"&&/^[{}0-9a-f$!:",-]*$/.test(v))&&document.cookie===""&&JSON.stringify({...sessionStorage})===\'{"drive-returning":"1"}\'';
   // Earlier versions of a file: what the dialog lists, and a new version of a file.
   const versions=async(name,sizes)=>{await manage(name,"versions");await until("versions of "+name,`document.getElementById("versions-dialog").open&&!document.getElementById("versions-dialog").hasAttribute("aria-busy")&&[...document.querySelectorAll("#versions-list .drive-quiet")].map(e=>e.textContent).join()==="Present version · "+${JSON.stringify(sizes)}`);};
   const versionPress=(n,what)=>evaluate(`document.querySelectorAll("#versions-list li")[${n}].querySelector('button[aria-label^="${what}"]').click()`);
@@ -107,7 +113,7 @@ try{
   if(phase==="recovered"){
     await open(origin+"/");
     await until("start page offers sign-in",visible("signin"));
-    await signIn("alice","alice");
+    await signIn("alice","alice");await toFiles("alice");
     await until("the created folder is still there",`(${entries}).includes("${folderName}")&&${ready}`);
     await until("a new browser shows the guide",'document.getElementById("guide").open');await click("guide-skip");await delay(700);await click("tip-off");
     await enter(folderName);
@@ -119,16 +125,16 @@ try{
     // The other one was deleted by age. This one is what the restore replaced.
     await versions(fileName,"8.4 MB,6 KB");
     await versionPress(1,"Download");await until("an earlier version is still there",versionSays("Downloaded: "));await versionsDone();
-    await click("open-trash");
-    await until("the trash is still there",says("2 items in the trash."));
+    await openTrash();
+    await until("the trash is still there",inTrash(2));
     await restore("Case");
     await until("a deleted folder can still be restored",says("Restored: Case"));
-    await click("back");
+    await goBack();
     await until("the restored folder is listed",`(${entries}).includes("Case")&&${ready}`);
     await enter("Case");
     await until("the restored folder has its content",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
     const folderId=await lastId("/\\/items\\/([0-9a-f-]{36}\\$[0-9a-f-]{36}![0-9a-f-]{36})\\/children/");
-    await click("back");await until("the folder of the link is listed",`(${entries}).includes("Case")&&${ready}`);
+    await goBack();await until("the folder of the link is listed",`(${entries}).includes("Case")&&${ready}`);
     await rename("Case","Case renamed");await until("it has another name",`(${entries}).includes("Case renamed")&&${ready}`);
     // A link opens a new page, which goes to the sign-in page and back by itself.
     const follow=async(name,path)=>{await open(origin+path);await until(name+": provider page",`location.origin==="${provider}"&&!!document.querySelector('button[value="alice"]')`);await evaluate(`document.querySelector('button[value="alice"]').click()`);};
@@ -178,7 +184,7 @@ try{
   };
   // Without copies of the content, which would fill the memory of the browser.
   await cdp("Network.enable",{maxPostDataSize:0,maxTotalBufferSize:1000000,maxResourceBufferSize:1000000});
-  await signIn("alice","alice");
+  await signIn("alice","alice");await toFiles("alice");
   await until("alice opens her files at once",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}`);
   check("address holds no code",await evaluate("location.href")===app);
   check("nothing is stored in the browser",await evaluate(stored+"&&localStorage.length===0"));
@@ -187,14 +193,14 @@ try{
   await click("guide-next");await until("the second step",atStep(2));await click("guide-next");await until("the third step",atStep(3));
   // Interrupted: the guide goes on where it was.
   await evaluate("location.reload()");
-  await until("after a reload the provider is asked",`location.origin==="${provider}"&&!!document.querySelector('button[value="alice"]')`);await evaluate(`document.querySelector('button[value="alice"]').click()`);
+  await until("after a reload the provider is asked",`location.origin==="${provider}"&&!!document.querySelector('button[value="alice"]')`);await evaluate(`document.querySelector('button[value="alice"]').click()`);await toFiles("alice after a reload");
   await until("the guide goes on at the third step",`${title}==="My files"&&${ready}&&${atStep(3)}`);
   await click("guide-next");await until("the last step",atStep(4));await click("guide-next");await until("the guide is finished",'!document.getElementById("guide").open');
   await until("the first tip is at New",'document.getElementById("tip").matches(":popover-open")&&document.getElementById("new-button").getAttribute("aria-describedby")==="tip-text"');
   await click("tip-off");await delay(800);check("no more tips",!await evaluate('document.getElementById("tip").matches(":popover-open")'));
   check("what was seen does not name the account",await evaluate(stored+"&&localStorage.length===2"));
   check("history holds no code",!(await cdp("Page.getNavigationHistory")).entries.some(e=>e.url.startsWith(app+"?")));
-  check("the used space is shown",await evaluate(`/ of 300 MB used$/.test(document.querySelector(".drive-side .drive-quota p").textContent)&&${visible("go-home")}&&${visible("open-trash")}`),await evaluate('document.querySelector(".drive-side .drive-quota").textContent'));
+  check("the used space is shown",await evaluate(`/ of 300 MB used$/.test(document.querySelector(".drive-side .drive-quota p").textContent)&&${visible("go-home")}&&${visible("settings-open")}&&${visible("go-dash")}`),await evaluate('document.querySelector(".drive-side .drive-quota").textContent'));
   await enter("folder");
   await until("alice sees the uploaded file",`(${entries}).includes("report.txt")`);
 
@@ -206,11 +212,18 @@ try{
 
   await evaluate("history.back()");
   await until("the Back button of the browser opens the folder before",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}`);
+  // The look of a folder and the pinned folders are kept on the server.
+  const lookOf=(name,root="entries")=>`[...document.querySelectorAll("#${root} button")].find(b=>b.querySelector(".drive-name,strong")?.textContent===${JSON.stringify(name)})?.querySelector(".drive-icon")?.dataset.look`;
+  const setLook=async(name,color,sign)=>{await manage(name,"color");await until("the look of "+name,'document.getElementById("look-dialog").open');await evaluate(`document.querySelector('#look-colors input[value="${color}"]').click();document.querySelector('#look-signs input[value="${sign}"]').click()`);await click("look-save");await until("it is saved",says("Saved: the look of "+name));await delay(200);};
+  await setLook("folder","violet","plane");await click("go-recent");await until("elsewhere",`${title}==="Recent"&&${ready}`);await click("go-home");await until("the look comes from the server",`${lookOf("folder")}==="violet"&&${ready}`);
+  await manage("folder","pin");await until("pinned",says("On your dashboard: folder"));await click("go-dash");await until("it is on the dashboard, with its look",`${lookOf("folder","dash")}==="violet"&&${ready}`);
+  await evaluate('document.querySelector(".drive-pin").click()');await until("it opens from there",`${title}==="folder"&&document.querySelectorAll("#folder-crumbs li").length===2&&${ready}`);await click("go-home");await until("the files after that",`${title}==="My files"&&${ready}`);
+  await manage("folder","pin");await until("not pinned any more",says("Off your dashboard: folder"));await manage("folder","color");await click("look-plain");await until("plain again",`${says("Saved: the look of folder")}&&!${lookOf("folder")}`);await delay(200);
   await enter("folder");
   await until("the folder is open again",`(${entries}).join()==="report.txt"&&${ready}`);
 
   // Changes: always new items, never replacements.
-  await click("back");
+  await goBack();
   await until("alice can create folders and upload",`(${entries}).includes("folder")&&${visible("new-button")}&&${ready}`);
   const create=name=>evaluate(`document.getElementById("new-folder-name").value=${JSON.stringify(name)};document.getElementById("folder-create-form").requestSubmit()`);
   await create(folderName);
@@ -239,9 +252,9 @@ try{
   check("two answers were lost",dropped===2,dropped);
   await cdp("Fetch.disable");socket.onmessage=before;
   await manage("started again.txt","delete");await until("it is moved away again",says("Moved to trash: started again.txt"));
-  await click("open-trash");await until("it is in the trash alone",says("1 item in the trash."));
-  await evaluate(`document.querySelector('#trash-entries button[aria-label^="Delete forever"]').click()`);await click("trash-purge");await until("and gone for good",says("Deleted forever: started again.txt",visible("trash-empty")));
-  await click("back");await until("the folder is open again",`${title}==="${folderName}"&&${ready}`);
+  await openTrash();await until("it is in the trash alone",inTrash(1));
+  await evaluate(`document.querySelector('#trash-entries button[aria-label^="Delete forever"]').click()`);await click("trash-purge");await until("and gone for good",says("Deleted forever: started again.txt",binEmpty));
+  await goBack();await until("the folder is open again",`${title}==="${folderName}"&&${ready}`);
   await upload("cancelled.bin",size);
   await until("upload reports progress",partial);
   await click("upload-pause");
@@ -273,8 +286,8 @@ try{
   check("usual settings leave nothing in the browser",await evaluate('localStorage.getItem("drive-settings")===null'));
   await setting("ask");await manage(second,"delete");await until("it asks before the trash",`document.getElementById("trash-ask").open&&document.getElementById("ask-title").textContent===${JSON.stringify("Move “"+second+"” to the trash?")}`);await evaluate('document.getElementById("trash-ask").close()');await delay(300);check("nothing was moved",(await evaluate(entries)).length===2);
   await manage(second,"delete");await until("asked again",'document.getElementById("trash-ask").open');await click("ask-run");await until("moved after the yes",says("Moved to trash: "+second));await setting("ask");
-  await click("open-trash");await until("the second file is in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length>=1&&${ready}`);await evaluate(`document.querySelector('#trash-entries button[aria-label=${JSON.stringify("Delete forever: "+second)}]').click()`);await click("trash-purge");await until("the second file is gone",says("Deleted forever: "+second));
-  await click("back");await until("back at the file",`(${entries}).join()==="${fileName}"&&${ready}`);
+  await openTrash();await until("the second file is in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length>=1&&${ready}`);await evaluate(`document.querySelector('#trash-entries button[aria-label=${JSON.stringify("Delete forever: "+second)}]').click()`);await click("trash-purge");await until("the second file is gone",says("Deleted forever: "+second));
+  await goBack();await until("back at the file",`(${entries}).join()==="${fileName}"&&${ready}`);
   await downloadAndCompare("alice");
   // Several files at once, in a folder of their own.
   const parts=list=>list.map(([name,length])=>`d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));`).join("");
@@ -282,7 +295,7 @@ try{
     document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));})()`);
   const queue='[...document.querySelectorAll("#upload-list li")].map(e=>e.dataset.state).join()';
   const atRoot=`document.getElementById("back").disabled&&${ready}`;
-  await click("back");
+  await goBack();
   await until("the space is open",atRoot);
   await create("Many");
   await until("a folder for several files",says("Folder created: Many"));
@@ -366,19 +379,19 @@ try{
   await until("a text is shown as it is",'document.querySelector("#viewer pre")?.textContent==="<b>Milk</b> and bread"');
   await click("download-clear");
   await until("the preview is closed",`!document.getElementById("download-panel").open&&document.getElementById("viewer").children.length===0&&${ready}`);
-  await click("back");
+  await goBack();
   await until("back from several files",atRoot);
   await manage("Many","delete");
   await until("the folder with several files is deleted",says("Moved to trash: Many"));
-  await click("open-trash");
-  await until("it is in the trash",says("1 item in the trash."));
+  await openTrash();
+  await until("it is in the trash",inTrash(1));
   await restore("Many");
   await until("it is restored",says("Restored: Many"));
-  await click("back");
+  await goBack();
   await until("it is listed again",`(${entries}).includes("Many")&&${ready}`);
   await enter("Many");
   await until("all files came back",`document.getElementById("files-title").textContent==="Many"&&(${entries}).length===11&&${ready}`);
-  await click("back");
+  await goBack();
   await until("back in the space",atRoot);
   // A real folder from the disk, chosen and then dropped.
   const trip=join(profile,"Trip");
@@ -394,15 +407,15 @@ try{
   await until("a dropped folder is filled up, and what is there already is not sent again",says("2 items uploaded and verified. 2 were already there, with the same content."),40);
   await enter("Trip");
   await until("the folder has its structure",`document.getElementById("files-title").textContent==="Trip"&&(${entries}).slice().sort().join("|")==="Day 1|Nothing|one.txt|three.txt"&&${ready}`);
-  await click("back");await until("the space is shown again",atRoot);
+  await goBack();await until("the space is shown again",atRoot);
   // Deleting for good.
   await enter("Many");
   await until("the large file is there",`(${entries}).includes("Large.mp4")&&${ready}`);
   await manage("Large.mp4","delete");await until("the large file goes to the trash",says("Moved to trash: Large.mp4"));
   await manage("one.txt","delete");await until("a small one too",says("Moved to trash: one.txt"));
-  await click("back");await until("the space is open again",atRoot);
+  await goBack();await until("the space is open again",atRoot);
   await manage("Trip","delete");await until("and a folder",says("Moved to trash: Trip"));
-  await click("open-trash");await until("three items are in the trash",says("3 items in the trash."));
+  await openTrash();await until("three items are in the trash",inTrash(3));
   const forever=name=>evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Delete forever: "+name)}).click()`);
   await forever("Large.mp4");
   await until("deleting for good is asked first",`${visible("trash-confirm")}&&document.getElementById("trash-question").textContent==="Delete “Large.mp4” forever?"&&document.activeElement.id==="trash-keep"`);
@@ -413,8 +426,8 @@ try{
   await click("trash-all");
   await until("emptying is asked first",`document.getElementById("trash-question").textContent==="Delete all 2 items listed here forever?"`);
   await click("trash-purge");
-  await until("the trash is emptied",says("2 items deleted forever.",visible("trash-empty")));
-  await click("back");await until("the files are shown again",`${atRoot}&&!(${entries}).includes("Trip")`);
+  await until("the trash is emptied",says("2 items deleted forever.",binEmpty));
+  await goBack();await until("the files are shown again",`${atRoot}&&!(${entries}).includes("Trip")`);
   await enter(folderName);
   await until("the first folder is open again",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}`);
   // Rename, move, delete and restore, in the folder that holds the uploaded file.
@@ -432,7 +445,7 @@ try{
   await until("the destination is open",`document.getElementById("files-title").textContent==="Box"&&${ready}&&!document.getElementById("move-here").disabled`);
   await click("move-here");
   await until("the file is moved",says("Moved here: Final é.txt",`(${entries}).join()==="Final é.txt"&&!${visible("move-panel")}`));
-  await click("back");
+  await goBack();
   await until("the file left its old folder",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}&&!(${entries}).includes("Final é.txt")`);
   await rename("Box","Case");
   await until("a folder is renamed",says("Renamed to: Case"));
@@ -440,19 +453,19 @@ try{
   await until("a renamed folder keeps its content",`document.getElementById("files-title").textContent==="Case"&&(${entries}).join()==="Final é.txt"&&${ready}`);
   await manage("Final é.txt","delete");
   await until("the file is deleted",says("Moved to trash: Final é.txt",`(${entries}).length===0`));
-  await click("back");
+  await goBack();
   await until("back in the parent folder",`document.getElementById("files-title").textContent==="${folderName}"&&${ready}`);
   await manage("Case","delete");
   await until("the folder is deleted",says("Moved to trash: Case",`(${entries}).join()==="${fileName}"`));
-  await click("open-trash");
-  await until("the trash lists both",says("2 items in the trash.",`document.getElementById("trash-entries").textContent.includes("${folderName}")&&!${visible("entries")}`));
+  await openTrash();
+  await until("the trash lists both",inTrash(2,`document.getElementById("trash-entries").textContent.includes("${folderName}")&&!${visible("entries")}`));
   await restore("Final é.txt");
   await until("a restore without its folder is refused",`${text}?.startsWith("Not restored: its folder")&&${ready}`);
   await restore("Case");
   await until("the folder is restored",says("Restored: Case",'document.querySelectorAll("#trash-entries .drive-entry").length===1'));
   await restore("Final é.txt");
-  await until("the file is restored",says("Restored: Final é.txt",visible("trash-empty")));
-  await click("back");
+  await until("the file is restored",says("Restored: Final é.txt",binEmpty));
+  await goBack();
   await until("the folder is back",`(${entries}).includes("Case")&&${ready}&&${visible("entries")}`);
   await upload("Final é.txt",30);
   await until("a file with a used name exists elsewhere",says("Uploaded and verified: Final é.txt"));
@@ -462,7 +475,7 @@ try{
   await click("move-here");
   await until("a move onto an existing name is refused",`${text}?.includes("already there")&&${ready}&&(${entries}).join()==="Final é.txt"`);
   await click("move-cancel");
-  await click("back");
+  await goBack();
   await until("the refused file is where it was",`document.getElementById("files-title").textContent==="${folderName}"&&(${entries}).includes("Final é.txt")&&${ready}`);
   await manage("Final é.txt","delete");
   await until("it is deleted",says("Moved to trash: Final é.txt"));
@@ -473,7 +486,7 @@ try{
   // Sign in again: the stars must come from the server.
   await click("disconnect");
   await until("alice signs out",`location.href==="${app}"&&${visible("signin")}&&${text}==="Not signed in."`);
-  await signIn("alice","alice");
+  await signIn("alice","alice");await toFiles("alice");
   await delay(400);check("alice sees no guide again",!await evaluate('document.getElementById("guide").open'));
   await until("alice is back",`${title}==="My files"&&(${entries}).includes("folder")&&${ready}&&document.querySelectorAll("#entries .drive-star").length===1`);
   for(let i=0;i<30&&!await evaluate(`${title}==="Starred"&&(${entries}).join()==="folder,Photo.png"`);i++){await click("go-starred");await delay(700);}
@@ -494,7 +507,7 @@ try{
   await create("Bulk");await until("a folder for them",says("Folder created: Bulk"));await enter("Bulk");await until("it is open",`${title}==="Bulk"&&${ready}`);
   await create("Target");await until("a folder inside",says("Folder created: Target"));await enter("Target");await until("that is open",`${title}==="Target"&&${ready}`);
   await sendNames(["B.txt"]);await until("a name is taken there",says("Uploaded and verified: B.txt"),40);
-  await click("back");await until("back in the folder",`${title}==="Bulk"&&${ready}`);
+  await goBack();await until("back in the folder",`${title}==="Bulk"&&${ready}`);
   await sendNames(["A.txt","B.txt","C.txt"]);await until("three files",says("3 files uploaded and verified.",`(${entries}).length===4`),40);
   // Together with a folder they arrive as one ZIP file, which Python has to accept.
   const saved=await mkdtemp(join(tmpdir(),"drive-saved-"));
@@ -528,35 +541,35 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   for(let i=0;i<40&&!await evaluate(`${title}==="Recent"&&(${entries}).slice(0,4).sort().join()==="A.txt,B.txt,B.txt,C.txt"&&!!${place("A.txt")}?.endsWith("My files / Bulk / Target")`);i++){await click("go-recent");await delay(700);}
   await until("recent files come first, with their place",`${title}==="Recent"&&(${entries}).slice(0,4).sort().join()==="A.txt,B.txt,B.txt,C.txt"&&${place("A.txt")}.endsWith("My files / Bulk / Target")&&${ready}`);
   await manage("A.txt","show");await until("a recent file leads to its folder",`${title}==="Target"&&(${entries}).length===3&&${ready}`);
-  await click("back");await until("the folder of the rest",`${title}==="Bulk"&&(${entries}).join()==="Target,B.txt"&&${ready}`);
+  await goBack();await until("the folder of the rest",`${title}==="Bulk"&&(${entries}).join()==="Target,B.txt"&&${ready}`);
   await click("select-start");await click("select-all");await click("select-delete");
   await until("a folder and a file are deleted at once",says("2 items moved to trash.",`(${entries}).length===0`));
   for(let i=0;i<40&&!await evaluate(`${title}==="Recent"&&!(${entries}).includes("A.txt")`);i++){await click("go-recent");await delay(700);}
   await until("deleted files are not recent",`${title}==="Recent"&&!(${entries}).some(n=>["A.txt","B.txt","C.txt"].includes(n))&&${ready}`);
   await click("go-home");await until("home after several items",atRoot);await manage("Bulk","delete");await until("the folder goes too",says("Moved to trash: Bulk"));
-  await click("open-trash");await until("the trash has them",`${text}?.endsWith("items in the trash.")&&${ready}`);
+  await openTrash();await until("the trash has them",`document.getElementById("trash-count")!==null&&${ready}`);
   // Several items in the trash. Two of them need the third, their folder.
-  const mark=async names=>{await click("select-start");for(const name of names)await evaluate(`[...document.querySelectorAll("#trash-entries .drive-open")].find(b=>b.querySelector(".drive-name").textContent===${JSON.stringify(name)}).click()`);};
+  const mark=async names=>{await evaluate('document.querySelector("#settings-tools button").click()');for(const name of names)await evaluate(`[...document.querySelectorAll("#trash-entries [role=checkbox]")].find(b=>b.querySelector(".drive-name").textContent===${JSON.stringify(name)}).click()`);};
   const binned=await evaluate('document.querySelectorAll("#trash-entries .drive-entry").length');
-  await mark(["B.txt","Target"]);await click("select-restore");
+  await mark(["B.txt","Target"]);await click("trash-restore");
   await until("without their folder they stay",`${text}?.startsWith("0 of 2 items restored. Left: ")&&${text}.includes("no longer exists")&&${ready}`);
-  await mark(["B.txt","Target","Bulk"]);await click("select-restore");await until("together they all go back",says("3 items restored."));
+  await mark(["B.txt","Target","Bulk"]);await click("trash-restore");await until("together they all go back",says("3 items restored."));
   await click("go-home");await until("the folder is back",`${atRoot}&&(${entries}).includes("Bulk")`);await enter("Bulk");
   await until("with everything that was in it",`${title}==="Bulk"&&(${entries}).join()==="Target,B.txt"&&${ready}`);
   await click("select-start");await click("select-all");await click("select-delete");await until("deleted once more",says("2 items moved to trash."));
   await click("go-home");await until("home once more",atRoot);await manage("Bulk","delete");await until("and the folder",says("Moved to trash: Bulk"));
-  await click("open-trash");await until("the trash as before",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned}&&${ready}`);
-  await mark(["B.txt","Target","Bulk"]);await click("select-purge");
+  await openTrash();await until("the trash as before",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned}&&${ready}`);
+  await mark(["B.txt","Target","Bulk"]);await click("trash-kill");
   await until("deleting for good is asked first",'document.getElementById("trash-confirm").open&&document.getElementById("trash-question").textContent==="Delete '+(binned===3?"all 3 items listed here":"3 items")+' forever?"&&["B.txt","Target","Bulk"].every(n=>document.getElementById("trash-names").textContent.includes(n))&&document.activeElement.id==="trash-keep"');
-  await click("trash-keep");await until("nothing happened",`!document.getElementById("trash-confirm").open&&document.getElementById("select-count").textContent==="3 selected"`);
-  await click("select-purge");await click("trash-purge");
+  await click("trash-keep");await until("nothing happened",`!document.getElementById("trash-confirm").open&&document.querySelector(".drive-bin__bar p").textContent==="3 selected"`);
+  await click("trash-kill");await click("trash-purge");
   await until("several items are gone for good",says("3 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
   // Two folders side by side. Only the real server shows what a copy does to a file with
   // the same name, to an empty file and to folders inside folders.
   const paneOf=n=>`document.querySelectorAll(".drive-pane")[${n}]`,paneTitle=n=>`document.getElementById("pair-title-${n}").textContent`,paneList=n=>`[...${paneOf(n)}.querySelectorAll(".drive-name")].map(e=>e.textContent)`;
   const inPane=(n,name,what)=>evaluate(`[...${paneOf(n)}.querySelectorAll(".drive-entry")].find(e=>e.querySelector(".drive-name").textContent===${JSON.stringify(name)}).querySelector(".drive-${what}").click()`);
   const wide=on=>on?cdp("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false}):cdp("Emulation.clearDeviceMetricsOverride");
-  const go=async name=>{await enter(name);await until("in "+name,`${title}===${JSON.stringify(name)}&&${ready}`);},up=async name=>{await click("back");await until("up in "+name,`${title}===${JSON.stringify(name)}&&${ready}`);};
+  const go=async name=>{await enter(name);await until("in "+name,`${title}===${JSON.stringify(name)}&&${ready}`);},up=async name=>{await goBack();await until("up in "+name,`${title}===${JSON.stringify(name)}&&${ready}`);};
   const folders=async(...names)=>{for(const name of names){await create(name);await until("folder "+name,says("Folder created: "+name));}};
   await click("go-home");await until("home before two folders",atRoot);await folders("Pair");await go("Pair");await folders("To","From");
   await go("To");await sendNames(["Plan.txt","Side.txt"]);await until("the older files",says("2 files uploaded and verified."),40);await up("Pair");
@@ -598,9 +611,9 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await click("rename-many-run");await until("both are renamed",says("2 items renamed.",`${paneList(0)}.join()==="Tree,Empty.txt,Note 1.txt,Note 2.txt,One.txt"`),40);
   await click("pair-toggle");await until("one folder at the end",`${visible("entries")}&&${title}==="From"&&${ready}`);await wide(false);
   await up("Pair");await up("My files");await manage("Pair","delete");await until("the folder for this goes",says("Moved to trash: Pair"));
-  await click("open-trash");await until("in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-1}&&${ready}`);await mark(["Pair","Side.txt"]);await click("select-purge");await click("trash-purge");await until("and gone for good, as before",says("2 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
+  await openTrash();await until("in the trash",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-1}&&${ready}`);await mark(["Pair","Side.txt"]);await click("trash-kill");await click("trash-purge");await until("and gone for good, as before",says("2 items deleted forever.",`document.querySelectorAll("#trash-entries .drive-entry").length===${binned-3}`));
   // Refused to everyone else, and to nobody at all.
-  asked=null;
+  // The dashboard may have asked for the same picture already; the page keeps what it has.
   await click("go-home");await until("home for the last time",atRoot);await click("view-toggle");await enter("Many");
   await until("the tiles are open",`${title}==="Many"&&(${entries}).length===9&&${ready}`);await look();
   for(let n=0;n<100&&!asked;n++)await new Promise(r=>setTimeout(r,100));
@@ -614,14 +627,14 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await open(answer??app);
   await until("replayed response is refused",`location.href==="${app}"&&${text}?.includes("not started here")&&${visible("signin")}`);
 
-  await signIn("bob","bob");
+  await signIn("bob","bob");await toFiles("bob");
   await until("bob sees his own files",`${title}==="My files"&&(${entries}).length===0&&${ready}`);
   await until("bob sees the guide too",'document.getElementById("guide").open');await click("guide-skip");
   await until("and a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");
   // The provider still knows him, so a reload does not ask for a tap in Drive.
   await cdp("Page.reload");
   await until("a reload leads back to the provider",`location.origin==="${provider}"&&!!document.querySelector('button[value="bob"]')`);
-  await evaluate(`document.querySelector('button[value="bob"]').click()`);
+  await evaluate(`document.querySelector('button[value="bob"]').click()`);await toFiles("bob again");
   await until("bob is back in his files",`${title}==="My files"&&${ready}`);
   await click("go-starred");
   await until("bob has no stars",`${title}==="Starred"&&(${entries}).length===0&&${visible("folder-empty")}&&${ready}`);
@@ -642,7 +655,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   // Whoever signs in here for the first time sees the setup guide, and nobody twice.
   const guide='document.getElementById("guide").open',met=new Set(["alice","bob"]);
   const change=async(user,action)=>{
-    await signIn(user,user);
+    await signIn(user,user);await toFiles(user);
     if(await until(user+" opens Drive",`${title}==="My files"&&${ready}`)){
       if(met.has(user)){await delay(400);check(user+" sees no guide again",!await evaluate(guide));}
       else{met.add(user);await until(user+" sees the guide",guide);await click("guide-skip");await until(user+" sees a tip",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");}
@@ -662,7 +675,8 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await change("alice",async()=>{
     await make("For Bob");await enter("For Bob");await until("it is empty",`${title}==="For Bob"&&(${entries}).length===0&&${ready}`);
     await make("Inner");await upload("note.txt",4000);await until("a file in it",`(${entries}).join()==="Inner,note.txt"&&${ready}`);
-    await click("back");await until("alice is back in her files",`${title}==="My files"&&${ready}`);
+    await goBack();await until("alice is back in her files",`${title}==="My files"&&${ready}`);
+    await setLook("For Bob","gold","gift");
     await share("For Bob");
     await find("alice");await until("alice does not find herself",`${shareSays("Nobody with this name was found. People appear here after they signed in to Drive once.")}&&${foundPeople}===""`);
     await find("fixture b");await until("alice finds bob",`${foundPeople}==="Fixture Bob"`);
@@ -699,6 +713,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   await change("bob",async()=>{
     check("the share is not in his own files",!(await evaluate(entries)).includes("For Bob"));
     await click("go-shared");await until("bob sees who shares what",`${title}==="Shared with me"&&(${entries}).join()==="For Bob"&&${about}==="from Fixture Alice · can view"&&${ready}`);
+    await until("bob sees the look alice chose",`${lookOf("For Bob")}==="gold"`);
     await enter("For Bob");await until("bob looks inside",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}&&!${visible("new-button")}`);
     await enter("note.txt");await click("download-plain");await until("bob gets the content",`document.getElementById("download-digest").textContent==="${digestOf(4000)}"`);await click("download-clear");
     // Out of a folder that he may only look at, he can copy but not move.
@@ -706,7 +721,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     check("bob may only copy",await evaluate(`${visible("pair-copy")}&&!${visible("pair-move")}&&!${visible("pair-rename")}`));await click("pair-copy");await until("bob has a copy of his own",says("1 item copied to My files.",`${paneList(1)}.includes("note.txt")`),40);
     await inPane(1,"note.txt","check");await until("nothing can go the other way",'document.getElementById("pair-copy").disabled&&document.getElementById("pair-note-text").textContent==="You can look at For Bob, but not add to it."');
     await click("pair-toggle");await until("his own folder is open",`${title}==="My files"&&(${entries}).includes("note.txt")&&${ready}`);await manage("note.txt","delete");await until("he deletes his copy",says("Moved to trash: note.txt"));await wide(false);
-    await click("open-trash");await until("his copy is in his trash",says("1 item in the trash."));await evaluate(`document.querySelector('#trash-entries button[aria-label="Delete forever: note.txt"]').click()`);await click("trash-purge");await until("and gone",says("Deleted forever: note.txt",visible("trash-empty")));
+    await openTrash();await until("his copy is in his trash",inTrash(1));await evaluate(`document.querySelector('#trash-entries button[aria-label="Delete forever: note.txt"]').click()`);await click("trash-purge");await until("and gone",says("Deleted forever: note.txt",binEmpty));
     // He finds what is shared with him, and nothing else of the other person.
     await click("find-open");await seek("note.txt");for(let n=0;n<20;n++){await until("an answer for bob",searched);if((await evaluate(hits)).includes("note.txt < Shared with me / For Bob"))break;await delay(500);await seek("note.tx");await until("another answer for bob",searched);await seek("note.txt");}
     check("bob finds the file in the share",(await evaluate(hits)).join()==="note.txt < Shared with me / For Bob",await evaluate(hits));
@@ -728,7 +743,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await follow("link to a shared file",inIt["note.txt"]);await until("a link opens a file in a shared folder",`${title}==="For Bob"&&${visible("download-panel")}&&document.getElementById("download-name").textContent==="note.txt"&&!${visible("new-button")}`);
     await follow("link to a folder in a shared one",inIt.Inner);await until("a link opens a folder in a shared folder",`${title}==="Inner"&&${ready}&&!${visible("new-button")}`);
     await follow("link to the shared folder",sharedFile);await until("a link opens the shared folder",`${title}==="For Bob"&&(${entries}).join()==="Inner,note.txt"&&${ready}`);
-    await follow("link to the whole space",sharedFile.split("!")[0]);await until("a link above the shared folder is refused",`${text}?.startsWith("This link leads to something")&&${title}==="My files"&&${ready}`);
+    await follow("link to the whole space",sharedFile.split("!")[0]);await until("a link above the shared folder is refused",`${text}?.startsWith("This link leads to something")&&${title}==="Dashboard"&&${ready}`);
   });
   await change("alice",async()=>{
     await share("For Bob",2);await evaluate('(()=>{const s=document.querySelector("#share-people select");s.value="edit";s.dispatchEvent(new Event("change"));})()');
@@ -744,15 +759,15 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     await evaluate('document.getElementById("item-menu").hidePopover()');await delay(300);
     await rename("bob.txt","bob 2.txt");await until("bob renames",`(${entries}).includes("bob 2.txt")&&!(${entries}).includes("bob.txt")&&${ready}`);
     await manage("note.txt","delete");await until("bob deletes",says("Moved to the trash of Fixture Alice: note.txt",`!(${entries}).includes("note.txt")`));
-    await click("open-trash");await until("it is not in his trash",`${ready}&&document.querySelectorAll("#trash-entries .drive-entry").length===0&&!document.getElementById("trash-panel").hidden`);
+    await openTrash();await until("it is not in his trash",`${ready}&&document.querySelectorAll("#trash-entries .drive-entry").length===0&&${binEmpty}`);
   });
   await change("alice",async()=>{
-    await click("open-trash");await until("alice finds it in her trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="note.txt")`);
+    await openTrash();await until("alice finds it in her trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="note.txt")`);
     await restore("note.txt");await until("alice gets it back",says("Restored: note.txt"));
-    await click("back");await until("alice is in her files",`${title}==="My files"&&${ready}`);await enter("For Bob");
+    await goBack();await until("alice is in her files",`${title}==="My files"&&${ready}`);await enter("For Bob");
     await until("alice sees the work of bob",`(${entries}).join()==="From Bob,Inner,bob 2.txt,note.txt"&&${ready}`);
     await versions("bob 2.txt","3.5 KB,3 KB");await versionsDone();
-    await click("back");await until("alice is in her files again",`${title}==="My files"&&${ready}`);
+    await goBack();await until("alice is in her files again",`${title}==="My files"&&${ready}`);
     await share("For Bob",2);await evaluate('document.querySelector("#share-people button").click()');await until("bob is removed",`${shareSays("Fixture Bob can no longer open it.")}&&(${people}).join()==="You: Owner"`);await shareDone();
   });
   await change("bob",async()=>{
@@ -761,12 +776,12 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
   });
   await change("alice",async()=>{
     await manage("For Bob","delete");await until("alice deletes the folder",says("Moved to trash: For Bob"));
-    await click("open-trash");await until("it is in the trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="For Bob")`);
+    await openTrash();await until("it is in the trash",`${ready}&&[...document.querySelectorAll("#trash-entries .drive-name")].some(e=>e.textContent==="For Bob")`);
     await evaluate(`[...document.querySelectorAll("#trash-entries button")].find(b=>b.getAttribute("aria-label")==="Delete forever: For Bob").click()`);await click("trash-purge");
     await until("and gone",says("Deleted forever: For Bob"));
     // Earlier versions. The first content is the present one again at the end, and the
     // backup has to bring back the version as well.
-    await click("back");await until("alice is back once more",`${title}==="My files"&&${ready}`);await enter(folderName);
+    await goBack();await until("alice is back once more",`${title}==="My files"&&${ready}`);await enter(folderName);
     await until("the first folder once more",`${title}==="${folderName}"&&(${entries}).includes("${fileName}")&&${ready}`);
     await versions(fileName,"8.4 MB");check("there are no versions yet",await evaluate(versionSays("There are no earlier versions yet.")));await versionsDone();
     await replaceWith(fileName,5000);await until("the content before is kept",says("New version uploaded: "+fileName+". The earlier one is kept."));

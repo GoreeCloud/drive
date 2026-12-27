@@ -7,9 +7,14 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 ## Screens
 
 - **Sign-in** has one button. It leads to the operator's own sign-in page.
-- **My files** opens right after sign-in. **Recent**, **Starred**, **Shared** and
-  **Trash** are next to it: at the bottom on phones, at the side on wider
-  screens. **Spaces** appears only if there are other spaces.
+- **Dashboard** opens right after sign-in. **My files**, **Recent**, **Starred** and
+  **Shared** are next to it: at the bottom on phones, at the side on wider screens.
+  **Spaces** appears only if there are other spaces. **Settings** are at the bottom
+  of the side, and on a phone under the account. Details are [below](#dashboard).
+- **The search bar** is always at the top, with **Sort** and **Filter** inside it and
+  the account to the right. The bar at the side or at the bottom tells where one is,
+  so My files and the lists have no title of their own.
+  Details are [below](#sort-and-filter).
 - **New** creates a folder and uploads files or a folder. Files can also be
   dropped on the page.
 - **⋯** (or a right click) holds what can be done with one item. On phones it
@@ -25,7 +30,8 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   learns about a change a moment later; changes made on the page show at once.
 - **Recent** lists the 100 files that were changed last, newest first, with the
   folder they are in. It comes from the same search. What counts is the date of
-  the last change, not when somebody opened a file; Drive does not record that.
+  the last change, not when somebody opened a file. That is known only to the
+  browser it was opened in, for the dashboard and for sorting.
 - **Several items** can be starred, moved or moved to the trash together. The
   button at the top, a long press on a touch screen, or a click with Control
   begins to choose; a click with Shift takes everything in between. What a filter
@@ -54,7 +60,8 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   to restore. Details are [below](#earlier-versions).
 - **Shared** lists what others share **with me**, with their name and what one may
   do, and what is shared **by me**, with whom.
-- In the **Trash** several items can be restored or deleted forever together.
+- The **Trash** is a page of the settings. Several items can be brought back or
+  deleted forever together.
   Folders are restored before what was in them. Deleting forever asks first and
   names what is lost.
 - The search field filters the open folder while typing. Enter also searches the
@@ -64,6 +71,35 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
 - When the network changes, for example to another Wi-Fi, the browser drops what is
   under way. Lists, searches and stars are then asked for again, twice at most. A
   change is never sent twice: Drive looks into the folder to see what happened.
+
+## Dashboard
+
+- **Pick up where you left off** shows the three files that were opened in this
+  browser or changed last. **Changed lately** names the next ones.
+- **Pinned folders** are chosen here, or with **Pin to the dashboard** in the ⋯ menu
+  of a folder. Up to 24 folders of the own files can be pinned. The server keeps them
+  as a property of the person's own space, so they are the same on every device.
+  Folders that others share cannot be pinned yet.
+- **Start something new** makes a folder or uploads into My files.
+
+## Sort and filter
+
+- **Sort** puts a list in order by name, last change, last opening, size, kind, folder
+  color, or the number of people an item is shared with. **Other way round** turns the
+  order. What is not known, such as the size of a folder, comes last either way.
+- **Put in groups** adds headings by kind or by date.
+- An order counts for every folder. With **Only for this folder** a folder has one of
+  its own. Recent, Starred and Shared always have their own.
+- **Filter** shows one kind of file, or only what is starred. On the dashboard it opens
+  the search window. A filter ends when another folder is opened.
+
+## Colors and signs of folders
+
+**Color and sign…** in the ⋯ menu gives a folder one of nine colors and one of 23
+signs. Everybody who can open the folder sees them, and whoever may change what is in
+the folder can change them. The server keeps them as the WebDAV property `look` in the
+namespace `http://goreecloud.com/ns/drive`, for example `green home`. Names that are not
+known here count as no look.
 
 ## Search window
 
@@ -228,11 +264,13 @@ ends that first. The entries hold only numbers, no names and no identifiers.
 | Session storage | A mark that this tab was signed in | Sign-out, or the tab closes |
 | Local storage | "Tiles", if chosen | The list is chosen again |
 | Local storage | Settings that differ from the usual ones, for everybody who uses this browser | They are set back |
+| Local storage | The order of folders that have one of their own, by their identity, at most 200 | It is set back |
+| Local storage | When files were opened, by their identity, at most 300 | Sign-out |
 | Local storage | Searches the person chose to keep, for each account | They are removed there |
 
 Tokens and files are never stored. After a reload the mark makes Drive open the
 provider's page by itself; if the provider still knows the person, the files are
-back without a tap. Folder colors last until sign-out.
+back without a tap.
 
 ## Icon
 
@@ -244,7 +282,7 @@ is for programs that ask for nothing else.
 ## Tests
 
 `browser-smoke.mjs`, `details-smoke.mjs`, `pair-smoke.mjs`,
-`find-smoke.mjs` and `settings-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
+`find-smoke.mjs`, `settings-smoke.mjs` and `dash-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
 that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real

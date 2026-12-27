@@ -37,7 +37,7 @@ export function createPair({$,host}){
     name.dir="auto";name.title=record.name;host.name(name,record);if(record.modified)when.title=new Date(record.modified).toLocaleString();
     const label=make("span","drive-pane__label");label.append(name);
     if(record.starred){const star=make("span","drive-pane__star");star.innerHTML=glyph("star",17);star.setAttribute("role","img");star.setAttribute("aria-label","Starred");label.append(star);}
-    view.append(typeIcon(fileType(record)),label,when,weight);
+    view.append(typeIcon(fileType(record),host.look(record)),label,when,weight);
     if(menu)line.addEventListener("contextmenu",event=>{event.preventDefault();menu(view,event);});
     line.append(check,view);return line;
   }

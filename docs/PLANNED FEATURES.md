@@ -18,7 +18,7 @@ daily use better. Priority 3 comes later.
 | 2 | Search by size and, where allowed, by what is written in files; the search window in the Android app | Server index | No result, count or preview reveals something the person may not open |
 | 2 | Previews of HEIC pictures, PDF files and videos | Isolated decoders | Harmful files cannot affect the server; limits are documented |
 | 2 | Moves between spaces | Server | Interrupted moves leave one complete copy |
-| 2 | Folder colors and settings that are kept | Identity, Open Sync | Kept for each person, never changes the folder for others, can be removed |
+| 2 | Settings that are kept | Identity, Open Sync | Kept for each person, never changes the folder for others, can be removed |
 | 2 | Tags, kept searches on every device, duplicate finder | Server index | Works without sending names or content elsewhere |
 | 2 | Settings for the look, transfers, storage, sharing, notifications, privacy and backup; the same settings on every device | Drawings, Open Sync | Every setting works, or is not shown |
 | 2 | Sending a report of a problem to the person who runs the server | Server | It arrives, or the page says that it did not |

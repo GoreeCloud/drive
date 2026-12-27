@@ -57,8 +57,7 @@ try{
   await screen(1440,900);await c.cdp("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/explorer.html"});
   await c.until("the page",'document.readyState==="complete"&&document.getElementById("connect-form")?.checkVisibility()');
   await evaluate('document.getElementById("test-writes").checked=true;document.getElementById("access-token").value="fixture.test-token";document.getElementById("connect-form").requestSubmit()');
-  await until("the files",'document.querySelector("#entries .drive-open")');
-  if(await evaluate(`${text("files-title")}==="Spaces"`)){await click("go-home");}
+  await until("the dashboard first",'document.getElementById("dash").checkVisibility()&&!document.getElementById("go-home").disabled');await click("go-home");
   await until("my files",`${text("files-title")}==="My files"`);
   for(const name of ["House","Kitchen renovation"]){await press(`[...document.querySelectorAll("#entries .drive-open")].find(e=>e.querySelector(".drive-name").textContent===${JSON.stringify(name)})`);await until(name,`${text("files-title")}===${JSON.stringify(name)}`);}
 
@@ -154,7 +153,7 @@ try{
   await screen(1000,800);await c.until("one folder",`!${shown("pair")}&&${shown("entries")}&&${text("files-title")}==="Kitchen renovation"&&!${shown("pair-toggle")}`);
   assert.equal(await evaluate('document.getElementById("title-bar").contains(document.getElementById("lens-toggle"))&&document.querySelectorAll("#entries .drive-entry").length'),8);
   await screen(1440,900);await until("offered again",shown("pair-toggle"));await click("pair-toggle");await until("where it was",`${shown("pair")}&&${title(1)}==="House papers"`);
-  await click("go-recent").catch(()=>{});await delay(300);await click("open-trash");await delay(500);assert.equal(await evaluate(shown("pair")),false);
+  await click("go-recent").catch(()=>{});await delay(300);await click("settings-open");await click("settings-go-trash");await delay(500);assert.equal(await evaluate(shown("pair")),false);
   await click("go-home");await until("my files",`${text("files-title")}==="My files"&&${shown("entries")}`);await click("pair-toggle");await until("open for the last time",`${shown("pair")}&&${list(1)}.length>0`);
   await click("disconnect");assert.deepEqual(await evaluate(`[${shown("pair")},${list(0)}.length,${list(1)}.length,${title(0)}]`),[false,0,0,""]);
   assert.deepEqual(errors,[]);

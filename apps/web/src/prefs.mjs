@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // What the settings decide without a page: the choices and where they are kept, the
 // name for a second file, and the text of a report.
-export const SORTS=Object.freeze({name:"Name, A to Z",reverse:"Name, Z to A",newest:"Newest first",oldest:"Oldest first",size:"Largest first",smallest:"Smallest first"});
+import {ORDERS,GROUPS} from "./organize.mjs";
 export const SAME=Object.freeze({version:"Add as a new version",both:"Keep both files",skip:"Leave the file out"});
-const CHOICES={space:["roomy","compact"],sort:Object.keys(SORTS),folders:[true,false],ends:[true,false],ask:[false,true],same:Object.keys(SAME)};
+const CHOICES={space:["roomy","compact"],sort:Object.keys(ORDERS),turn:[false,true],group:Object.keys(GROUPS),folders:[true,false],ends:[true,false],ask:[false,true],same:Object.keys(SAME)};
+// How an order was called before it had two directions.
+const BEFORE={newest:["changed",false],oldest:["changed",true],reverse:["name",true],smallest:["size",true]};
 const KEY="drive-settings",usual=name=>["sort","same"].includes(name)?{sort:"name",same:"version"}[name]:CHOICES[name][0];
 // Kept in this browser, and only what differs from the usual. A value that is not
 // one of the choices counts as not chosen.
 export function createPrefs(store){
   let page={};
-  try{const kept=JSON.parse(store()?.getItem(KEY)??"{}");for(const [name,values] of Object.entries(CHOICES))if(Object.hasOwn(kept??{},name)&&values.includes(kept[name]))page[name]=kept[name];}catch{}
+  try{const kept=JSON.parse(store()?.getItem(KEY)??"{}");if(Object.hasOwn(BEFORE,kept?.sort??""))[kept.sort,kept.turn]=BEFORE[kept.sort];for(const [name,values] of Object.entries(CHOICES))if(Object.hasOwn(kept??{},name)&&values.includes(kept[name]))page[name]=kept[name];}catch{}
   return Object.freeze({
     get(name){if(!Object.hasOwn(CHOICES,name))throw Error("unknown setting");return Object.hasOwn(page,name)?page[name]:usual(name);},
     set(name,value){
