@@ -125,14 +125,17 @@ mapfile -t binned < <(infos)
 aged() { compose exec -T backend sh -c 'sed -i "s/^DeletionDate=.*/DeletionDate=$2/" "$1"' sh "$1" "$(date -u -d "$2 days ago" +%Y-%m-%dT%H:%M:%S)"; }
 for info in "${binned[@]}"; do aged "$info" 89; done
 aged "${binned[0]}" 91
-content="$(present)"
+# Every file outside the trash, with its content.
+outside() { compose exec -T backend sh -c 'find /var/lib/opencloud/storage/users/users -type f -not -path "*/.oc-*" -not -path "*/.Trash/*" -print0 | sort -z | xargs -0 sha256sum'; }
+content="$(outside)"
+(( $(wc -l <<<"$content") >= 5 )) || die "too few files to compare"
 # As the container does it by itself, with the rule of this deployment.
 compose exec -T backend opencloud storage-users trash-bin purge-expired >/dev/null
 for _ in $(seq 30); do [[ "$(infos | wc -l)" == "${#binned[@]}" ]] || break; sleep 1; done
 sleep 2
 left="$(infos)"
 [[ "$left" == "$(printf '%s\n' "${binned[@]:1}")" ]] || die "not exactly the oldest thing left the trash"
-[[ "$(present)" == "$content" ]] || die "emptying the trash changed files"
+[[ "$(outside)" == "$content" ]] || die "emptying the trash changed files"
 echo "ok   what is older than $DRIVE_TRASH_DAYS days left the trash, $(( ${#binned[@]} - 1 )) younger things stay, all files are unchanged"
 
 step "restart"
