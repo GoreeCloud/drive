@@ -69,7 +69,7 @@ export function createPair({$,host}){
     stop(){
       if(!open)return;
       open=false;rest=null;side=0;root.hidden=true;shell.toggleAttribute("data-pair",false);
-      bar.insertBefore($("pair-toggle"),$("refresh-folder"));bar.insertBefore($("lens-toggle"),$("refresh-folder"));$("pair-toggle").setAttribute("aria-pressed","false");
+      bar.append($("pair-toggle"),$("lens-toggle"));$("pair-toggle").setAttribute("aria-pressed","false");
       for(const pane of panes){pane.list.replaceChildren();pane.crumbs.replaceChildren();pane.title.textContent=pane.note.textContent="";}
       $("pair-note").hidden=true;$("pair-note-text").replaceChildren();
     },

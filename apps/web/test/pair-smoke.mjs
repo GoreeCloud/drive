@@ -24,7 +24,8 @@ const server=createServer((req,res)=>{
     if(path==="/settings.json"){send(200,{versionDays:90});return;}
     if(!/^\/(graph|dav)\//.test(path)){serveStatic(req,res);return;}
     if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:S,name:"Alex",driveType:"personal",root:{id:S},quota:{used:38e9,total:1e11}}]});return;}
-    let m=/^\/graph\/v1\.0\/drives\/[^/]+\/items\/(.+)\/children$/.exec(path);if(m){tree.has(m[1])?send(200,{value:tree.get(m[1])}):send(404,{});return;}
+    let m=/^\/graph\/v1\.0\/drives\/[^/]+\/items\/([^/]+)$/.exec(path);if(req.method==="GET"&&m&&tree.has(m[1])){send(200,{id:m[1],name:"Folder",folder:{},parentReference:{driveId:S,id:S},eTag:JSON.stringify(tree.get(m[1])).replace(/[^A-Za-z0-9]/g,"").slice(-900)+tree.get(m[1]).length});return;}
+    m=/^\/graph\/v1\.0\/drives\/[^/]+\/items\/(.+)\/children$/.exec(path);if(m){tree.has(m[1])?send(200,{value:tree.get(m[1])}):send(404,{});return;}
     if(/\/permissions$/.test(path)){send(200,{value:[]});return;}
     if(req.method==="PROPFIND"&&path.startsWith("/dav/spaces/")){send(207,`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">${(tree.get(path.slice(12))??[]).filter(r=>r.sum).map(r=>`<d:response><d:href>/x</d:href><d:propstat><d:prop><oc:fileid>${r.id}</oc:fileid><oc:checksums><oc:checksum>SHA1:${r.sum}</oc:checksum></oc:checksums></d:prop></d:propstat></d:response>`).join("")}</d:multistatus>`,"application/xml");return;}
     m=/^\/dav\/meta\/(.+)\/v$/.exec(path);
@@ -129,7 +130,7 @@ try{
   put("kitchen",folder("before","Before photos",23),folder("quotes","Quotes",1),file("budget","Budget.xlsx",41e3,13),pick("Floor plan.pdf"),pick("Oak and sage.jpg"),pick("Paint list.docx"),{...file("same","Colors.txt",900,8),...alike});
   put("papers",folder("permits","Permits",43),folder("quotes3","Quotes",2),file("budget2","Budget.xlsx",48e3,0,0,1),file("plan1","Floor plan.pdf",4e6,24),file("sink","Sink corner.jpg",26e5,16),{...file("same2","Colors.txt",900,3),...alike});
   await press(`${pane(1)}.querySelectorAll(".drive-pane__way button")[0]`);await until("the top",`${title(1)}==="My files"`);await press(open(1,"House papers"));await until("the place",`${title(1)}==="House papers"`);
-  if(await evaluate(active)!==0){await press(check(0,"Budget.xlsx"));await key("Escape");}await click("refresh-folder");await until("read again",`${list(0)}.includes("Colors.txt")&&${active}===0`);
+  if(await evaluate(active)!==0){await press(check(0,"Budget.xlsx"));await key("Escape");}await evaluate('dispatchEvent(new Event("online"))');await until("read again",`${list(0)}.includes("Colors.txt")&&${active}===0`);
   const groups='[...document.querySelectorAll("#compare-groups section")].map(s=>s.querySelector("h3").textContent+": "+[...s.querySelectorAll(".drive-diff__name")].map(e=>e.textContent).join(", ")).join(" | ")',ticks='[...document.querySelectorAll(\'#compare-groups [aria-checked="true"]\')].map(e=>e.getAttribute("aria-label")).join("|")';
   await click("pair-compare");await until("the differences",`${shown("compare")}&&document.activeElement.id==="compare-count"`);
   assert.equal(await evaluate(groups),"Only in Kitchen renovation: Before photos, Oak and sage.jpg, Paint list.docx | In both, but different: Quotes, Budget.xlsx, Floor plan.pdf | Only in House papers: Permits, Sink corner.jpg");
@@ -146,7 +147,7 @@ try{
   await delay(300);await evaluate("history.back()");await until("Back ends the comparison",`!${shown("compare")}&&${title(0)}==="Quotes"&&${shown("pair-compare")}`);await delay(200);await evaluate("history.back()");await until("and then goes up",`${title(0)}==="Kitchen renovation"&&${title(1)}==="House papers"`);
   await click("pair-compare");await until("once more",shown("compare"));await c.scheme("dark");await shot("compare-dark");await c.scheme("");await screen(1100,700);await delay(200);assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth"),true);await shot("compare-narrow");await screen(1440,900);await delay(200);
   await key("Escape");await until("Escape ends it",`!${shown("compare")}&&document.activeElement.id==="pair-compare"&&document.getElementById("pair-tools").contains(document.getElementById("pair-toggle"))`);
-  tree.set(S+"!kitchen",old);await click("refresh-folder");await until("as before",`${list(0)}.length===8`);
+  tree.set(S+"!kitchen",old);await evaluate('dispatchEvent(new Event("online"))');await until("as before",`${list(0)}.length===8`);
   await c.scheme("dark");await press(check(0,"Budget.xlsx"));await press(check(0,"Paint list.docx"));await press(`${pane(1)}.querySelectorAll(".drive-pane__way button")[0]`);await until("the top",`${title(1)}==="My files"`);await press(open(1,"House papers"));await until("the place again",`${title(1)}==="House papers"`);await shot("pair-dark");await c.scheme("");
   await screen(1100,700);await delay(300);assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth"),true);await shot("pair-narrow");
   // Too narrow: one folder again, the one that was active

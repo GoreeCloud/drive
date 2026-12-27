@@ -15,6 +15,7 @@ const server=createServer((req,res)=>{
   if(!/^\/(graph|dav)\//.test(path)){serveStatic(req,res);return;}
   if(down){send(503,{});return;}
   if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:S,name:"Alex",driveType:"personal",root:{id:S},quota:{used:38e9,total:1e11}}]});return;}
+  if(req.method==="GET"&&/\/items\/[^/]+$/.test(path)){send(200,{id:path.split("/").at(-1),name:"Folder",folder:{},eTag:"mark-"+files.length+"-"+deleted.length});return;}
   if(path.endsWith("/children")){send(200,{value:path.includes("!f/")?[]:files.filter(f=>!deleted.includes(f.id))});return;}
   if(req.method==="DELETE"&&path.includes("/root/permissions/")){inside.delete(path.split("u:").at(-1));res.writeHead(204);res.end();return;}
   if(req.method==="DELETE"){deleted.push(path.split("/").at(-1));res.writeHead(204);res.end();return;}
@@ -37,6 +38,13 @@ try{
   await evaluate('document.getElementById("test-writes").checked=true;document.getElementById("access-token").value="fixture.test-token";document.getElementById("connect-form").requestSubmit()');await until("the files",`${quiet}&&document.querySelector("#entries .drive-open")`);
   if(await evaluate(`${text("files-title")}==="Spaces"`))await click("go-home");await until("my files",`${text("files-title")}==="My files"&&${quiet}`);await delay(200);
   assert.deepEqual(await evaluate(names),["House","Archive","Budget.xlsx","Floor plan.pdf","Notes.unknownend","Oak and sage.jpg"]);
+
+  // A folder keeps itself up to date, and nothing jumps. There is no button for it.
+  assert.equal(await evaluate('document.querySelector(\'[aria-label="Refresh"],#refresh-folder\')'),null);await delay(300);
+  await evaluate('document.getElementById("folder-type").value="documents";document.getElementById("folder-type").dispatchEvent(new Event("change",{bubbles:true}));[...document.querySelectorAll("#entries .drive-manage")].at(-1).focus()');const before=await evaluate(names),held=await evaluate('document.activeElement.getAttribute("aria-label")');
+  files.push({id:S+"!w",name:"Written elsewhere.txt",file:{},size:12,lastModifiedDateTime:when(0),eTag:'"w"'});await evaluate('dispatchEvent(new Event("focus"))');
+  await until("what somebody else added",`(${names}).includes("Written elsewhere.txt")&&${quiet}`);assert.deepEqual(await evaluate(names),[...before,"Written elsewhere.txt"].sort((a,b)=>a.localeCompare(b)));assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'),held);assert.equal(await evaluate('document.getElementById("folder-type").value'),"documents");
+  files.pop();await evaluate('document.getElementById("clear-filters").click()');await evaluate('dispatchEvent(new Event("online"))');await until("gone again",`!(${names}).includes("Written elsewhere.txt")&&${quiet}`);await delay(200);
 
   await evaluate('document.getElementById("settings-open").focus()');await click("settings-open");await until("files and folders",`${at}==="files"&&document.activeElement.id==="settings-part"&&${row("days")}.textContent.includes("Kept for 90 days. Set by")`);
   assert.deepEqual(await evaluate(`[${shown("entries")},${shown("files-title")},document.getElementById("settings-open").getAttribute("aria-current"),document.querySelector('.drive-side [aria-current]')===null,document.getElementById("folder-search").placeholder,${kept}]`),[false,false,"page",true,"Search in Drive",null]);

@@ -142,7 +142,7 @@ try{
   await key("Escape");await until("closed",`!${shown("lens")}`);
   rights.set(S+"!house",[person("s:1","Robin Lane","robin",EDITFOLDER,23)]);rights.set(S+"!plan",[person("s:2","Sam Patel","sam",VIEW,4)]);
   // A failure is said, and can be tried again
-  refuse=true;await click("refresh-folder");await until("read again",quiet);await menu("Floor plan.pdf","details");await until("the failure",`${text("lens-access-text")}==="This could not be read. Try again."`);
+  refuse=true;await click("back");await until("one up",`${text("files-title")}!=="Kitchen renovation"&&${quiet}`);await evaluate(`[...document.querySelectorAll("#entries .drive-open")].find(b=>b.textContent.startsWith("Kitchen renovation")).click()`);await until("read again",`${text("files-title")}==="Kitchen renovation"&&${quiet}`);await menu("Floor plan.pdf","details");await until("the failure",`${text("lens-access-text")}==="This could not be read. Try again."`);
   refuse=false;await click("lens-access");await until("the second try",`${text("lens-access-title")}==="3 people can open this"`);
   // The second press opens, also with the panel beside
   await press("Quotes");await until("the folder is shown",`${text("lens-name")}==="Quotes"&&${text("files-title")}==="Kitchen renovation"`);

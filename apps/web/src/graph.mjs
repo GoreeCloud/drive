@@ -989,6 +989,13 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       return change.account?sharing.grant(spaceId,item,change.account,change.role,signal):
         change.role?sharing.setRole(spaceId,item,change.permission,change.role,signal):sharing.revoke(spaceId,item,change.permission,signal);
     });},
+    // Changes whenever anything in this folder does. It only reads, and gets in the way of
+    // no other request.
+    async folderMark(spaceId,itemId,signal){
+      if(!this.knowsFolder(spaceId,itemId))fail("denied","Open this folder first.");
+      const {body}=await request("/drives/"+encodeURIComponent(spaceId)+"/items/"+encodeURIComponent(itemId),signal);
+      return typeof body?.eTag==="string"&&body.eTag?body.eTag:null;
+    },
     // Looks for names in everything this person may open. It changes nothing here, and gets
     // in the way of no other request.
     async search(query,signal){

@@ -78,6 +78,8 @@ try{
   const says=(message,more="true")=>`${text}===${JSON.stringify(message)}&&${ready}&&(${more})`;
   const upload=(name,length)=>evaluate(`(()=>{const d=new DataTransfer();d.items.add(new File([${content.replace("SIZE",length)}],${JSON.stringify(name)}));
     document.getElementById("upload-file").files=d.files;document.getElementById("upload-file").dispatchEvent(new Event("change"));})()`);
+  // There is no Refresh button: Drive looks by itself when somebody comes back to the page.
+  const comeBack=()=>evaluate('dispatchEvent(new Event("focus"))');
   const click=element=>evaluate(`document.getElementById("${element}").click()`);
   const speed=(uploadThroughput)=>cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput});
   const folderName="From the browser",fileName="R\u00e9sum\u00e9.bin";
@@ -198,8 +200,8 @@ try{
 
   // Access tokens of the fixture live 20 seconds: this needs at least two renewals.
   await delay(45000);
-  await evaluate('document.getElementById("refresh-folder").click()');
-  await delay(300);
+  await comeBack();
+  await delay(1500);
   await until("session continues after renewal",`${text}==="1 item in folder"&&(${entries}).includes("report.txt")&&!${visible("signin")}`);
 
   await evaluate("history.back()");
@@ -566,7 +568,7 @@ print(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.
     for(const name of ["Pair","From"])id=(await get("/drives/"+e(home.id)+"/items/"+e(id)+"/children")).find(i=>i.name===name).id;
     return (await fetch("/dav/spaces/"+e(id)+"/Empty.txt",{method:"PUT",headers,body:""})).status;
   })()`)===201);
-  await click("refresh-folder");await until("it is listed",`(${entries}).join()==="Empty.txt,Plan.txt,Side.txt"&&${ready}`);await folders("Tree");await go("Tree");await sendNames(["One.txt"]);await until("inside",says("Uploaded and verified: One.txt"),40);
+  await comeBack();await until("it is listed",`(${entries}).join()==="Empty.txt,Plan.txt,Side.txt"&&${ready}`);await folders("Tree");await go("Tree");await sendNames(["One.txt"]);await until("inside",says("Uploaded and verified: One.txt"),40);
   await folders("Deep");await go("Deep");await upload("Two.bin",2*1024*1024+5);await until("deeper inside",says("Uploaded and verified: Two.bin"),40);await up("Tree");await up("From");
   await wide(true);await until("two folders are offered",visible("pair-toggle"));await click("pair-toggle");await until("they are there",`${visible("pair")}&&${paneTitle(1)}==="My files"&&${ready}`);
   for(const name of ["Tree","Empty.txt","Plan.txt"])await inPane(0,name,"check");
