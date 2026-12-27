@@ -847,11 +847,13 @@ async function freshen(){
     const changed=[...now].some(([id,mark])=>marks.has(id)&&marks.get(id)!==mark);
     for(const [id,mark] of now)if(!marks.has(id))marks.set(id,mark);
     if(!changed)return;
+    // The looks come first, because nothing is locked for them.
+    await folderLooks(active,mine.id,folder.id);if(!same())return;
     // Buttons are locked for a moment, and a locked one loses the focus.
     const at=document.activeElement,held=[...openings.keys(),...lines.keys()].find(id=>lines.get(id)?.contains(at)),part=held?[...lines.get(held).querySelectorAll("button,a,input")].indexOf(at):-1;
     busy=true;controls();
     try{
-      const seen=folderLooks(active,mine.id,folder.id),records=await active.listChildren(mine.id,folder.id);await seen;if(client!==active||generation!==view)return;
+      const records=await active.listChildren(mine.id,folder.id);if(client!==active||generation!==view)return;
       if(pair.on())await readRest(active);
       if(client!==active||generation!==view)return;
       const page=scrollY,frame=$("file-panel").scrollTop;

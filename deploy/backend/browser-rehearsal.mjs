@@ -75,7 +75,9 @@ try{
   // Synthetic content which any run of this script can recalculate.
   const size=8*1024*1024+3,content='Uint8Array.from({length:SIZE},(_,i)=>(i*31+(i>>8))&255)';
   const digestOf=length=>createHash("sha256").update(Uint8Array.from({length},(_,i)=>(i*31+(i>>8))&255)).digest("hex");
+  // Drive looks once a minute if the open folder changed, and takes no clicks while it reads it again.
   const manage=async(name,button)=>{
+    for(let n=0;n<50&&!await evaluate(`!(${`document.getElementById("file-panel").getAttribute("aria-busy")==="true"`})&&!![...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}&&!b.disabled)`);n++)await delay(100);
     await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}).click()`);
     await evaluate(`document.querySelector('#item-menu [data-act="${button}"]').click()`);
   };
