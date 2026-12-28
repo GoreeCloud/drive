@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	occfg "github.com/opencloud-eu/opencloud/pkg/config"
 	"github.com/opencloud-eu/opencloud/services/proxy/pkg/config"
@@ -53,6 +54,12 @@ var services = []string{
 
 // versionDays is the only admitted rule for deleting earlier versions of files.
 var versionDays = regexp.MustCompile(`^[1-9][0-9]{0,3}d$`)
+
+// Things stay in the trash for whole days.
+const (
+	day     = 24 * time.Hour
+	maxDays = 9999
+)
 
 // accountID is the form of the account IDs which Drive gives out.
 var accountID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -186,6 +193,9 @@ func Check(run *occfg.Config, proxy *config.Config) []string {
 		refuse(keep.Strategy != "" && keep.Strategy != "disabled" && !versionDays.MatchString(keep.Strategy),
 			"STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY: must be empty or a number of days from 1d to 9999d; other rules can delete new versions at once")
 		refuse(keep.StrategyPersonal != "" || keep.StrategyProject != "", "STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY_PERSONAL and _PROJECT: must be empty, one rule applies to all spaces")
+		gone := run.StorageUsers.Tasks.PurgeTrashBin
+		refuse(gone.PersonalDeleteBefore != gone.ProjectDeleteBefore, "STORAGE_USERS_PURGE_TRASH_BIN_*_DELETE_BEFORE: one rule applies to the trash of all spaces, set DRIVE_TRASH_DAYS")
+		refuse(gone.PersonalDeleteBefore < 0 || gone.PersonalDeleteBefore%day != 0 || gone.PersonalDeleteBefore > maxDays*day, "DRIVE_TRASH_DAYS: must be empty or a whole number of days up to %d; anything else can delete at once", maxDays)
 	}
 
 	if run.Thumbnails == nil || run.WebDAV == nil {

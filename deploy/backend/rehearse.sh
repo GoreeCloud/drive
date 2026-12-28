@@ -88,7 +88,7 @@ compose up -d --no-build --wait backend
 compose --profile probe run --rm -T probe probe --phase seed
 
 step "a limit for spaces which already exist"
-export DRIVE_SPACE_BYTES=300000000 DRIVE_VERSION_DAYS=90
+export DRIVE_SPACE_BYTES=300000000 DRIVE_VERSION_DAYS=90 DRIVE_TRASH_DAYS=90
 compose up -d --no-build --wait backend
 
 step "browser: sign-in and changes"
@@ -115,6 +115,36 @@ left="$(versions)"
 (( left < kept && left >= 1 )) || die "$left of $kept versions are left"
 [[ "$(present)" == "$content" ]] || die "the present content of a file changed"
 echo "ok   versions whose time is over are gone ($left of $kept left), all files are unchanged"
+
+step "the trash is emptied by age"
+infos() { compose exec -T backend sh -c 'find /var/lib/opencloud/storage/users -name "*.trashinfo" | sort'; }
+# Three things more in the trash of alice. They get dates before and after the limit.
+compose --profile probe run --rm -T probe probe --phase trash
+mapfile -t binned < <(infos)
+mine() { compose exec -T backend sh -c 'grep -lE "^Path=.*old( |%20)$1" /var/lib/opencloud/storage/users/users/*/.Trash/info/*.trashinfo' sh "$1"; }
+aged() { compose exec -T backend sed -i "s/^DeletionDate=.*/DeletionDate=$(date -u -d "$2 days ago" +%Y-%m-%dT%H:%M:%S)/" "$1"; }
+# As the container does it by itself, with the rule of this deployment.
+tidy() {
+	compose exec -T backend opencloud storage-users trash-bin purge-expired >/dev/null
+	for _ in $(seq 30); do [[ "$(infos | wc -l)" != "$1" ]] || break; sleep 1; done
+	sleep 2
+}
+# Every file outside the trash, with its content.
+outside() { compose exec -T backend sh -c 'find /var/lib/opencloud/storage/users/users -type f -not -path "*/.oc-*" -not -path "*/.Trash/*" -print0 | sort -z | xargs -0 sha256sum'; }
+one="$(mine one)" two="$(mine two)" folder="$(mine folder)" content="$(outside)"
+[[ -n "$one" && -n "$two" && -n "$folder" ]] || die "the three things are not in the trash"
+(( $(wc -l <<<"$content") >= 5 )) || die "too few files to compare"
+for info in "${binned[@]}"; do aged "$info" 89; done
+aged "$one" 91
+tidy $(( ${#binned[@]} - 1 ))
+[[ "$(infos)" == "$(printf '%s\n' "${binned[@]}" | grep -vxF "$one")" ]] || die "not exactly the oldest thing left the trash"
+echo "ok   what is older than $DRIVE_TRASH_DAYS days left the trash, $(( ${#binned[@]} - 1 )) younger things stay"
+aged "$two" 91
+aged "$folder" 400
+tidy $(( ${#binned[@]} - 3 ))
+[[ "$(infos)" == "$(printf '%s\n' "${binned[@]}" | grep -vxF -e "$one" -e "$two" -e "$folder")" ]] || die "not exactly the older things left the trash"
+[[ "$(outside)" == "$content" ]] || die "emptying the trash changed files"
+echo "ok   a folder goes by age too, all files outside the trash are unchanged"
 
 step "restart"
 compose stop backend

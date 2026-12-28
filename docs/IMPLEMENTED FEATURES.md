@@ -55,6 +55,7 @@ See [Web interface](WEB-INTERFACE.md), [Workspace](WORKSPACE.md),
 | Feature | Limits | Evidence |
 | --- | --- | --- |
 | Backend-only container that checks its configuration before it starts | One server, local storage | Rehearsal with refused configurations |
+| **Deleting from the trash by age**, if the operator wants it | One rule for all, in whole days. Off by default | Rehearsal, Go and unit tests |
 | Space limit for each person, also for spaces that exist already | The trash is not counted | Rehearsal |
 | Uploads, moves and restores never replace a file that appeared meanwhile | `posix` storage driver | Tests with simultaneous writers |
 | Invitation of another person to a folder, read-only access and its end | Through the server's interface only; the clients do not offer it | Rehearsal |

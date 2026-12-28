@@ -2,7 +2,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {versionEntries,versionName,sameKind,versionDays} from "../src/versions.mjs";
+import {versionEntries,versionName,sameKind,versionDays,trashDays} from "../src/versions.mjs";
 import {createGraphClient} from "../src/graph.mjs";
 const origin="https://drive.example.test",S="storage$space",O="storage$other",F=S+"!file",NAME="Résumé 写真.txt",jwt="fixture.header.signature";
 const sha1=b=>createHash("sha1").update(b).digest("hex");
@@ -140,6 +140,6 @@ test("foreign addresses, other identities and refusals end it",async()=>{
 });
 test("the time for which versions are kept is only told if it is known",async()=>{
   const say=body=>versionDays(async(url,o)=>{assert.equal(url,"/settings.json");assert.equal(o.credentials,"omit");assert.equal(o.headers,undefined);if(body instanceof Error)throw body;return body instanceof Response?body:new Response(body);});
-  assert.equal(await say('{"versionDays":90}'),90);
+  assert.equal(await say('{"versionDays":90}'),90);assert.equal(await trashDays(async()=>new Response('{"versionDays":90,"trashDays":30}')),30);assert.equal(await trashDays(async()=>new Response('{"versionDays":90}')),null);
   for(const body of ['{"versionDays":0}','{"versionDays":"90"}','{"versionDays":-1}','{"versionDays":10000}','{"versionDays":1.5}',"{}","null","<html>",'{"versionDays":90}'+" ".repeat(2000),new Response("{}",{status:404}),new Error("offline")])assert.equal(await say(body),null,String(body));
 });

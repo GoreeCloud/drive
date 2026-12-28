@@ -14,12 +14,12 @@ const tree=new Map([[S,[D("car","Car",400,31e7),D("fam","Family",5,124e8),D("gar
 const where=id=>[...tree].find(([,l])=>l.some(r=>r.id===id))?.[0],item=id=>[...tree.values()].flat().find(r=>r.id===id);
 const looks=new Map([["car","slate car"],["fam","pink heart"],["gar","green leaf"],["hou","green home"],["rec","red food"],["sch","blue school"],["tri","violet plane"]].map(([k,v])=>[S+"!"+k,v]));
 let refuse=false,own=null,happened=null,counted=null,waits=0,usage="";let pins=["hou","fam","sch","tri","rec","gar"].map(k=>S+"!"+k).join(" ");
-const trash=[["k1","Tile samples",true,3,"House/Kitchen renovation"],["k2","Blurry.jpg",false,80,"Trips"],["k3","Letter draft.docx",false,170,""],["k4","Budget old.xlsx",false,600,"House"]];
+const trash=[["k1","Tile samples",true,3,"House/Kitchen renovation"],["k2","Blurry.jpg",false,80,"Trips"],["k3","Letter draft.docx",false,170,""],["k4","Budget old.xlsx",false,601,"House"]];
 const parent=r=>{const p=where(r.id);return {driveId:S,id:p,path:p===S?"/":"/"+item(p).name};};
 const calls=[];
 const server=createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"),path=decodeURIComponent(url.pathname),send=(c,v)=>{res.writeHead(c,{"Content-Type":"application/json"});res.end(JSON.stringify(v));},xml=t=>{res.writeHead(207,{"Content-Type":"application/xml"});res.end('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:s="http://sabredav.org/ns">'+t+"</d:multistatus>");};
-  if(path==="/settings.json"){send(200,{versionDays:90});return;}
+  if(path==="/settings.json"){send(200,{versionDays:90,trashDays:90});return;}
   if(!/^\/(graph|dav)\//.test(path)){serveStatic(req,res);return;}
   if(path.endsWith("/photo/$value")){
     if(req.method==="GET"){own?res.writeHead(200,{"Content-Type":"image/jpeg"}):res.writeHead(404);res.end(own??"");return;}
@@ -106,7 +106,7 @@ try{
 
   // The trash is a page of the settings
   const at='document.getElementById("settings").dataset.page',bin='[...document.querySelectorAll("#trash-entries .drive-name")].map(e=>e.textContent)',inBin=label=>`document.querySelector('#trash-entries [aria-label="${label}"]')`;
-  await click("settings-open");await click("settings-go-trash");await until("the trash",`${at}==="trash"&&(${bin}).join()==="Tile samples,Blurry.jpg,Letter draft.docx,Budget old.xlsx"`);await sees("fits",fits("#settings"),[true,[]]);await sees("how much",text("trash-count"),"4 items, 123 KB");await shot("trash");
+  await click("settings-open");await click("settings-go-trash");await until("the trash",`${at}==="trash"&&(${bin}).join()==="Tile samples,Blurry.jpg,Letter draft.docx,Budget old.xlsx"`);await sees("fits",fits("#settings"),[true,[]]);await sees("how much",text("trash-count"),"4 items, 123 KB");await until("the rule",`${text("settings-lead")}==="Things stay here for 90 days. Until then you can bring them back."`);await sees("days left",'[...document.querySelectorAll("#trash-entries .drive-size")].map(e=>e.textContent)',["Gone in 90 days","Gone in 87 days","Gone in 83 days","Gone in 65 days"]);await shot("trash");
   await press(inBin("Bring back Letter draft.docx"));await until("back",`${text("graph-status")}==="Restored: Letter draft.docx"&&(${bin}).length===3`);
   await press(inBin("Delete forever: Blurry.jpg"));await until("the question",`document.getElementById("trash-confirm").open&&${text("trash-question")}==="Delete “Blurry.jpg” forever?"`);await click("trash-keep");await delay(300);assert.equal(trash.length,3);await press(inBin("Delete forever: Blurry.jpg"));await click("trash-purge");await until("gone",`${text("graph-status")}==="Deleted forever: Blurry.jpg"&&(${bin}).length===2`);
   await press('document.querySelector("#settings-tools button")');await until("choosing",'document.querySelectorAll("#trash-entries [role=checkbox]").length===2');await press('document.querySelector("#trash-entries [role=checkbox]")');await sees("one",'[document.querySelector(".drive-bin__bar p").textContent,document.querySelector("#trash-entries [aria-checked=true] .drive-name").textContent]',["1 selected","Tile samples"]);await shot("trash-several");await key("Escape");await until("not any more",'!document.querySelector(".drive-bin__bar")');

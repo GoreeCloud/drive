@@ -29,7 +29,7 @@ import {createGuide} from "./guide.mjs";
 import {createSettings} from "./settings.mjs";
 import {createPrefs,freeName,readBuild} from "./prefs.mjs";
 import {buildBundle,cleanName} from "./bundle.mjs";
-import {versionName,sameKind,versionDays} from "./versions.mjs";
+import {versionName,sameKind,versionDays,trashDays} from "./versions.mjs";
 applyTheme(document.documentElement,{mode:"auto",accent:"lagoon"});
 const $=id=>document.getElementById(id);
 fillIcons(document);
@@ -864,9 +864,9 @@ async function freshen(){
     if(!changed)return;
     // The looks come first, because nothing is locked for them.
     await folderLooks(active,mine.id,folder.id);if(!same())return;
-    // Buttons are locked for a moment, and a locked one loses the focus.
+    // Nothing is locked meanwhile. What is clicked is done right after, so no click is lost.
     const at=document.activeElement,held=[...openings.keys(),...lines.keys()].find(id=>lines.get(id)?.contains(at)),part=held?[...lines.get(held).querySelectorAll("button,a,input")].indexOf(at):-1;
-    busy=true;controls();
+    busy=true;const clicks=clicked=[];
     try{
       const records=await active.listChildren(mine.id,folder.id);if(client!==active||generation!==view)return;
       if(pair.on())await readRest(active);
@@ -876,9 +876,11 @@ async function freshen(){
       for(const [id,mark] of now)marks.set(id,mark);
       scrollTo(0,page);$("file-panel").scrollTop=frame;
     }finally{
+      clicked=null;
       if(client===active&&generation===view){
         busy=false;controls();
         if(document.activeElement===document.body){if(!held)at.focus?.({preventScroll:true});else lines.get(held)?.querySelectorAll("button,a,input")[part]?.focus({preventScroll:true});}
+        for(const {node,id,place} of clicks)(node.isConnected?node:lines.get(id)?.querySelectorAll("button,a,input")[place])?.click();
       }
     }
   }catch(error){
@@ -886,6 +888,13 @@ async function freshen(){
     if(error.code==="session"&&client===active)endSession();
   }finally{freshening=false;}
 }
+// The clicks while an open folder is read again, in their order. A row can be a new one afterwards.
+let clicked=null;
+document.addEventListener("click",event=>{
+  const node=clicked&&event.target.closest?.("button,a,input");if(!node)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  const id=[...lines.keys()].find(key=>lines.get(key)?.contains(node));clicked.push({node,id,place:id?[...lines.get(id).querySelectorAll("button,a,input")].indexOf(node):-1});
+},true);
 document.addEventListener("visibilitychange",()=>{freshen();});
 for(const name of ["focus","online"])addEventListener(name,()=>{freshen();});
 setInterval(freshen,FRESH);
@@ -1488,7 +1497,7 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
     },
     remove:()=>keepPhoto(null,"Your letters are shown now."),
   },
-  trash:{status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
+  trash:{days:trashDays,status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
     place:()=>{const s=client?.canUseTrash(space?.id)?space:client?.canUseTrash(home?.id)?home:null;stale=true;return s&&{id:s.id,name:spaceLabel(s)};},
     changed(){gone.clear();stale=true;refreshQuota();},hold:(line,choose)=>holdable(line,null,null,()=>{dropHold();held=performance.now()+1500;choose();})},
   programs:()=>ofMine((c,space)=>c.programs(space)),letIn:(id,role)=>ofMine((c,space)=>c.letIn(space,id,role)),endAccess:permission=>ofMine((c,space)=>c.endAccess(space,permission)),

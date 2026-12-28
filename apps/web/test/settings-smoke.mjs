@@ -8,16 +8,19 @@ import {startChromium} from "./chromium.mjs";
 const S="storage$mine",serveStatic=await loadStaticHandler(),when=days=>new Date(Date.now()-days*864e5).toISOString();
 const files=[{id:S+"!f",name:"House",folder:{},lastModifiedDateTime:when(3)},...[["b","Budget.xlsx",48e3,1],["p","Floor plan.pdf",42e5,0],["o","Oak and sage.jpg",31e5,6],["n","Notes.unknownend",300,2],["z","Archive",900,9]].map(([id,name,size,days])=>({id:S+"!"+id,name,file:{},size,lastModifiedDateTime:when(days),eTag:'"'+id+'"'}))];
 let revision=null,down=false,deleted=[],offered=[],lost=false;const inside=new Map([["me","312c0871-5ef7-4b3a-85b6-0e4074c64049"]]),called={me:"Alex",drive:"Drive Programs",server:"Home <b>Server</b>"};
+let slow=0,reading=false;const cut=["/graph.mjs","/drive.css"],broken=[];
 const server=createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"),path=decodeURIComponent(url.pathname),send=(code,value)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(value===undefined?"":JSON.stringify(value));};
-  if(path==="/settings.json"){send(200,{versionDays:90});return;}
+  if(path==="/settings.json"){send(200,{versionDays:90,trashDays:90});return;}
   if(path==="/build.json"&&revision!==null){revision?send(200,{revision,built:null}):send(502,{});return;}
+  // The connection breaks twice while the page is loading: once for a part, once for the look
+  if(cut[0]===path){broken.push(cut.shift());res.writeHead(200,{"Content-Type":path.endsWith(".css")?"text/css":"text/javascript","Content-Length":"9999"});res.write("/*");setTimeout(()=>res.destroy(),30);return;}
   if(!/^\/(graph|dav)\//.test(path)){serveStatic(req,res);return;}
   if(down){send(503,{});return;}
   if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:S,name:"Alex",driveType:"personal",root:{id:S},quota:{used:38e9,total:1e11}}]});return;}
   if(req.method==="GET"&&/\/items\/[^/]+$/.test(path)){send(200,{id:path.split("/").at(-1),name:"Folder",folder:{},eTag:"mark-"+files.length+"-"+deleted.length});return;}
   if(path.endsWith("/search/query")){send(200,{value:[{hitsContainers:[{hits:[]}]}]});return;}
-  if(path.endsWith("/children")){send(200,{value:path.includes("!f/")?[]:files.filter(f=>!deleted.includes(f.id))});return;}
+  if(path.endsWith("/children")){const answer=()=>send(200,{value:path.includes("!f/")?[]:files.filter(f=>!deleted.includes(f.id))});if(slow){reading=true;setTimeout(()=>{reading=false;answer();},slow);}else answer();return;}
   if(req.method==="DELETE"&&path.includes("/root/permissions/")){inside.delete(path.split("u:").at(-1));res.writeHead(204);res.end();return;}
   if(req.method==="DELETE"){deleted.push(path.split("/").at(-1));res.writeHead(204);res.end();return;}
   if(path==="/graph/v1beta1/me/drive/programs"){send(200,{value:offered.map(id=>({id,displayName:called[id]}))});return;}
@@ -36,6 +39,7 @@ try{
   // Nothing is cut off, nothing leaves the page, and everything can be hit with a finger
   const fits=`(()=>{const p=document.getElementById("settings");return [document.documentElement.scrollWidth<=innerWidth,[...p.querySelectorAll("button,a.drive-set,select,label.gc-switch,label:has(> input[type=radio]),input.gc-input,textarea")].filter(b=>b.checkVisibility()&&(()=>{const q=b.getBoundingClientRect();return q.height<43.5||q.width<43.5||q.right>innerWidth||q.left<0;})()).map(b=>b.outerHTML.slice(0,90))];})()`;
   await screen(1440,942);await c.cdp("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/explorer.html"});await c.until("the page",'document.readyState==="complete"&&document.getElementById("connect-form")?.checkVisibility()');
+  for(let i=0;i<100&&(broken.length<2||await evaluate("sessionStorage.getItem('drive-start')").catch(()=>1)!==null);i++)await delay(50);assert.equal(broken.length,2,"the page loaded itself again");await c.until("the page once more",'document.readyState==="complete"&&document.getElementById("connect-form")?.checkVisibility()&&getComputedStyle(document.documentElement).getPropertyValue("--drive-ready")==="1"');
   await evaluate('document.getElementById("test-writes").checked=true;document.getElementById("access-token").value="fixture.test-token";document.getElementById("connect-form").requestSubmit()');await until("the dashboard first",'document.getElementById("dash").checkVisibility()&&!document.getElementById("go-home").disabled');
   await click("go-home");await until("my files",`${text("files-title")}==="My files"&&${quiet}`);await delay(200);
   assert.deepEqual(await evaluate(names),["House","Archive","Budget.xlsx","Floor plan.pdf","Notes.unknownend","Oak and sage.jpg"]);
@@ -46,6 +50,10 @@ try{
   files.push({id:S+"!w",name:"Written elsewhere.txt",file:{},size:12,lastModifiedDateTime:when(0),eTag:'"w"'});await evaluate('dispatchEvent(new Event("focus"))');
   await until("what somebody else added",`(${names}).includes("Written elsewhere.txt")&&${quiet}`);assert.deepEqual(await evaluate(names),[...before,"Written elsewhere.txt"].sort((a,b)=>a.localeCompare(b)));assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'),held);assert.equal(await evaluate('document.querySelector("#filter-kinds input:checked").value+document.getElementById("filter-open").hasAttribute("data-on")'),"documentstrue");
   files.pop();await evaluate('document.getElementById("clear-filters").click()');await evaluate('dispatchEvent(new Event("online"))');await until("gone again",`!(${names}).includes("Written elsewhere.txt")&&${quiet}`);await delay(200);
+  // A click at that very moment is not lost, even if its row is a new one afterwards
+  slow=700;files.push({id:S+"!w",name:"Written elsewhere.txt",file:{},size:12,lastModifiedDateTime:when(0),eTag:'"w"'});await evaluate('dispatchEvent(new Event("focus"))');for(let i=0;i<100&&!reading;i++)await delay(20);assert.ok(reading);
+  const more='[...document.querySelectorAll("#entries .drive-manage")]',which=await evaluate(`${more}[1].getAttribute("aria-label").replace("Actions for ","")`);assert.equal(await evaluate(`${more}.some(b=>b.disabled)`),false);await evaluate(`${more}[1].click();document.querySelector('#item-menu [data-act="details"]').click()`);assert.ok(reading);assert.equal(await evaluate('document.getElementById("item-menu").matches(":popover-open")'),false);
+  await until("both clicks count afterwards",`(${names}).includes("Written elsewhere.txt")&&document.getElementById("lens").checkVisibility()&&document.getElementById("lens").textContent.includes(${JSON.stringify(which)})`);slow=0;await click("lens-close");await until("the details are closed",'!document.getElementById("lens").checkVisibility()');files.pop();await evaluate('dispatchEvent(new Event("online"))');await until("gone once more",`!(${names}).includes("Written elsewhere.txt")&&${quiet}`);await delay(200);
 
   await evaluate('document.getElementById("settings-open").focus()');await click("settings-open");await until("files and folders",`${at}==="files"&&document.activeElement.id==="settings-part"&&${row("days")}.textContent.includes("Kept for 90 days. Set by")`);
   assert.deepEqual(await evaluate(`[${shown("entries")},${shown("files-title")},document.getElementById("settings-open").getAttribute("aria-current"),document.querySelector('.drive-side [aria-current]')?.id,document.getElementById("folder-search").placeholder,${kept}]`),[false,false,"page","settings-open","Search in Drive",null]);
@@ -112,6 +120,7 @@ try{
   await screen(900,1100);await click("settings-open");await screen(1440,900);await until("both",`${at}==="files"&&${shown("settings-nav")}&&${shown("settings-page")}`);
   await click("settings-go-support");await click("settings-first");await until("the guide",`document.getElementById("guide").open&&!${shown("settings")}`);await click("guide-skip");await until("and the tips",'document.getElementById("tip").matches(":popover-open")');await click("tip-off");
   await click("settings-open");await evaluate('document.getElementById("disconnect").click()');await c.until("signed out",`!${shown("file-panel")}&&${text("report-text")}===""&&document.getElementById("settings").hidden`);
+  assert.deepEqual(broken,["/graph.mjs","/drive.css"]);
   assert.deepEqual(errors,[]);
   console.log("Chromium settings: every choice, asking before the trash, finding, programs, AI, a report, help, versions, a server that is down, Back, tablet, phone, dark and sign-out PASS");
 }finally{await c?.stop();server.closeAllConnections();await new Promise(ok=>server.close(ok));}

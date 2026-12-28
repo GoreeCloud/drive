@@ -62,6 +62,8 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   do, and what is shared **by me**, with whom.
 - The **Trash** is a page of the settings. Several items can be brought back or
   deleted forever together.
+  If the operator set `DRIVE_TRASH_DAYS`, the page says how long things stay and how
+  many days each of them has left; the server deletes them after that.
   Folders are restored before what was in them. Deleting forever asks first and
   names what is lost.
 - The search field filters the open folder while typing. Enter also searches the

@@ -21,7 +21,7 @@ const server=createServer((req,res)=>{
   const url=new URL(req.url,"http://localhost"),path=decodeURIComponent(url.pathname);
   const send=(code,value,type="application/json")=>{res.writeHead(code,{"Content-Type":type,"Cache-Control":"no-store"});res.end(value===undefined?"":typeof value==="string"?value:JSON.stringify(value));};
   try{
-    if(path==="/settings.json"){send(200,{versionDays:90});return;}
+    if(path==="/settings.json"){send(200,{versionDays:90,trashDays:90});return;}
     if(!/^\/(graph|dav)\//.test(path)){serveStatic(req,res);return;}
     if(path==="/graph/v1.0/me/drives"){send(200,{value:[{id:S,name:"Alex",driveType:"personal",root:{id:S},quota:{used:38e9,total:1e11}}]});return;}
     let m=/^\/graph\/v1\.0\/drives\/[^/]+\/items\/([^/]+)$/.exec(path);if(req.method==="GET"&&m&&tree.has(m[1])){send(200,{id:m[1],name:"Folder",folder:{},parentReference:{driveId:S,id:S},eTag:JSON.stringify(tree.get(m[1])).replace(/[^A-Za-z0-9]/g,"").slice(-900)+tree.get(m[1]).length});return;}

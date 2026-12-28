@@ -5,6 +5,19 @@
 set -eu
 umask 077
 
+# Whole days after which something in the trash is deleted for good. 0 or empty: never.
+# Without this the storage service would have a rule of its own.
+case "${DRIVE_TRASH_DAYS:=0}" in
+0) ;;
+0* | *[!0-9]* | ?????*)
+	echo "refused: DRIVE_TRASH_DAYS must be a number of days up to 9999" >&2
+	exit 1
+	;;
+esac
+STORAGE_USERS_PURGE_TRASH_BIN_PERSONAL_DELETE_BEFORE="$((DRIVE_TRASH_DAYS * 24))h"
+STORAGE_USERS_PURGE_TRASH_BIN_PROJECT_DELETE_BEFORE="$STORAGE_USERS_PURGE_TRASH_BIN_PERSONAL_DELETE_BEFORE"
+export STORAGE_USERS_PURGE_TRASH_BIN_PERSONAL_DELETE_BEFORE STORAGE_USERS_PURGE_TRASH_BIN_PROJECT_DELETE_BEFORE
+
 case "${1:-}" in
 init)
 	# Creates the random internal secrets once. Refuses to replace existing ones.
@@ -31,6 +44,7 @@ check | server)
 			# Also for files which do not change any more. The present content is never touched.
 			[ -z "${STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY:-}" ] ||
 				opencloud storage-users revisions cleanup --all --shuffle --timeout 1h --allow-local-cache --json > /dev/null || true
+			[ "$DRIVE_TRASH_DAYS" = 0 ] || opencloud storage-users trash-bin purge-expired > /dev/null || true
 		done &
 		exec opencloud server
 	}

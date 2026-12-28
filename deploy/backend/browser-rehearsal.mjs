@@ -77,8 +77,12 @@ try{
   const digestOf=length=>createHash("sha256").update(Uint8Array.from({length},(_,i)=>(i*31+(i>>8))&255)).digest("hex");
   // Drive looks once a minute if the open folder changed, and takes no clicks while it reads it again.
   const manage=async(name,button)=>{
+    // A page that still moves closes a menu at once, as it should. Nobody clicks that fast.
+    await evaluate(`(async()=>{let last=null;for(let n=0,still=0;n<120&&still<4;n++){await new Promise(requestAnimationFrame);const now=[scrollY,document.getElementById("file-panel").scrollTop,document.getElementById("entries").offsetHeight].join();still=now===last?still+1:0;last=now;}})()`);
     for(let n=0;n<50&&!await evaluate(`!(${`document.getElementById("file-panel").getAttribute("aria-busy")==="true"`})&&!![...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}&&!b.disabled)`);n++)await delay(100);
     await evaluate(`[...document.querySelectorAll("#entries .drive-manage")].find(b=>b.getAttribute("aria-label")===${JSON.stringify("Actions for "+name)}).click()`);
+    const seen=await evaluate(`JSON.stringify([document.getElementById("item-menu").matches(":popover-open"),document.querySelector('#item-menu [data-act="${button}"]').hidden,document.getElementById("file-panel").getAttribute("aria-busy"),document.getElementById("upload-panel").hidden])`);
+    if(!seen.startsWith("[true,false"))console.log("note: the menu of "+name+" for "+button+": "+seen);
     await evaluate(`document.querySelector('#item-menu [data-act="${button}"]').click()`);
   };
   const rename=async(name,next)=>{await manage(name,"rename");await evaluate(`document.getElementById("rename-name").value=${JSON.stringify(next)};document.getElementById("rename-form").requestSubmit()`);};

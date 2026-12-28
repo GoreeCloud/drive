@@ -4,10 +4,14 @@
 import {glyph,typeIcon,shortDate,fileType} from "./icons.mjs";
 import {formatSize} from "./transfer.mjs";
 const make=(tag,name="",text="")=>{const e=document.createElement(tag);if(name)e.className=name;if(text)e.textContent=text;return e;};
+const stays=n=>"Things stay here for "+n.toLocaleString()+(n===1?" day":" days")+". Until then you can bring them back.";
 const items=n=>n.toLocaleString()+(n===1?" item":" items");
-// host: {work(progress,action),place(),status(text,kind),ask(title,names,run),names(items),tell(result,what),changed(),hold(line,choose)}
+// The whole days until the server deletes something that was put here at that time.
+export const daysLeft=(deleted,days,now=Date.now())=>Math.max(0,Math.ceil((deleted+days*864e5-now)/864e5));
+const goneIn=(deleted,days)=>{const n=daysLeft(deleted,days);return n?"Gone in "+n.toLocaleString()+(n===1?" day":" days"):"Gone soon";};
+// host: {days(),work(progress,action),place(),status(text,kind),ask(title,names,run),names(items),tell(result,what),changed(),hold(line,choose)}
 export function createTrash({host}){
-  let place=null,entries=null,choosing=false,anchor=null,root=null,tools=null,round=0,problem="";
+  let days=null,place=null,entries=null,choosing=false,anchor=null,root=null,tools=null,round=0,problem="";
   const marked=new Set(),lines=new Map();
   const button=(text,label,style,act,icon="")=>{const b=make("button","gc-button gc-button--"+style+(icon?" gc-button--icon":" gc-button--round"));b.type="button";if(icon){b.innerHTML=glyph(icon,20);b.title=text;}else b.textContent=text;if(label)b.setAttribute("aria-label",label);b.addEventListener("click",act);return b;};
   // Runs one step and shows the trash afterwards. Nothing is guessed: what the server lists counts.
@@ -51,7 +55,7 @@ export function createTrash({host}){
   function line(entry){
     const row=make("div","drive-entry drive-bin__row"),what=make(choosing?"button":"div","drive-bin__what"),words=make("span","drive-bin__words"),name=make("span","drive-name",entry.name),from=make("span","drive-quiet","from "+(entry.parents.length?entry.parents.join(" / "):place.name));
     row.setAttribute("role","listitem");name.dir=from.dir="auto";words.append(name,from);what.append(typeIcon(fileType({name:entry.name,kind:entry.folder?"folder":"file"})),words);
-    row.append(what,make("span","drive-when","Deleted "+shortDate(entry.deleted)),make("span","drive-size",entry.folder||entry.size===null?"":formatSize(entry.size)));
+    row.append(what,make("span","drive-when","Deleted "+shortDate(entry.deleted)),make("span",days?"drive-size drive-bin__left":"drive-size",days&&Number.isFinite(+entry.deleted)?goneIn(+entry.deleted,days):entry.folder||entry.size===null?"":formatSize(entry.size)));
     if(choosing){
       const mark=make("span","drive-mark");mark.innerHTML=glyph("check",16);mark.setAttribute("aria-hidden","true");what.type="button";what.classList.add("drive-bin__pick");what.setAttribute("role","checkbox");what.setAttribute("aria-checked",String(marked.has(entry.key)));what.append(mark);
       what.addEventListener("click",event=>pick(entry,event));lines.set(entry.key,what);row.toggleAttribute("data-selected",marked.has(entry.key));
@@ -81,7 +85,9 @@ export function createTrash({host}){
   return Object.freeze({
     page(slot){
       place=host.place();root=make("div","drive-bin");root.tabIndex=-1;tools=slot;entries=null;choosing=false;marked.clear();problem=place?"":"There is no trash of your own here.";draw();if(place)read();
-      return ["What you delete stays here, and takes up space, until you delete it forever.",root];
+      // Older servers do not say it; then nothing goes by itself.
+      const mine=root;host.days().then(n=>{if(root!==mine)return;days=n;if(n){const lead=document.getElementById("settings-lead");if(lead)lead.textContent=stays(n);}if(entries)draw();});
+      return [days?stays(days):"What you delete stays here, and takes up space, until you delete it forever.",root];
     },
     leave(){round++;root=null;entries=null;choosing=false;marked.clear();lines.clear();tools?.replaceChildren();},
   });
