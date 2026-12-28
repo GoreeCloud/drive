@@ -43,7 +43,7 @@ ENTRYPOINT ["/fixture-tool"]
 FROM rust:1.99-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS goreemark-build
 ADD https://github.com/GoreeCloud/goreemark.git#52e0773fa4c75fd9f2597db23d9f59f1542f0eb9 /goreemark
 WORKDIR /goreemark
-RUN rustup target add wasm32-unknown-unknown && cargo fetch --locked --target wasm32-unknown-unknown
+RUN rustup target add wasm32-unknown-unknown && cargo fetch --locked
 RUN --network=none sh web/build.sh
 
 FROM scratch AS goreemark
