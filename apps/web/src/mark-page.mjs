@@ -191,7 +191,7 @@ export function createMarkPage({root,tools,style,area,engine,host}){
     async show({readOnly=false}={}){await engine.start();on=true;locked=readOnly;text=area.value.replace(/\r\n?/g,"\n");extended=!/^<!-- goreemark:/.test(text);past=[];entries=new Map();editing=null;render();},
     // The text was changed elsewhere.
     renew(){if(on){editing=null;text=area.value;past=[];render();}},
-    write(){if(!on||locked)return;page?.blocks?.length?edit(page.blocks.at(-1)):add();},
+    write(){if(!on||locked)return;const last=page?.blocks?.at(-1);last?.kind==="text"?edit(last):add();},
     hide(){if(on)finish();on=false;editing=null;page=null;root.replaceChildren();},
   });
 }
