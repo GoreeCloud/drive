@@ -67,7 +67,7 @@ export function createMarkPage({root,tools,style,area,engine,host}){
         const li=make("li"),inner=item.blocks.map(draw);
         if(item.task){
           const tick=make("button","mark-tick");tick.type="button";tick.setAttribute("role","checkbox");tick.setAttribute("aria-checked",String(item.task.done));tick.setAttribute("aria-label",inner[0]?.textContent||"Item");tick.append(icon("check",15));tick.disabled=locked;
-          tick.addEventListener("click",event=>{event.stopPropagation();const at=item.task.at[0];if(editing&&!finish())return;const task=find(at);if(!task)return;step();keep(withTask(text,task));render();root.querySelector(`[data-task="${at}"]`)?.focus({preventScroll:true});});tick.dataset.task=item.task.at[0];
+          tick.addEventListener("click",event=>{event.stopPropagation();const at=item.task.at[0];if(editing&&!finish()){editing.box.focus({preventScroll:true});return;}const task=find(at);if(!task)return;step();keep(withTask(text,task));render();root.querySelector(`[data-task="${at}"]`)?.focus({preventScroll:true});});tick.dataset.task=item.task.at[0];
           const words=make("div");words.append(...inner);li.className="mark-item";li.append(tick,words);
         }else li.append(...inner);
         list.append(li);
@@ -158,7 +158,7 @@ export function createMarkPage({root,tools,style,area,engine,host}){
     if(locked||event.target.closest("a,button,input,select,label,summary,.mark-edit"))return;const node=event.target.closest(".mark-part");if(!node){if(event.target.closest(".mark-empty"))add();return;}
     if(String(getSelection()).trim())return;let at=Number(node.dataset.at);const e=editing;
     // The text before may have become longer or shorter since the page was drawn.
-    if(e){const after=e.wrap.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING,was=e.first.length;if(!finish())return;if(after)at+=text.length-was;}
+    if(e){const after=e.wrap.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING,was=e.first.length;if(!finish()){e.box.focus({preventScroll:true});return;}if(after)at+=text.length-was;}
     edit(blockAt(at));
   });
   root.addEventListener("keydown",event=>{

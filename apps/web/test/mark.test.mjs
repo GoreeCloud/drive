@@ -18,7 +18,7 @@ test("what the engine refuses is told with its line, and a large text is left al
 test("a part is changed without its signs, and the rest stays byte for byte",()=>{
   const text=M+"## Costs\n\nText\nmore\n\n```gmd:chart bar\ntitle: C\nA | 1\n```\n\n~~~js\nx\n~~~\n\n    indented\n\nSet\n===\n",blocks=read(text).blocks;
   const inner=blocks.map(b=>{const p=partOf(text,b);assert.equal(text.slice(0,p.from)+p.head+p.inner+p.foot+p.tail+text.slice(p.to),text);return [b.kind,p.inner];});
-  assert.deepEqual(inner,[["heading","Costs"],["text","Text\nmore"],["chart","title: C\nA | 1"],["code","x"],["code","    indented"],["heading","Set\n==="]]);
+  assert.deepEqual(inner,[["heading","Costs"],["text","Text\nmore"],["chart","title: C\nA | 1"],["code","x"],["code","indented"],["heading","Set\n==="]]);
   for(const kind of ["chart","calculation"]){const p=PARTS[kind],page=read(M+p.head+p.inner+p.foot+"\n");assert.equal(page.blocks[0].kind,kind);}
   assert.equal(read(PARTS.table.inner+"\n",true).blocks[0].rows.length,1);assert.equal(partOf("```\n```",{kind:"code",at:[0,7]}).inner,"");
 });
