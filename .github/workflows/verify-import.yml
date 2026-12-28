@@ -384,6 +384,8 @@ jobs:
         run: node apps/web/test/dash-smoke.mjs
       - name: Check writing a text in Chromium
         run: node apps/web/test/writer-smoke.mjs
+      - name: Check a GoreeMark document as a page in Chromium
+        run: node apps/web/test/mark-smoke.mjs
       - name: Require current protected-main UI source
         shell: bash
         run: |

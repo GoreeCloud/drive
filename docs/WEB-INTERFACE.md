@@ -111,7 +111,7 @@ months, and deletes nothing by itself.
 **New, Text or Markdown** asks for a kind and a name and opens an empty page. **Edit** in
 the ⋯ menu, or in the window that shows a file, opens a text that is there: files such as
 `.txt`, `.md`, `.gmd`, `.csv` and source code, in UTF-8 and up to 1 MB. Markdown and
-GoreeMark are shown as they are written, not as a finished page yet.
+GoreeMark are shown as a page, see below.
 
 - What is written is stored 15 seconds after the last key, with Ctrl+S, and when the page
   is left, also with Back or a click elsewhere in Drive. Every time, the file gets a new
@@ -124,6 +124,29 @@ GoreeMark are shown as they are written, not as a finished page yet.
   before the text is stored, the browser downloads it, so it is not lost.
 - Line ends and the mark at the beginning of a file stay as they were. A file with signs
   that would be lost is not opened for writing.
+
+## GoreeMark and Markdown as a page
+
+**New, GoreeMark document** begins a document. Files ending in `.gmd` and `.md` open as a
+page right away; **Source** shows the text behind it. GoreeMark's own library reads them, as
+WebAssembly in the browser: Drive has no parser of its own. The module imports nothing, so
+it cannot reach the page, the network or files. Nothing from a document becomes HTML.
+
+- A click on a part changes it in place. Its signs, such as the fences of a chart, stay out
+  of the way, and the rest of the file stays byte for byte. Escape or a click elsewhere
+  shows the page again. Enter begins a new part or the next item of a list.
+- A tick box is ticked right on the page. The tools add bold and italic words, links, lists
+  of things to do, tables, charts and sums. Ctrl+Z on the page takes back a change.
+- A chart or sum that does not fit yet stays open and says how it is written. A document
+  with a mistake says in which line it is.
+- Web and mail addresses open in a new tab. A link to a file leads to it from the folder of
+  the document. Other addresses lead nowhere.
+- What somebody enters in a form of a document is not saved in it.
+- Where a document cannot be changed, for example in a folder shared for viewing, or in
+  Recent, it is shown for reading only. **Edit** leads to its folder first, if it is one's
+  own.
+- Up to 256 KB. Pictures are named, not shown yet: they belong to `.gmdx` packages, which
+  Drive does not open.
 
 ## Sort and filter
 
