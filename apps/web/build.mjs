@@ -25,7 +25,8 @@ for (const [name, digest] of Object.entries(brandSource.files)) {
 const mark = join(root, "../../third_party/goreemark");
 const markSource = JSON.parse(await readFile(join(mark, "SOURCE.json"), "utf8"));
 for (const [name, digest] of Object.entries(markSource.files)) {
-  const actual = createHash("sha256").update(await readFile(join(mark, name))).digest("hex");
+  const bytes = await readFile(join(mark, name)).catch(() => { throw Error("Run third_party/goreemark/get.sh first: " + name + " is not here."); });
+  const actual = createHash("sha256").update(bytes).digest("hex");
   if (actual !== digest) throw Error("GoreeMark mismatch: " + name);
 }
 const output = join(root, "dist");

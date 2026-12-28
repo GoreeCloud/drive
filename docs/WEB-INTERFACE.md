@@ -347,6 +347,9 @@ is for programs that ask for nothing else.
 
 ## Tests
 
+Run `sh third_party/goreemark/get.sh` once before: it builds GoreeMark's module from its
+pinned source and compares its fingerprint. `--docker` does it without Rust.
+
 `browser-smoke.mjs`, `details-smoke.mjs`, `pair-smoke.mjs`,
 `find-smoke.mjs`, `settings-smoke.mjs`, `dash-smoke.mjs` and `writer-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
