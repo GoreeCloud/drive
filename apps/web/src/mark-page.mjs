@@ -114,7 +114,7 @@ export function createMarkPage({root,tools,style,area,engine,host}){
     if(!inner.trim()&&!e.foot){const next=e.fresh?e.first:without(text,{from:e.before.length,to:text.length-e.after.replace(/^\s+/,"").length});editing=null;if(next!==e.first)step();keep(next);if(next!==e.first)step();render();return true;}
     if(inner===e.start&&!e.fresh){editing=null;render();return true;}
     const now=engine.read(text,extended);
-    if(!now.blocks&&page?.blocks){e.said.textContent=now.error==="large"?"The document is too long now.":"This does not fit yet. "+hintOf(e.kind);const back=make("button","mark-undo","Undo this change");back.type="button";back.addEventListener("click",()=>{editing=null;keep(e.first);render();});e.said.append(" ",back);return false;}
+    if(!now.blocks&&page?.blocks){e.said.textContent=now.error==="large"?"The document is too long now.":"This does not fit yet.";const back=make("button","mark-undo","Undo this change");back.type="button";back.addEventListener("click",()=>{editing=null;keep(e.first);render();});e.said.append(" ",back);return false;}
     editing=null;if(text!==e.first){if(past.at(-1)!==e.first)past.push(e.first);step();}render();return true;
   }
   const blockAt=at=>page?.blocks?.find(b=>b.at[0]<=at&&at<b.at[1])??page?.blocks?.findLast(b=>b.at[0]<=at);
