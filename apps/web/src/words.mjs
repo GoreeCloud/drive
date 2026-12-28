@@ -41,6 +41,7 @@ export const LICENSES=[
   ["GoreeCloud Drive","Apache License 2.0. The web page and the changes to the server are made for GoreeCloud.","./LICENSE"],
   ["OpenCloud","Apache License 2.0. The server that keeps the files is built on OpenCloud by OpenCloud GmbH and its contributors. GoreeCloud is not connected with them.",null],
   ["GoreeCloud UI","MIT License. Buttons, menus, colors and icons.","./gc-ui/LICENSE"],
+  ["GoreeMark","Apache License 2.0. It reads GoreeMark and Markdown documents. The libraries in it are under the MIT License.","./vendor/goreemark.NOTICES.txt"],
   ["oauth4webapi","MIT License, by Filip Skokan. It signs you in.","./vendor/oauth4webapi.LICENSE.md"],
   ["Caddy","Apache License 2.0. It delivers this page.",null],
 ];

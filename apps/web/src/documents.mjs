@@ -2,6 +2,7 @@
 // Plain text files that can be written in Drive: what is one, and how its bytes stay
 // as they were around what somebody changed.
 import {previewKind} from "./icons.mjs";
+import {newMark} from "./mark.mjs";
 export const MAX_DOCUMENT=1024*1024;
 export const mayWrite=record=>record.kind==="file"&&record.size!==null&&(previewKind({...record,size:record.size||1},{maxText:MAX_DOCUMENT,maxMedia:0})?.as==="text");
 const refuse=text=>{throw Object.assign(Error(text),{code:"invalid"});};
@@ -18,11 +19,11 @@ export function documentRaw(text,{mark,windows}={}){
   const lines=(text||"\n").replace(/\r\n?/g,"\n");
   return (mark?"\ufeff":"")+(windows?lines.replaceAll("\n","\r\n"):lines);
 }
-const ENDS={text:".txt",markdown:".md"};
+const ENDS={text:".txt",markdown:".md",mark:".gmd"};
 // The name of a new document, with the end that belongs to its kind.
 export function documentName(name,kind){
   const plain=name.trim(),end=ENDS[kind];
   return !plain?"":plain.toLowerCase().endsWith(end)?plain:plain+end;
 }
-export const firstText=(name,kind)=>kind==="markdown"?"# "+name.trim().replace(/\.md$/i,"")+"\n\n":"";
+export const firstText=(name,kind)=>kind==="mark"?newMark(name):kind==="markdown"?"# "+name.trim().replace(/\.md$/i,"")+"\n\n":"";
 export function wordsIn(text){const n=(text.match(/[\p{L}\p{N}]+(?:['’.\-][\p{L}\p{N}]+)*/gu)??[]).length;return n.toLocaleString()+" "+(n===1?"word":"words");}
