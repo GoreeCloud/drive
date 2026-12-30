@@ -32,6 +32,7 @@ import (
 	"github.com/opencloud-eu/reva/v3/pkg/appctx"
 	"github.com/opencloud-eu/reva/v3/pkg/errtypes"
 	rstatus "github.com/opencloud-eu/reva/v3/pkg/rgrpc/status"
+	"github.com/opencloud-eu/reva/v3/pkg/rhttp/datatx/utils/download"
 	"github.com/opencloud-eu/reva/v3/pkg/rhttp/router"
 	"github.com/opencloud-eu/reva/v3/pkg/storagespace"
 	"github.com/opencloud-eu/reva/v3/pkg/utils"
@@ -235,6 +236,14 @@ func (s *svc) handleMove(ctx context.Context, w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// Evaluate the reviewed source before inspecting or removing a destination.
+	// This is preflight only: the provider's MoveRequest has no source
+	// revision condition, so do not advertise an atomic conditional MOVE.
+	if !download.MatchesIfMatch(r.Header, srcStatRes.GetInfo().GetEtag()) {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
+
 	// check dst exists
 	dstStatReq := &provider.StatRequest{Ref: dst}
 	dstStatRes, err := client.Stat(ctx, dstStatReq)
@@ -330,6 +339,12 @@ func (s *svc) handleMove(ctx context.Context, w http.ResponseWriter, r *http.Req
 		switch mRes.Status.Code {
 		case rpc.Code_CODE_ABORTED:
 			status = http.StatusPreconditionFailed
+		case rpc.Code_CODE_ALREADY_EXISTS:
+			// A destination can appear after the initial Stat. For an
+			// explicit no-overwrite MOVE this is the same precondition failure.
+			if !overwrite {
+				status = http.StatusPreconditionFailed
+			}
 		case rpc.Code_CODE_PERMISSION_DENIED:
 			status = http.StatusForbidden
 		case rpc.Code_CODE_UNIMPLEMENTED:

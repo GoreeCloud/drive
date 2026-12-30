@@ -35,6 +35,7 @@ import (
 	"github.com/opencloud-eu/reva/v3/pkg/appctx"
 	"github.com/opencloud-eu/reva/v3/pkg/errtypes"
 	"github.com/opencloud-eu/reva/v3/pkg/storage"
+	"github.com/opencloud-eu/reva/v3/pkg/storage/fs/posix/noreplace"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs/lookup"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs/metadata"
 	"github.com/opencloud-eu/reva/v3/pkg/storage/pkg/decomposedfs/metadata/prefixes"
@@ -229,7 +230,7 @@ func (t *Tree) CreateDir(ctx context.Context, n *node.Node) (err error) {
 	return t.Propagate(ctx, n, 0)
 }
 
-// Move replaces the target with the source
+// Move moves the source to an absent target without replacing another node.
 func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node) (err error) {
 	_, span := tracer.Start(ctx, "Move")
 	defer span.End()
@@ -242,12 +243,10 @@ func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node)
 		// but we only have a not supported error
 		return errtypes.NotSupported("cannot move across spaces")
 	}
-	// if target exists delete it without trashing it
+	// The caller rejects an existing destination. Never remove it here:
+	// an item could have appeared since the caller inspected the path.
 	if newNode.Exists {
-		// TODO make sure all children are deleted
-		if err := os.RemoveAll(newNode.InternalPath()); err != nil {
-			return errors.Wrap(err, "Decomposedfs: Move: error deleting target node "+newNode.ID)
-		}
+		return errtypes.AlreadyExists(newNode.Name)
 	}
 
 	// remove cache entry in any case to avoid inconsistencies
@@ -263,11 +262,14 @@ func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node)
 		parentPath := oldNode.ParentPath()
 
 		// rename child
-		err = os.Rename(
+		err = noreplace.Rename(
 			filepath.Join(parentPath, oldNode.Name),
 			filepath.Join(parentPath, newNode.Name),
 		)
 		if err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				return errtypes.AlreadyExists(newNode.Name)
+			}
 			return errors.Wrap(err, "Decomposedfs: could not rename child")
 		}
 
@@ -283,11 +285,14 @@ func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node)
 	// bring old node to the new parent
 
 	// rename child
-	err = os.Rename(
+	err = noreplace.Rename(
 		filepath.Join(oldNode.ParentPath(), oldNode.Name),
 		filepath.Join(newNode.ParentPath(), newNode.Name),
 	)
 	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return errtypes.AlreadyExists(newNode.Name)
+		}
 		return errors.Wrap(err, "Decomposedfs: could not move child")
 	}
 
