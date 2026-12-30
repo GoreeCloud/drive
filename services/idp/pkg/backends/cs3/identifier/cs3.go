@@ -120,7 +120,14 @@ func (b *CS3Backend) Logon(ctx context.Context, audience, username, password str
 // GetUser implements the Backend interface, providing user meta data retrieval
 // for the user specified by the userID. Requests are bound to the provided
 // context.
-func (b *CS3Backend) GetUser(ctx context.Context, userEntryID string, sessionRef *string, _ map[string]bool) (backends.UserFromBackend, error) {
+func (b *CS3Backend) GetUser(ctx context.Context, userEntryID string, sessionRef *string, _ map[string]bool, _ *identity.LookupContext) (backends.UserFromBackend, error) {
+	// This backend retains its existing session-bound lookup policy. New
+	// upstream callers can supply no session for signed login flows; those
+	// are not qualified for this backend and must be refused, not panic or
+	// silently create a machine-authenticated session.
+	if sessionRef == nil || *sessionRef == "" || userEntryID == "" {
+		return nil, fmt.Errorf("cs3 backend requires a bound session and user")
+	}
 
 	var session *cs3Session
 	if s, ok := b.sessions.Get(*sessionRef); ok {
@@ -130,6 +137,9 @@ func (b *CS3Backend) GetUser(ctx context.Context, userEntryID string, sessionRef
 			user, err := newCS3User(session.User())
 			if err != nil {
 				return nil, fmt.Errorf("cs3 backend get user failed to process user: %v", err)
+			}
+			if user.Subject() != userEntryID {
+				return nil, fmt.Errorf("cs3 backend session subject mismatch")
 			}
 			return user, nil
 		}
@@ -154,15 +164,17 @@ func (b *CS3Backend) GetUser(ctx context.Context, userEntryID string, sessionRef
 		return nil, fmt.Errorf("cs3 backend get user machine authenticate failed with code %s: %s", res.GetStatus().GetCode().String(), res.GetStatus().GetMessage())
 	}
 
-	// cache session
-	session = createSession(res.GetUser())
-	b.sessions.Set(*sessionRef, session)
-
 	user, err := newCS3User(res.GetUser())
 	if err != nil {
 		return nil, fmt.Errorf("cs3 backend get user data error: %v", err)
 	}
+	if user.Subject() != userEntryID {
+		return nil, fmt.Errorf("cs3 backend resolved subject mismatch")
+	}
 
+	// Cache only a response bound to the requested identity.
+	session = createSession(res.GetUser())
+	b.sessions.Set(*sessionRef, session)
 	return user, nil
 }
 
@@ -202,6 +214,9 @@ func (b *CS3Backend) RefreshSession(_ context.Context, _ string, _ *string, _ ma
 
 // DestroySession implements the Backend interface providing destroy CS3 session.
 func (b *CS3Backend) DestroySession(_ context.Context, sessionRef *string) error {
+	if sessionRef == nil || *sessionRef == "" {
+		return nil
+	}
 	b.sessions.Remove(*sessionRef)
 	return nil
 }

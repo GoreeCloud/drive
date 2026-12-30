@@ -70,6 +70,8 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 29, 2026 | Development candidate: upgrade OTLP exporters to the patched trace 1.48.0 and log 0.24.0 releases; remove the legacy JOSE v3 dependency through the lico and oidc-go upgrades to JOSE v4.1.9. Retain CS3 session-bound identity lookup and deny unbound requests. Existing deployed builds are unchanged; qualification is still required. |
+| December 29, 2026 | Protected-main MOVE preflight checks reviewed source ETags before touching the destination; no-overwrite collisions refuse competing destination publication in the storage tree. Source atomicity is not established. |
 | December 26, 2026 | Updates the compression library klauspost/compress from 1.20.1 to 1.20.2. A damaged Zstandard file could make the program that reads it stop (GHSA-fpmh-frq8-7rj8). Only this package was replaced. The changes that Drive made to its other server libraries stay as they are. |
 | December 22, 2026 | **Fixed (server):** a move or a restore could silently replace a file that was created at the same moment. Both now refuse. See [Workspace](WORKSPACE.md). |
 | December 22, 2026 | The service that makes previews checks no permissions itself, so the admission check refuses a configuration that makes it reachable from outside. Previews are never written to the disk. |
