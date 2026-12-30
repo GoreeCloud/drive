@@ -479,12 +479,10 @@ func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node)
 		// but we only have a not supported error
 		return errtypes.NotSupported("cannot move across spaces")
 	}
-	// if target exists delete it without trashing it
+	// The caller requires an absent target; never remove a newly observed
+	// target here. Intentional WebDAV overwrite is handled by its caller.
 	if newNode.Exists {
-		// TODO make sure all children are deleted
-		if err := os.RemoveAll(newNode.InternalPath()); err != nil {
-			return errors.Wrap(err, "posixfs: Move: error deleting target node "+newNode.ID)
-		}
+		return errtypes.AlreadyExists(newNode.Name)
 	}
 	oldParent := oldNode.ParentPath()
 	newParent := newNode.ParentPath()
