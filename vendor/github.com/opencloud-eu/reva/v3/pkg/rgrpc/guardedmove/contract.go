@@ -25,11 +25,13 @@ const (
 	Method          = "GuardedFileMove"
 	SourceIDKey     = "gc-rename-source-id"
 	ETagKey         = "gc-rename-if-match"
+	SHA256Key       = "gc-rename-source-sha256"
 	ReceiptETagKey  = "gc-rename-result-etag"
 	maxMessage      = 4096
 )
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_.@+-]{1,512}$`)
+var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var etagPattern = regexp.MustCompile(`^"[A-Za-z0-9._:-]{1,160}"$`)
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.@+ -]{1,255}$`)
 var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])($|\.)`)
@@ -89,28 +91,28 @@ func Decode(req *provider.MoveRequest) (storage.GuardedMoveCondition, error) {
 	if !proto.Equal(a.ResourceId, b.ResourceId) || strings.EqualFold(norm.NFC.String(a.Path), norm.NFC.String(b.Path)) {
 		return storage.GuardedMoveCondition{}, bad
 	}
-	f, ok := fields(req.Opaque, SourceIDKey, ETagKey)
-	if !ok || !validID(f[SourceIDKey]) || f[SourceIDKey] == a.ResourceId.OpaqueId || f[SourceIDKey] == a.ResourceId.SpaceId || !etagPattern.MatchString(f[ETagKey]) {
+	f, ok := fields(req.Opaque, SourceIDKey, ETagKey, SHA256Key)
+	if !ok || !validID(f[SourceIDKey]) || f[SourceIDKey] == a.ResourceId.OpaqueId || f[SourceIDKey] == a.ResourceId.SpaceId || !etagPattern.MatchString(f[ETagKey]) || !digestPattern.MatchString(f[SHA256Key]) {
 		return storage.GuardedMoveCondition{}, bad
 	}
-	return storage.GuardedMoveCondition{SourceID: f[SourceIDKey], IfMatch: f[ETagKey]}, nil
+	return storage.GuardedMoveCondition{SourceID: f[SourceIDKey], IfMatch: f[ETagKey], SHA256: f[SHA256Key]}, nil
 }
 func EncodeReceipt(condition storage.GuardedMoveCondition, receipt storage.GuardedMoveReceipt) (*provider.MoveResponse, error) {
-	if receipt.SourceID != condition.SourceID || !etagPattern.MatchString(receipt.ETag) {
+	if receipt.SourceID != condition.SourceID || !etagPattern.MatchString(receipt.ETag) || !digestPattern.MatchString(condition.SHA256) || receipt.SHA256 != condition.SHA256 {
 		return nil, status.Error(codes.DataLoss, "guarded rename outcome uncertain")
 	}
-	return &provider.MoveResponse{Status: &rpc.Status{Code: rpc.Code_CODE_OK}, Opaque: plain(map[string]string{SourceIDKey: receipt.SourceID, ReceiptETagKey: receipt.ETag})}, nil
+	return &provider.MoveResponse{Status: &rpc.Status{Code: rpc.Code_CODE_OK}, Opaque: plain(map[string]string{SourceIDKey: receipt.SourceID, ReceiptETagKey: receipt.ETag, SHA256Key: receipt.SHA256})}, nil
 }
 func CheckReceipt(res *provider.MoveResponse, c storage.GuardedMoveCondition) (storage.GuardedMoveReceipt, error) {
 	uncertain := status.Error(codes.DataLoss, "guarded rename outcome uncertain")
 	if !known(res) || proto.Size(res) > maxMessage || !known(res.GetStatus()) || res.Status.Code != rpc.Code_CODE_OK {
 		return storage.GuardedMoveReceipt{}, uncertain
 	}
-	f, ok := fields(res.Opaque, SourceIDKey, ReceiptETagKey)
-	if !ok || f[SourceIDKey] != c.SourceID || !etagPattern.MatchString(f[ReceiptETagKey]) {
+	f, ok := fields(res.Opaque, SourceIDKey, ReceiptETagKey, SHA256Key)
+	if !ok || f[SourceIDKey] != c.SourceID || !etagPattern.MatchString(f[ReceiptETagKey]) || !digestPattern.MatchString(c.SHA256) || f[SHA256Key] != c.SHA256 {
 		return storage.GuardedMoveReceipt{}, uncertain
 	}
-	return storage.GuardedMoveReceipt{SourceID: f[SourceIDKey], ETag: f[ReceiptETagKey]}, nil
+	return storage.GuardedMoveReceipt{SourceID: f[SourceIDKey], ETag: f[ReceiptETagKey], SHA256: f[SHA256Key]}, nil
 }
 
 type Server interface {

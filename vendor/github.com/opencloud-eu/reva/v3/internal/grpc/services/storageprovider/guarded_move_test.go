@@ -4,6 +4,7 @@ package storageprovider
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 
 	user "github.com/cs3org/go-cs3apis/cs3/identity/user/v1beta1"
@@ -28,6 +29,7 @@ func guardedFixture() *provider.MoveRequest {
 	return &provider.MoveRequest{Source: &provider.Reference{ResourceId: id, Path: "./old.md"}, Destination: &provider.Reference{ResourceId: proto.Clone(id).(*provider.ResourceId), Path: "./new.md"}, Opaque: &types.Opaque{Map: map[string]*types.OpaqueEntry{
 		guardedmove.SourceIDKey: {Decoder: "plain", Value: []byte("file")},
 		guardedmove.ETagKey:     {Decoder: "plain", Value: []byte("\"fresh\"")},
+		guardedmove.SHA256Key:   {Decoder: "plain", Value: []byte(strings.Repeat("a", 64))},
 	}}}
 }
 func guardedOwner(t *testing.T) context.Context {
@@ -70,7 +72,7 @@ func (f *guardedMoveSpy) GuardedFileMove(_ context.Context, a, b *provider.Refer
 	if f.wrongReceipt {
 		id = "different"
 	}
-	return storage.GuardedMoveReceipt{SourceID: id, ETag: "\"next\""}, f.err
+	return storage.GuardedMoveReceipt{SourceID: id, ETag: "\"next\"", SHA256: c.SHA256}, f.err
 }
 func TestGuardedMoveProviderDispatch(t *testing.T) {
 	ctx := guardedOwner(t)
@@ -107,7 +109,7 @@ func TestGuardedMoveProviderDispatch(t *testing.T) {
 				t.Fatalf("code=%v guarded=%d ordinary=%d", status.Code(err), f.calls, old.ordinary)
 			}
 			if tc.want == codes.OK {
-				if f.condition != (storage.GuardedMoveCondition{SourceID: "file", IfMatch: "\"fresh\""}) {
+				if f.condition != (storage.GuardedMoveCondition{SourceID: "file", IfMatch: "\"fresh\"", SHA256: strings.Repeat("a", 64)}) {
 					t.Fatal("condition lost")
 				}
 				if _, err := guardedmove.CheckReceipt(res, f.condition); err != nil {
@@ -125,6 +127,11 @@ func TestGuardedMoveRequestRefusal(t *testing.T) {
 	f := &guardedMoveSpy{ordinaryMoveSpy: old}
 	s := &Service{conf: &config{MountID: "fixture"}, Storage: f}
 	for _, mutate := range []func(*provider.MoveRequest){
+		func(r *provider.MoveRequest) { delete(r.Opaque.Map, guardedmove.SHA256Key) },
+		func(r *provider.MoveRequest) {
+			r.Opaque.Map[guardedmove.SHA256Key].Value = []byte(strings.Repeat("A", 64))
+		},
+		func(r *provider.MoveRequest) { r.Opaque.Map[guardedmove.SHA256Key].Value = []byte("invalid") },
 		func(r *provider.MoveRequest) { r.Source = nil },
 		func(r *provider.MoveRequest) { r.Destination.Path = "../new.md" },
 		func(r *provider.MoveRequest) { r.Destination.Path = "./OLD.MD" },
