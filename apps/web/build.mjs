@@ -22,6 +22,13 @@ for (const [name, digest] of Object.entries(brandSource.files)) {
   const actual = createHash("sha256").update(await readFile(join(brand, name))).digest("hex");
   if (actual !== digest) throw Error("Brand asset mismatch: " + name);
 }
+const mark = join(root, "../../third_party/goreemark");
+const markSource = JSON.parse(await readFile(join(mark, "SOURCE.json"), "utf8"));
+for (const [name, digest] of Object.entries(markSource.files)) {
+  const bytes = await readFile(join(mark, name)).catch(() => { throw Error("Run third_party/goreemark/get.sh first: " + name + " is not here."); });
+  const actual = createHash("sha256").update(bytes).digest("hex");
+  if (actual !== digest) throw Error("GoreeMark mismatch: " + name);
+}
 const output = join(root, "dist");
 await mkdir(output, { recursive: true });
 await cp(join(root, "src"), output, { recursive: true });
@@ -30,6 +37,9 @@ await cp(join(ui, "LICENSE"), join(output, "gc-ui", "LICENSE"));
 await mkdir(join(output, "vendor"), { recursive: true });
 await cp(join(oauth, "index.js"), join(output, "vendor", "oauth4webapi.js"));
 await cp(join(oauth, "LICENSE.md"), join(output, "vendor", "oauth4webapi.LICENSE.md"));
+await cp(join(mark, "goreemark_web.wasm"), join(output, "vendor", "goreemark.wasm"));
+await cp(join(mark, "NOTICES.txt"), join(output, "vendor", "goreemark.NOTICES.txt"));
+await cp(join(mark, "LICENSE"), join(output, "vendor", "goreemark.LICENSE.txt"));
 await mkdir(join(output, "brand"), { recursive: true });
 for (const name of Object.keys(brandSource.files)) await cp(join(brand, name), join(output, "brand", name));
 // Some programs ask for this address only.

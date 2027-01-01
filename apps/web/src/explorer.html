@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#e3f3f5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101a1c" media="(prefers-color-scheme: dark)">
@@ -95,6 +95,7 @@
 <button id="new-button" class="gc-button drive-new" type="button" hidden><span data-icon="plus" data-size="24"></span><span>New</span></button>
 <div id="new-menu" class="gc-menu gc-overlay-motion drive-sheet" role="menu" popover="auto" aria-label="New">
 <p id="new-title" class="drive-new__title" dir="auto"></p>
+<button class="gc-menu__item drive-new__doc" role="menuitem" type="button" data-act="mark"><span data-type="mark"></span><span><strong>GoreeMark document</strong><span>Text, tables, charts and sums in one page</span></span></button>
 <button class="gc-menu__item drive-new__doc" role="menuitem" type="button" data-act="text"><span data-type="document"></span><span><strong>Text or Markdown</strong><span>Just words, readable everywhere</span></span></button>
 <hr class="gc-menu__divider">
 <button class="gc-menu__item" role="menuitem" type="button" data-act="folder"><span data-icon="folderPlus"></span>New folder</button>
@@ -126,9 +127,15 @@
 </section>
 <section id="writer" class="drive-writer" hidden aria-labelledby="writer-name">
 <div class="drive-writer__head"><button id="writer-leave" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Back to the files"><span data-icon="arrowLeft"></span></button><span id="writer-icon"></span>
-<div class="drive-writer__name"><h2 id="writer-name" dir="auto"></h2><p id="writer-state" role="status" aria-live="polite"></p></div>
+<div class="drive-writer__name"><h2 id="writer-name" dir="auto" tabindex="-1"></h2><p id="writer-state" role="status" aria-live="polite"></p></div>
 <button id="writer-again" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Try again</button><button id="writer-copy" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Save mine as a copy</button>
+<button id="writer-edit" class="gc-button gc-button--secondary gc-button--round" type="button" hidden>Edit</button><div id="writer-mode" class="drive-writer__mode" role="group" aria-label="Show"><button type="button" data-mode="page" data-name="Page" aria-label="Page" aria-pressed="true"></button><button type="button" data-mode="source" data-name="Source" aria-label="Source" aria-pressed="false"></button></div>
 <button id="writer-versions" class="gc-button gc-button--quiet gc-button--icon" type="button" aria-label="Earlier versions"><span data-icon="clock"></span></button><button id="writer-share" class="gc-button gc-button--round" type="button">Share</button></div>
+<div id="writer-tools" class="drive-writer__tools" role="toolbar" aria-label="Writing"><label class="drive-writer__style"><span class="drive-hidden">Style</span><select id="writer-style"></select><span data-icon="chevronDown" data-size="16"></span></label>
+<button type="button" data-mark="bold" aria-label="Bold"><span data-icon="bold"></span></button><button type="button" data-mark="italic" aria-label="Italic"><span data-icon="italic"></span></button><button type="button" data-mark="link" aria-label="Link"><span data-icon="link"></span></button><hr>
+<button type="button" data-mark="todo" aria-label="To-do list"><span data-icon="tick"></span></button><button type="button" data-mark="table" aria-label="Table"><span data-icon="table"></span></button><button type="button" data-mark="chart" aria-label="Chart"><span data-icon="chart"></span></button><button type="button" data-mark="calculation" aria-label="Sum"><span data-icon="calc"></span></button>
+<button id="writer-source" type="button" aria-label="Show the source" aria-pressed="false"><span data-icon="eye"></span></button></div>
+<article id="writer-page" class="drive-mark"></article>
 <div class="drive-writer__page"><textarea id="writer-text" dir="auto" maxlength="1000000" placeholder="Write something" autocomplete="off"></textarea></div>
 <p id="writer-words" class="drive-writer__words drive-quiet"></p>
 </section>
@@ -267,6 +274,11 @@
 <form id="text-form" autocomplete="off"><h2 id="text-title">New text</h2>
 <fieldset class="drive-seg"><legend class="drive-hidden">Kind</legend><label><input type="radio" name="text-kind" value="text" checked><span>Plain text</span></label><label><input type="radio" name="text-kind" value="markdown"><span>Markdown</span></label></fieldset>
 <div class="gc-field"><label for="text-name">Name</label><input id="text-name" class="gc-input" maxlength="250" required aria-describedby="text-error text-hint"><span id="text-hint" class="gc-field__hint"></span><span id="text-error" class="gc-field__error" role="alert"></span></div>
+<div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Cancel</button><button class="gc-button" type="submit">Start writing</button></div></form>
+</dialog>
+<dialog id="mark-dialog" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="mark-title">
+<form id="mark-form" autocomplete="off"><h2 id="mark-title">New GoreeMark document</h2>
+<div class="gc-field"><label for="mark-name">Name</label><input id="mark-name" class="gc-input" maxlength="250" required aria-describedby="mark-error"><span id="mark-error" class="gc-field__error" role="alert"></span></div>
 <div class="gc-dialog__actions"><button class="gc-button gc-button--quiet" type="button" data-close>Cancel</button><button class="gc-button" type="submit">Start writing</button></div></form>
 </dialog>
 <dialog id="writer-ask" class="gc-dialog gc-overlay-motion drive-dialog" aria-labelledby="writer-ask-title">

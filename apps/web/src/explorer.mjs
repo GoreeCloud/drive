@@ -9,6 +9,7 @@ import {createDash,pickUp} from "./dash.mjs";
 import {createPhotos,createCutter} from "./photo.mjs";
 import {createWriter} from "./writer.mjs";
 import {mayWrite,documentName,firstText} from "./documents.mjs";
+import {createEngine,isPage,MAX_PAGE} from "./mark.mjs";
 import {plainTextPreview,MAX_PREVIEW_BYTES} from "./preview.mjs";
 import {isLocalWriteOrigin,validateFolderName,nameKey} from "./workspace.mjs";
 import {MAX_BYTES} from "./integrity.mjs";
@@ -94,7 +95,7 @@ $("toast-close").addEventListener("click",hideToast);
 // Dialogs
 const openDialog=id=>{const d=$(id);if(!d.open){d.showModal();overlayChanged();}};
 const closeDialog=id=>{const d=$(id);if(d.open)d.close();};
-const DIALOGS=["finder","text-dialog","writer-ask","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","happened-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
+const DIALOGS=["finder","text-dialog","mark-dialog","writer-ask","trash-ask","report-dialog","program-ask","program-end","folder-dialog","rename-dialog","rename-many","look-dialog","pins-dialog","happened-dialog","photo-dialog","trash-confirm","share-dialog","versions-dialog","stop-dialog","download-panel"];
 const MENUS=["item-menu","new-menu","sort-menu","filter-menu","account-menu"];
 const overlay=()=>DIALOGS.find(id=>$(id).open)??MENUS.find(id=>$(id).matches(":popover-open"))??(guide.isOpen()?"guide":details.over()?"lens":settings.on()?"settings":writer.on()?"writer":difference.on()?"compare":selecting?"select-bar":undefined);
 // While something lies over the files, the history has one more entry, so that the
@@ -741,7 +742,8 @@ initActionMenu($("new-button"),$("new-menu"),{onSelect(item){
 }});
 // From the dashboard, what is new goes to the top of the own files.
 async function startNew(act){
-  if(["folder","text"].includes(act)&&collection==="dashboard"&&!await openSpace(home))return;
+  if(["folder","text","mark"].includes(act)&&collection==="dashboard"&&!await openSpace(home))return;
+  if(act==="mark"){setTimeout(()=>{if(!busy){$("mark-error").textContent="";$("mark-name").value="";openDialog("mark-dialog");$("mark-name").focus();}});return;}
   if(act==="text"){setTimeout(()=>{if(!busy){$("text-error").textContent="";$("text-name").value="";textHint();openDialog("text-dialog");$("text-name").focus();}});return;}
   if(act==="folder")setTimeout(()=>{if(!busy){$("folder-error").textContent="";$("new-folder-name").value="";openDialog("folder-dialog");}});
   else $(act==="files"?"upload-file":"upload-folder").click();
@@ -749,13 +751,15 @@ async function startNew(act){
 
 const textKind=()=>$("text-form").elements["text-kind"].value,textHint=()=>{$("text-hint").textContent=textKind()==="markdown"?"Headings, lists and links are written as simple signs. Its end is .md.":"Its end is .txt.";};
 $("text-form").addEventListener("change",textHint);
-$("text-form").addEventListener("submit",event=>{
-  event.preventDefault();const kind=textKind(),name=documentName($("text-name").value,kind),folder=stack.at(-1);
+$("text-form").addEventListener("submit",event=>{event.preventDefault();begin("text",textKind());});
+$("mark-form").addEventListener("submit",event=>{event.preventDefault();begin("mark","mark");});
+function begin(form,kind){
+  const typed=$(form+"-name").value,name=documentName(typed,kind),folder=stack.at(-1),wrong=$(form+"-error");
   if(busy||!folder||!client?.canUpload(space?.id,folder.id))return;
-  try{validateFolderName(name);}catch{$("text-error").textContent="This name does not work on every device. Try another one.";return;}
-  if(inventory.some(r=>nameKey(r.name)===nameKey(name))){$("text-error").textContent="There is already something with this name here.";return;}
-  closeDialog("text-dialog");writer.create({place:{space:space.id,folder:folder.id},name,text:firstText($("text-name").value,kind)});
-});
+  try{validateFolderName(name);}catch{wrong.textContent="This name does not work on every device. Try another one.";return;}
+  if(inventory.some(r=>nameKey(r.name)===nameKey(name))){wrong.textContent="There is already something with this name here.";return;}
+  closeDialog(form+"-dialog");writer.create({place:{space:space.id,folder:folder.id},name,text:firstText(typed,kind)});
+}
 async function showSpaces(first=false) {
   if(busy||pendingUpload())return;
   dropPair();space=null;stack=[];
@@ -1077,6 +1081,7 @@ addEventListener("pagehide",()=>reset("Not signed in.","info",true));
 addEventListener("pageshow",event=>{if(event.persisted&&signIn)location.reload();});
 
 function selectDownload(record) {
+  if(mayRead(record)&&client?.canDownload(spaceOf(record),record.id)){openWriter(record);return;}
   const place=spaceOf(record);
   if(busy || pendingUpload() || !client?.canDownload(place,record.id))return;
   clearDownload();opened.note(record.id);
@@ -1441,6 +1446,8 @@ const finder=createFinder({$,store:()=>localStorage,host:{
 const openFinder=async(text="")=>{if(!await writer.leave())return;if(client&&!$("file-panel").hidden&&!busy&&!pendingUpload()&&!DIALOGS.some(id=>$(id).open)&&!guide.isOpen())finder.open(text);};
 // A text is written over the files as well.
 const writer=createWriter({$,host:{
+  engine:createEngine(async()=>{const r=await fetch("./vendor/goreemark.wasm",{credentials:"omit",redirect:"error"});if(!r.ok)throw Error("engine");return r;}),
+  open:followLink,mayEdit:r=>!!r&&!r.shared&&!!client?.canUseTrash(spaceOf(r)),edit:r=>afterFound({...r,kind:"file",space:spaceOf(r),path:r.path??stack.slice(1).map(s=>s.name)},found=>openWriter(found)),
   status,save:saveBlob,mayShare:r=>!!client?.canShare(spaceOf(r),r.id),share:r=>openShare(r),versions:r=>openVersions(r),
   shell(on){$("file-panel").toggleAttribute("data-writing",on);controls();overlayChanged();if(!on&&stale)setTimeout(reread);},
   async read({space:at,folder},id,version){
@@ -1470,11 +1477,25 @@ async function storeText(c,{place:{space:at,folder},record,raw,file,free}){
   const stored=(await c.listChildren(at,folder,signal)).find(r=>r.id===id);if(!stored)throw Error("It could not be confirmed that this is saved.");return stored;
 }
 const mayEdit=record=>!!space&&!!stack.length&&mayWrite(record)&&!!client?.canReplace(space.id,stack.at(-1).id,record.id);
+// A document that is a page is shown right away, also where it cannot be changed.
+const mayRead=record=>isPage(record.name)&&mayWrite(record)&&record.size<=4*MAX_PAGE;
 async function openWriter(record){
-  if(!mayEdit(record))return;const place={space:space.id,folder:stack.at(-1).id};clearDownload();closeDialog("download-panel");
-  const done=await runApart("Opening…",c=>c.download(place.space,record.id),true);if(!done?.value)return;
-  try{await writer.open({place,record,blob:done.value.blob});opened.note(record.id);status("",undefined,true);}catch(error){status(error.message,"negative");}
+  const readOnly=!mayEdit(record),from=spaceOf(record);if(readOnly&&!mayRead(record)||busy||pendingUpload()||!client?.canDownload(from,record.id))return;
+  const place=readOnly?null:{space:space.id,folder:stack.at(-1).id};clearDownload();closeDialog("download-panel");
+  const done=record.size?await runApart("Opening…",c=>c.download(from,record.id),true):{value:{blob:new Blob([])}};if(!done?.value)return;
+  try{await writer.open({place,record,readOnly,blob:done.value.blob});opened.note(record.id);status("",undefined,true);}catch(error){status(error.message,"negative");}
 }
+// A link in a document to another file: a way that begins at the folder of the document.
+async function followLink(to,place){
+  const names=to.split(/[?#]/)[0].split("/").map(n=>{try{return decodeURIComponent(n);}catch{return n;}}),way=stack.slice(1).map(s=>s.name),missing=()=>status("“"+names.at(-1)+"” was not found from here.","negative");
+  if(!place||space?.id!==place.space||stack.at(-1)?.id!==place.folder||to.startsWith("/")){status("Open the folder of this document first, then follow the link.");return;}
+  for(const name of names.slice(0,-1)){if(name===".."){if(!way.length){missing();return;}way.pop();}else if(name&&name!==".")way.push(name);}
+  const last=names.at(-1);if(!last){missing();return;}
+  const done=await runApart("Looking for it…",async c=>{const trail=await c.findPath(place.space,way);return (await c.listChildren(place.space,trail.at(-1)?.id??stack[0].id)).find(r=>r.name===last)??null;},true);
+  if(!done||done.error)return;if(!done.value){stale=true;missing();return;}
+  if(!await writer.leave())return;const found={...done.value,space:place.space,path:way};found.kind==="folder"?openFound(found):afterFound(found,r=>openWriterOr(r));
+}
+const openWriterOr=record=>mayRead(record)?openWriter(record):selectDownload(record);
 // The settings lie over the files, which stay as they are behind them.
 let build={revision:"unknown",built:null};
 const readJSON=async path=>{try{const r=await fetch(path,{credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});return r.ok?readBuild(await r.json()):null;}catch{return null;}};

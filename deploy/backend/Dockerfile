@@ -38,11 +38,23 @@ COPY --from=fixture-build --chown=10001:10001 /out/state /fixture
 USER 10001:10001
 ENTRYPOINT ["/fixture-tool"]
 
+# GoreeMark's own engine for the web client, from its pinned source. The fingerprint in
+# third_party/goreemark/SOURCE.json decides whether the result is the reviewed one.
+FROM rust:1.99-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS goreemark-build
+ADD https://github.com/GoreeCloud/goreemark.git#eed70e09d2381b070b94512a89a1944cebcfe0ad /goreemark
+WORKDIR /goreemark
+RUN rustup target add wasm32-unknown-unknown && cargo fetch --locked
+RUN --network=none sh web/build.sh
+
+FROM scratch AS goreemark
+COPY --from=goreemark-build /goreemark/target/wasm32-unknown-unknown/web/goreemark_web.wasm /
+
 # First-party web client. The build only copies and verifies reviewed files.
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web-build
 WORKDIR /src
 COPY LICENSE ./
 COPY third_party ./third_party
+COPY --from=goreemark /goreemark_web.wasm ./third_party/goreemark/
 COPY apps/web ./apps/web
 # The page tells which revision it is, and when it was built (UTC, 2026-12-25T20:00:00Z).
 ARG REVISION=unknown

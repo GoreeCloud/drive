@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/GoreeCloud/goreemark",
+  "revision": "eed70e09d2381b070b94512a89a1944cebcfe0ad",
+  "version": "0.1.0-dev.50",
+  "build": "third_party/goreemark/get.sh, Rust 1.99.1",
+  "files": {
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "NOTICES.txt": "eabd29f1a219e9921caaaaba46989d18205cfc5a6ea57f975a14a56eecf569ea",
+    "goreemark_web.wasm": "424863dbd493674f7b67084e2923153d332a360e98d9eb81d6a452b130fba248"
+  }
+}
