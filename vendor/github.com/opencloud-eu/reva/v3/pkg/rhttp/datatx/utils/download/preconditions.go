@@ -38,6 +38,13 @@ func strongEntityTag(value string) bool {
 // ifMatch allows an existing representation only when the entire condition
 // is valid and a strong validator matches (or the condition is exactly *).
 func ifMatch(h http.Header, current string) bool {
+	return MatchesIfMatch(h, current)
+}
+
+// MatchesIfMatch evaluates If-Match against an existing representation. It
+// only evaluates the supplied validator; callers must provide mutation-time
+// synchronization if using it for a write.
+func MatchesIfMatch(h http.Header, current string) bool {
 	values := h.Values("If-Match")
 	if len(values) == 0 {
 		return true

@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/GoreeCloud/goreemark",
-  "revision": "a4928458a4ce32418471948e54c9d5fcd769c807",
+  "revision": "eed70e09d2381b070b94512a89a1944cebcfe0ad",
   "version": "0.1.0-dev.50",
   "build": "third_party/goreemark/get.sh, Rust 1.99.1",
   "files": {

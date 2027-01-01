@@ -1,6 +1,4 @@
 {
-  "repository": "https://github.com/GoreeCloud/gc-ui",
-  "revision": "7158bb3b3d00a16269106b081bbf2b4887bf2a84",
   "files": {
     "LICENSE": "cf6d03d1d5b1a0bf28ce369c3df4a9386ca5fe1449014a2f540a8d21181a10f6",
     "android/material3-expressive/README.md": "79adc7c7c8c5e377d554a39ad5949ac4697c79f295cda9ced4c63d1ba4fa3e36",
@@ -84,5 +82,7 @@
     "src/window-command-nodes.d.ts": "14fc728c6fa0ffe374aa48ef7de99717f33836b6a0c591c3e05b6ed053020bca",
     "src/window-command-nodes.js": "f5ced63a33ecc04f453d3d13d38924a914ca51ba88faeb5d0eed70e80ffd0367",
     "tokens/gc.tokens.json": "a9870f105da971ee1567599981a54f87873d37a77365380327150dafc290e29a"
-  }
+  },
+  "repository": "https://github.com/GoreeCloud/gc-ui",
+  "revision": "7158bb3b3d00a16269106b081bbf2b4887bf2a84"
 }

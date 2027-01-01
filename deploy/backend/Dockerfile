@@ -41,7 +41,7 @@ ENTRYPOINT ["/fixture-tool"]
 # GoreeMark's own engine for the web client, from its pinned source. The fingerprint in
 # third_party/goreemark/SOURCE.json decides whether the result is the reviewed one.
 FROM rust:1.99-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS goreemark-build
-ADD https://github.com/GoreeCloud/goreemark.git#a4928458a4ce32418471948e54c9d5fcd769c807 /goreemark
+ADD https://github.com/GoreeCloud/goreemark.git#eed70e09d2381b070b94512a89a1944cebcfe0ad /goreemark
 WORKDIR /goreemark
 RUN rustup target add wasm32-unknown-unknown && cargo fetch --locked
 RUN --network=none sh web/build.sh
