@@ -232,6 +232,19 @@ func (t *Tree) CreateDir(ctx context.Context, n *node.Node) (err error) {
 
 // Move moves the source to an absent target without replacing another node.
 func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node) (err error) {
+	return t.move(ctx, oldNode, newNode, false)
+}
+
+// MoveAtomic is the strict same-parent file primitive; callers must separately
+// hold a qualified writer domain and check the reviewed source revision.
+func (t *Tree) MoveAtomic(ctx context.Context, oldNode, newNode *node.Node) error {
+	if oldNode.SpaceID != newNode.SpaceID || oldNode.ParentID != newNode.ParentID || oldNode.IsDir(ctx) {
+		return errtypes.NotSupported("strict same-parent file rename required")
+	}
+	return t.move(ctx, oldNode, newNode, true)
+}
+
+func (t *Tree) move(ctx context.Context, oldNode, newNode *node.Node, strict bool) (err error) {
 	_, span := tracer.Start(ctx, "Move")
 	defer span.End()
 	if oldNode.SpaceID != newNode.SpaceID {
@@ -262,7 +275,11 @@ func (t *Tree) Move(ctx context.Context, oldNode *node.Node, newNode *node.Node)
 		parentPath := oldNode.ParentPath()
 
 		// rename child
-		err = noreplace.Rename(
+		rename := noreplace.Rename
+		if strict {
+			rename = noreplace.RenameAtomic
+		}
+		err = rename(
 			filepath.Join(parentPath, oldNode.Name),
 			filepath.Join(parentPath, newNode.Name),
 		)
