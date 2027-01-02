@@ -71,6 +71,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| January 1, 2027 | **Security:** `go-chi/chi` 5.5.0 and `gobwas/ws` 1.6.1. The versions before have known weaknesses (GO-2026-6824, GO-2026-6940, GO-2026-7150) in parts that Drive does not call. |
 | January 1, 2027 | **Security:** updates the libraries behind ten warnings of GitHub. `go-jose/v3`, which has no fixed release, is gone: `lico` 0.70.0 and `oidc-go` 1.3.0 use `go-jose/v4` 4.1.9. The OpenTelemetry exporters are 1.48.0 (traces) and 0.24.0 (logs); `crewjam/saml` is 0.6.3 and `goxmldsig` 1.6.1. The bundled sign-in service, which Drive does not start, now refuses a lookup without a session or for somebody else. Stored data does not change. |
 | January 1, 2027 | **Fixed (web):** signing out while Analytics was still counting left an unhandled error in the browser. |
 | January 1, 2027 | **Fixed (web):** the trash, opened while Drive was still reading a list, said that Drive is busy and stayed empty. It now waits for the list, at most nine seconds. |
