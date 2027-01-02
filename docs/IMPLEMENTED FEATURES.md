@@ -21,6 +21,7 @@ client in Chromium with made-up accounts and files.
 | Feature | Limits | Evidence |
 | --- | --- | --- |
 | Sign-in at the operator's identity provider; tokens stay in memory | Needs a provider with OpenID Connect discovery | Rehearsal, unit tests |
+| **Outlines** while files load, and a page of its own for a broken connection, also when Drive is opened without one; tries again by itself | A device keeps that page only, no files. Not checked: Safari, a real phone | Unit tests, Chromium |
 | **Dashboard** with the last files, pinned folders and what happened, first in the bar and shown at the start | 24 folders of the own files. When a file was opened is known only in one browser | Rehearsal, unit tests, Chromium |
 | Folders, list and tiles, path, Back button | 5,000 items per folder | Rehearsal, Chromium and Firefox |
 | **Sorting** in seven ways, groups by kind or date, an order for a single folder, and filters, inside the search bar | Kept in one browser | Unit tests, Chromium |

@@ -6,6 +6,7 @@ import {organize,favoriteKey,summarizeListing,groupOf,ORDERS,WAYS,GROUPS} from "
 import {createOrders,createOpened,isList} from "./order.mjs";
 import {MAX_PINS,COLORS,PLAIN,NO_LOOK,findSigns,lookOf,sameLook,shownLook,signName,signPath,usualSign} from "./looks.mjs";
 import {createDash,pickUp} from "./dash.mjs";
+import {outlines,createAway,awayText} from "./waiting.mjs";
 import {createPhotos,createCutter} from "./photo.mjs";
 import {createWriter} from "./writer.mjs";
 import {mayWrite,documentName,firstText} from "./documents.mjs";
@@ -283,7 +284,7 @@ function reset(message="Disconnected.",kind="info",quiet=false) {
   clearTimeout(renewal);renewal=null;account=null;stale=false;closeForever();closeDialog("folder-dialog");closeDialog("pins-dialog");
   for(const id of MENUS)if($(id).matches(":popover-open"))$(id).hidePopover();
   difference.hide();pair.stop();lastPair=null;details.reset();guide.reset();finder.reset();settings.reset();closeDialog("trash-ask");closeDialog("report-dialog");
-  generation++; client?.close(); client=null; stack=[];space=home=null;others=0;busy=false;views=new Map();at=null;
+  away.hide();generation++; client?.close(); client=null; stack=[];space=home=null;others=0;busy=false;views=new Map();at=null;
   $("entries").replaceChildren(); $("files-title").textContent="My files";renderPath();showQuota();showAccount();
   $("file-panel").hidden=true; showEntrance();
   $("access-token").value=""; $("test-writes").checked=false;$("new-folder-name").value="";controls();status(message,kind,quiet);
@@ -439,24 +440,35 @@ addEventListener("popstate",async event=>{
   // The entry of something that is closed by now takes no extra step.
   overlayChanged();
 });
-async function load(title,fn,render,collectionNext=null) {
+// A page of its own for a broken connection, in place of a list that could not be read.
+const away=createAway({parts:{page:$("away"),title:$("away-title"),text:$("away-text"),button:$("away-again")}});
+// Says so early when the browser knows that there is no network.
+const CUT=2500;
+async function load(title,fn,render,collectionNext=null,again=null) {
   if(!client || busy || pendingUpload()) return;
   const current=++generation, active=client;
   pictures.restart();collection=collectionNext;dropSelection();
   details.forget();clearDownload();clearSubtree();stale=false;dash.clear();inventory=[];renderEntry=null;resetFilters();$("upload-file").value="";$("upload-folder").value="";$("new-folder-name").value="";clearListingSummary();
   busy=true; listNode().replaceChildren(); $("files-title").textContent=title;renderPath();controls();status("Loading…","info",true);
+  const byItself=away.quiet(),unread=()=>{listNode().replaceChildren();dash.clear();away.show(again);};
+  if(!byItself){away.hide();showView();collectionNext==="dashboard"?dash.wait():listNode().append(...outlines());}
+  const cut=setTimeout(()=>{if(again&&current===generation&&client===active&&busy&&navigator.onLine===false&&!away.shown())unread();},CUT);
   $("folder-search").placeholder=searchHint(space||collection&&collection!=="dashboard"?title:"");
   try {
     const records=await fn(active);
     if(current!==generation||client!==active)return;
+    const waited=away.shown();away.hide();listNode().replaceChildren();
     $("files-title").textContent=title;render(records);
     status(count(records.length,"item")+" in "+title,"info",true);
-    if(!settings.on()){titleNode().focus({preventScroll:true});toTop();}return true;
+    if(!settings.on()&&(!waited||!byItself||document.activeElement===document.body)){titleNode().focus({preventScroll:true});toTop();}return true;
   } catch(error) {
     if(current!==generation||client!==active)return;
     if(error.code==="session"){endSession();return;}
-    status(error.message||"This could not be loaded.","negative");
+    // What was not reached gets its own page; an answer that says no is told as before.
+    if(error.away&&again){unread();status(awayText(navigator.onLine!==false).join(". "),"negative",true);}
+    else{away.hide();listNode().replaceChildren();dash.clear();status(error.message||"This could not be loaded.","negative");}
   } finally {
+    clearTimeout(cut);
     if(current===generation&&client===active){busy=false;controls();}
   }
 }
@@ -769,7 +781,7 @@ async function showSpaces(first=false) {
     if(first&&home)return;
     inventory=records.filter(r=>!r.virtual).map(r=>({...r,name:spaceLabel(r),kind:"space"}));
     renderEntry=record=>row(record,()=>openSpace(records.find(r=>r.id===record.id)));repaint();
-  });
+  },null,()=>showSpaces(first));
   if(!done)return;
   if(first&&home)return showCollection("dashboard");
   remember();return true;
@@ -798,7 +810,7 @@ async function showCollection(kind){
       records.map(r=>starChanges.has(r.id)?Object.freeze({...r,starred:starChanges.get(r.id).record.starred}):r);
     renderEntry=record=>row(record,record.kind==="folder"?()=>openCollected(record,true):client.canDownload(record.space,record.id)?()=>selectDownload(record):()=>openCollected(record,false));repaint();if(records.some(r=>r.kind==="folder"))readLooks(records);
     if(starredOnly&&more)status("Only the first 500 starred items are shown.");
-  },kind);
+  },kind,()=>showCollection(kind));
   if(done&&!again)remember();
   return done;
 }
@@ -839,7 +851,7 @@ async function showFolder() {
     // Read again: what happened here may have changed the other side as well.
     if(pair.on()&&(same||!pair.rest.inventory))await readRest(c);
     return records;
-  },records=>{inventory=records;renderEntry=folderRow(selected);repaint();if(pair.on()){pair.showRest();controls();}});
+  },records=>{inventory=records;renderEntry=folderRow(selected);repaint();if(pair.on()){pair.showRest();controls();}},null,()=>showFolder());
   if(done&&!same)remember();
   if(done&&same&&difference.on())await compare(true);
   return done;
@@ -852,7 +864,7 @@ const FRESH=60000;
 // The mark of each open folder from when it was read.
 const marks=new Map();let freshening=false;
 const keepMark=(c,spaceId,id)=>{marks.delete(id);return c.folderMark(spaceId,id).then(mark=>{if(client===c)marks.set(id,mark);},()=>{});};
-const settled=()=>!!client&&!!space&&!!stack.length&&!collection&&!document.hidden&&!settings.on()&&!writer.on()&&!busy&&!pendingUpload()&&!selecting&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!guide.isOpen();
+const settled=()=>!!client&&!away.shown()&&!!space&&!!stack.length&&!collection&&!document.hidden&&!settings.on()&&!writer.on()&&!busy&&!pendingUpload()&&!selecting&&!client.pickedItem()&&!DIALOGS.some(id=>$(id).open)&&!MENUS.some(id=>$(id).matches(":popover-open"))&&!guide.isOpen();
 async function freshen(){
   if(freshening||!settled())return;
   const active=client,view=generation,mine=space,folder=stack.at(-1),beside=pair.on()?pair.rest:null;

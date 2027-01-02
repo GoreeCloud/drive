@@ -4,6 +4,7 @@ import {glyph,typeIcon,fileType} from "./icons.mjs";
 import {formatSize} from "./transfer.mjs";
 import {hasPicture} from "./pictures.mjs";
 import {MAX_PINS} from "./looks.mjs";
+import {dashOutlines} from "./waiting.mjs";
 const make=(tag,name="",text="")=>{const e=document.createElement(tag);if(name)e.className=name;if(text)e.textContent=text;return e;};
 const clock=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"}),date=new Intl.DateTimeFormat(undefined,{month:"long",day:"numeric"}),full=new Intl.DateTimeFormat(undefined,{month:"long",day:"numeric",year:"numeric"});
 export function dayText(at,now=new Date()){
@@ -63,5 +64,5 @@ export function createDash({$,host}){
     if(ids.length>MAX_PINS){$("pins-problem").textContent="At most "+MAX_PINS+" folders can be pinned.";return;}
     $("pins-save").disabled=true;try{await host.savePins(ids);$("pins-dialog").close();}catch(error){$("pins-problem").textContent=error.message||"This could not be saved.";}finally{$("pins-save").disabled=false;}
   });
-  return Object.freeze({show,clear(){root.replaceChildren();pins=[];},lock(on){root.querySelectorAll("button").forEach(b=>{b.disabled=on;});}});
+  return Object.freeze({show,wait(){root.replaceChildren(dashOutlines());},clear(){root.replaceChildren();pins=[];},lock(on){root.querySelectorAll("button").forEach(b=>{b.disabled=on;});}});
 }

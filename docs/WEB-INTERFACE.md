@@ -74,6 +74,27 @@ changed is described in [Workspace](WORKSPACE.md), and sign-in in
   under way. Lists, searches and stars are then asked for again, twice at most. A
   change is never sent twice: Drive looks into the folder to see what happened.
 
+## Waiting and no connection
+
+- **While files load,** their outlines stand where they will be: lines, tiles, or the
+  cards of the dashboard. They appear only after a moment, so a fast answer does not
+  make them flash. The search bar and the navigation are real from the start.
+- **A list that cannot be read** because nothing was reached gives way to a page that
+  says so. "You are offline" means that the browser has no network. "Drive does not
+  answer" means that it has one and still gets no answer. An answer that says no,
+  such as a missing right, is told as before.
+- **Drive tries again by itself:** when the network is back, and otherwise after 3, 10,
+  30 and then every 60 seconds. The page stays still meanwhile.
+- **What is on the screen stays there.** An open list is never replaced because a later
+  request fails.
+- **Opening Drive without a connection** shows the same page instead of the one of the
+  browser. A service worker keeps six files for it, which are the same for everybody
+  and hold nothing private. It steps in only when a page of Drive cannot be opened, or
+  when the web server answers 502 or 504.
+- **Taking it back:** build with `WITHDRAW_OFFLINE=1`. Each device then deletes what it
+  kept the next time it opens Drive.
+- With less movement set on the device, all of it is still.
+
 ## Dashboard
 
 - **Pick up where you left off** shows the three files that were opened in this
@@ -338,6 +359,7 @@ ends that first. The entries hold only numbers, no names and no identifiers.
 | Local storage | Settings that differ from the usual ones, for everybody who uses this browser | They are set back |
 | Local storage | The order of folders that have one of their own, by their identity, at most 200 | It is set back |
 | Local storage | When files were opened, by their identity, at most 300 | Sign-out |
+| Cache of the service worker | The page for a broken connection: six files without anything private | A new version replaces it |
 | Local storage | Searches the person chose to keep, for each account | They are removed there |
 
 Tokens and files are never stored. After a reload the mark makes Drive open the
@@ -357,7 +379,7 @@ Run `sh third_party/goreemark/get.sh` once before: it builds GoreeMark's module 
 pinned source and compares its fingerprint. `--docker` does it without Rust.
 
 `browser-smoke.mjs`, `details-smoke.mjs`, `pair-smoke.mjs`,
-`find-smoke.mjs`, `settings-smoke.mjs`, `dash-smoke.mjs` and `writer-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
+`find-smoke.mjs`, `settings-smoke.mjs`, `dash-smoke.mjs`, `writer-smoke.mjs` and `waiting-smoke.mjs` in `apps/web/test` check the page in Chromium with made-up data.
 It also checks that on a phone the page stays still and only the frame scrolls, so
 that the browser cannot move the navigation bar.
 The [rehearsal](../deploy/backend/README.md#rehearse) uses it against the real
