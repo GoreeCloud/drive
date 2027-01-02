@@ -26,7 +26,7 @@ import (
 	"sync"
 
 	"github.com/desertbit/timer"
-	"github.com/go-jose/go-jose/v3"
+	"github.com/go-jose/go-jose/v4"
 )
 
 // Provider represents an OpenID Connect server's configuration.
@@ -229,7 +229,7 @@ func (p *Provider) start(ctx context.Context, started chan error, updates chan *
 			p.logger.Printf("ODIC provider discover document loaded, expires: %v\n", expires)
 		}
 		if wellKnown != nil && kLoad {
-			dst := jose.JSONWebKeySet{}
+			dst := JSONWebKeySet{}
 			if wellKnown.JwksURI != "" {
 				jwksURI, err := url.Parse(wellKnown.JwksURI)
 				if err != nil {
@@ -240,13 +240,20 @@ func (p *Provider) start(ctx context.Context, started chan error, updates chan *
 				} else {
 					p.logger.Printf("fetching OIDC provider jwks: %v", wellKnown.JwksURI)
 					expires, err := fetchJSON(ctx, jwksURI, &dst, p.httpClient, p.httpHeader)
+					for _, skipErr := range dst.Skipped {
+						p.logger.Printf("OIDC provider jwks %v\n", skipErr)
+					}
+					if err == nil && len(dst.Keys) == 0 && len(dst.Skipped) > 0 {
+						// Keep the keys from before, as none of the new ones can be used.
+						err = fmt.Errorf("none of the %d keys can be used", len(dst.Skipped))
+					}
 					if err != nil {
 						ignore = fmt.Errorf("failed to fetch jwks: %v", err)
 						if errors == nil {
 							p.logger.Printf("OIDC provider %v\n", ignore)
 						}
 					} else {
-						jwks = &dst
+						jwks = &dst.JSONWebKeySet
 						kUpdated = true
 					}
 					kLoad = false

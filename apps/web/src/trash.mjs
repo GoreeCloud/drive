@@ -9,7 +9,7 @@ const items=n=>n.toLocaleString()+(n===1?" item":" items");
 // The whole days until the server deletes something that was put here at that time.
 export const daysLeft=(deleted,days,now=Date.now())=>Math.max(0,Math.ceil((deleted+days*864e5-now)/864e5));
 const goneIn=(deleted,days)=>{const n=daysLeft(deleted,days);return n?"Gone in "+n.toLocaleString()+(n===1?" day":" days"):"Gone soon";};
-// host: {days(),work(progress,action),place(),status(text,kind),ask(title,names,run),names(items),tell(result,what),changed(),hold(line,choose)}
+// host: {days(),idle(),work(progress,action),place(),status(text,kind),ask(title,names,run),names(items),tell(result,what),changed(),hold(line,choose)}
 export function createTrash({host}){
   let days=null,place=null,entries=null,choosing=false,anchor=null,root=null,tools=null,round=0,problem="";
   const marked=new Set(),lines=new Map();
@@ -27,7 +27,12 @@ export function createTrash({host}){
     draw();if(done.value.text){host.changed();host.status(done.value.text,done.value.kind??"positive");root.focus({preventScroll:true});}
   }
   const lock=on=>{for(const box of [root,tools])box?.querySelectorAll("button").forEach(b=>{b.disabled=on;});};
-  const read=()=>step("Reading the trash…",async(c,s)=>({entries:await c.listTrash(s)}),true);
+  // Drive may still be reading the list behind this page. That takes a moment, so it is waited for.
+  async function read(){
+    const mine=root;
+    for(let n=0;n<60&&root===mine&&!host.idle();n++)await new Promise(ok=>setTimeout(ok,150));
+    if(root===mine)step("Reading the trash…",async(c,s)=>({entries:await c.listTrash(s)}),true);
+  }
   const back=chosen=>{
     lock(true);
     if(chosen.length===1)step("Bringing it back…",async(c,s)=>({entries:(await c.restoreItem(s,chosen[0].key)).entries,text:"Restored: "+chosen[0].name,ended:true}));

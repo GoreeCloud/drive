@@ -1518,7 +1518,8 @@ const settings=createSettings({$,prefs,build:{get revision(){return build.revisi
     },
     remove:()=>keepPhoto(null,"Your letters are shown now."),
   },
-  trash:{days:trashDays,status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
+  // An upload that was interrupted does not end by itself: nothing waits for it.
+  trash:{days:trashDays,idle:()=>!busy||!client||!!pendingUpload(),status,names:someNames,tell:tellResult,work:runApart,ask:askForever,
     place:()=>{const s=client?.canUseTrash(space?.id)?space:client?.canUseTrash(home?.id)?home:null;stale=true;return s&&{id:s.id,name:spaceLabel(s)};},
     changed(){gone.clear();stale=true;refreshQuota();},hold:(line,choose)=>holdable(line,null,null,()=>{dropHold();held=performance.now()+1500;choose();})},
   programs:()=>ofMine((c,space)=>c.programs(space)),letIn:(id,role)=>ofMine((c,space)=>c.letIn(space,id,role)),endAccess:permission=>ofMine((c,space)=>c.endAccess(space,permission)),

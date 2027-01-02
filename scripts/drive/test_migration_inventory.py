@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -99,7 +100,16 @@ class InventoryTest(unittest.TestCase):
         def mutate(fd, length):
             data = original_read(fd, length)
             if data:
-                item.write_bytes(b"abd")
+                # File times move in kernel ticks. A rewrite of the same size within
+                # the same tick looks unchanged, so wait until the clock has moved.
+                before = item.stat().st_mtime_ns
+                for _ in range(200):
+                    item.write_bytes(b"abd")
+                    if item.stat().st_mtime_ns != before:
+                        break
+                    time.sleep(0.005)
+                else:
+                    self.fail("the clock of the file system did not move")
             return data
         with patch.object(inventory.os, "read", side_effect=mutate):
             with self.assertRaises(ValueError):

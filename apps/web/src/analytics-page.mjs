@@ -53,9 +53,11 @@ export function createAnalytics({host}){
   async function load(root,signal){
     if(known)fill(root);else{const p=make("p","drive-count__wait"),turn=make("span","drive-count__turn");turn.innerHTML=glyph("chart",22);turn.setAttribute("aria-hidden","true");p.setAttribute("role","status");p.append(turn,"Counting your files. With many files this takes a minute.");root.replaceChildren(p);}
     try{
-      const notes=host.usage(signal).catch(error=>{if(error.code==="session")throw error;return null;});let next=null;
+      // Observe the parallel usage request immediately: polling may stop before we await it.
+      const notes=host.usage(signal).then(value=>({value}),error=>({error}));let next=null;
       for(let n=0;!signal.aborted&&!next;n++){next=await host.read(signal);if(!next){if(n>240)throw Error("Counting takes too long. Look again later.");await wait(Math.min(5000,800+n*400),signal);}}
-      const found=await notes;if(signal.aborted||!next)return;known=next;usage=found??usage;shown=Math.max(5,shown);fill(root);
+      const note=await notes;if(signal.aborted||!next)return;if(note.error?.code==="session")throw note.error;
+      known=next;usage=note.value??usage;shown=Math.max(5,shown);fill(root);
     }catch(error){if(!signal.aborted&&error.code!=="session"&&!known)failed(root,error,()=>load(root,signal));}
   }
   return Object.freeze({
