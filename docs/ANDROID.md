@@ -12,8 +12,13 @@ It is a development version. There is no release.
 | --- | --- | --- |
 | Sign-in | In the phone's own browser, at the provider that this Drive names. The app never sees the password | Needs a browser. Someone who is already signed in there does not type anything |
 | Staying signed in | The session renews itself and survives closing the app and restarting the phone | As long as the provider allows. Signing out also ends it at the provider |
-| Files | Folders, sorting, search by name in the open folder and below, previews of pictures | 5,000 items per folder; 64 folders and 200 results per search |
-| Lists | My files, Recent, Starred, Shared, Trash | 100 recent files, 500 starred items |
+| Dashboard | Opens first: what was opened or changed last, the pinned folders, and what changed lately. Pins are kept on the server and are the same on the web | 24 pinned folders. Not yet what other people did |
+| Search bar | Always at the top, with the order and the filter in it. In a folder it searches there, everywhere else in all of My files | Names only |
+| Order | Name, last changed, last opened, size, kind, color of the folder; the other way round, with or without folders first, and for one folder alone | No "date added" and no "shared with most people" |
+| Filter | Folders, documents, pictures, music and video, archives, or what has a star | One at a time |
+| Icon and color of a folder | Nine colors and 23 signs, kept on the server and seen by everybody who can open the folder | Only who may change the folder can choose |
+| Files | Folders, search by name in the open folder and below, previews of pictures | 5,000 items per folder; 64 folders and 200 results per search |
+| Lists | My files, Recent, Starred, Shared. The trash is in **Account and settings** and says how many days are left | 100 recent files, 500 starred items |
 | Details | Picture, last change, number of earlier versions, size, and where an item is | Not who changed it |
 | Earlier versions | A list with time and size. Save one as a copy with its date in the name, or restore it after a question; what the file had is kept | Kept as long as the server is set to |
 | Who can open this | Each person, on which folder they come in, since when, and an end to that share after a question | Own spaces, 32 folders deep |
@@ -23,8 +28,9 @@ It is a development version. There is no release.
 | Upload | Up to 200 files at once from any app that offers files; continues after a lost connection | 2 GiB per file. The app has to stay open |
 | Save to phone, open with another app | Continues after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open |
 
-Not in the app yet: ZIP downloads, selecting several items, files without a connection,
-transfers in the background. The web client has the first two. Backing up the photos of a phone is not planned for Drive; it
+Not in the app yet: a photo of one's own, analytics, what other people did, writing
+documents, ZIP downloads, selecting several items, files without a connection, transfers in
+the background. The web client has all but the last two. Backing up the photos of a phone is not planned for Drive; it
 belongs to GoreeCloud Photos.
 
 ## Sign-in and what is stored
@@ -42,6 +48,7 @@ without the secret that stays in Drive.
 | State of a sign-in that is under way | The same | When the answer arrives, or after ten minutes |
 | Copies of files that were opened with another app | The app's own cache | When Drive starts again, and at sign-out |
 | Sort order, screenshot choice, server address | The app's settings | With the app |
+| When a file was opened here (up to 200, by identity, without names), and orders for single folders | The same. Never sent | At sign-out |
 
 Access tokens and passwords are never written. Nothing is included in Android
 backups or transfers to a new phone. The only permission is access to the internet.
@@ -97,5 +104,8 @@ without a server. Release builds do not contain it.
 | Screenshots blocked on that phone | The picture is black |
 | Client against the real server, December 25: finding a person, sharing to view, saving an earlier version, restoring one while the answer is lost | Passed |
 | Setup guide, tips, sharing and earlier versions on that phone, December 25: interrupted and resumed, light and dark, landscape, large text | Looked at |
+| Client against the real server, January 1, 2027: looks and pins with a lost answer, what another person may not change, one item by its identity, the days of the trash | Passed |
+| Dashboard, search bar, order, filter, looks, pins and trash with made-up files, January 1, 2027: drawn from the app's own code in light, dark, landscape, tablet size, with large text and for an empty Drive | Looked at |
+| The dashboard on a phone with Android 17, January 1, 2027, with made-up files | Looked at |
 | Sign-in on a phone with a real account | Done. Daily use is not recorded yet |
 | Screen reader, tablets, Android 8 to 16 | Not done |

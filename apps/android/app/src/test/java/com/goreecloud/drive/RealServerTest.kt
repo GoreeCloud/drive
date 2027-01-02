@@ -70,6 +70,11 @@ class RealServerTest {
         assertEquals(listOf(top.name, "Inner"), alice.recent(listOf(home)).single { it.id == renamed.id }.path)
         assertEquals(listOf(top.id, inner.id), alice.findPath(home, listOf(top.name, "Inner")).map { it.id })
         alice.star(renamed, false); assertFalse(alice.children(s, inner.id).single().starred)
+        // Color and sign of a folder, and the folders on the dashboard. The answer gets lost once; the server knows what is true.
+        assertEquals(FolderLook.NONE, alice.looks(s, top.id)[inner.id]); http.after = { it.method == "PROPPATCH" }; alice.setLook(inner, FolderLook("green", "home")); http.after = { false }
+        assertEquals(FolderLook("green", "home"), alice.looks(s, top.id)[inner.id]); assertEquals(FolderLook("green", "home"), alice.look(inner.id)); alice.setLook(inner, FolderLook("", "car")); assertEquals(FolderLook("", "car"), alice.look(inner.id))
+        assertTrue(top.id in alice.looks(s, root)); val before = alice.pins(s); alice.setPins(s, listOf(inner.id, top.id)); assertEquals(listOf(inner.id, top.id), alice.pins(s)); alice.setPins(s, before); assertEquals(before, alice.pins(s))
+        assertEquals(listOf(top.name, "Inner"), alice.one(renamed.id)!!.path); assertEquals(Kind.Folder, alice.one(top.id)!!.kind); assertEquals(emptyList<String>(), alice.one(top.id)!!.path); assertNull(alice.one(s + "!11111111-1111-4111-8111-111111111111")); assertEquals(90, alice.trashDays())
         // A picture that the server makes.
         val image = java.awt.image.BufferedImage(640, 480, java.awt.image.BufferedImage.TYPE_INT_RGB); val png = ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "png", it) }.toByteArray()
         val photo = alice.upload(s, top.id, "photo.png", png.size.toLong(), { from -> ByteArrayInputStream(png).also { it.skip(from) } })
@@ -81,6 +86,10 @@ class RealServerTest {
         alice.grant(top, bobId, false); fails("conflict") { alice.grant(top, bobId, true) }
         val (item, space) = bob.received().single { it.first.name == top.name }; assertTrue(space.received); assertFalse(space.edit); assertFalse(item.by.isNullOrBlank())
         assertEquals(setOf("Inner", "photo.png"), bob.children(space.id, space.root).map { it.name }.toSet())
+        // The other person sees the look, but may change neither it nor what is pinned.
+        assertEquals(FolderLook("", "car"), bob.looks(space.id, space.root)[inner.id]); val theirs = bob.children(space.id, space.root).single { it.name == "Inner" }
+        assertTrue(assertThrows(DriveFailure::class.java) { bob.setLook(theirs, FolderLook("red")) }.code in setOf("denied", "uncertain")); assertEquals(FolderLook("", "car"), alice.look(inner.id))
+        assertThrows(DriveFailure::class.java) { bob.setPins(s, listOf(inner.id)) }; assertEquals(before, alice.pins(s)); alice.setLook(inner, FolderLook.NONE); assertEquals(FolderLook.NONE, alice.look(inner.id))
         // Who can open it, on which folder they come in, and since when. The other person learns nothing of this.
         val right = alice.rights(s, top.id).single(); assertEquals(listOf("view", "person", bobId), listOf(right.role, right.kind, right.id)); assertTrue(System.currentTimeMillis() - right.created!! in -60_000..600_000)
         assertTrue(alice.rights(s, photo.id).isEmpty()); assertEquals(listOf(top.id, inner.id), alice.wayTo(s, renamed.id).map { it.id }); assertTrue(alice.wayTo(s, top.id).isEmpty())

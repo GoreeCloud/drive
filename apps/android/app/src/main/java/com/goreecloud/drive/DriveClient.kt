@@ -242,6 +242,45 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         }
         bad()
     }
+    /** One item of the own spaces, wherever it is. Null if it is gone. */
+    fun one(id: String): Item? {
+        val space = identity(id).substringBefore('!')
+        val o = try { graph("/graph/v1.0/drives/${enc(space)}/items/${enc(id)}") as? JSONObject ?: bad() } catch (e: DriveFailure) { if (e.code == "denied") return null; throw e }
+        if (o.text("id") != id || o.child("root") != null) return null
+        return item(o, space, o.child("parentReference")?.text("path").orEmpty().split('/').filter { it.isNotEmpty() }.map { name(it) })
+    }
+    // Looks and pins: properties which the server keeps for Drive, see apps/web/src/looks.mjs.
+    private fun properties(id: String, name: String, depth: Int): List<Element> {
+        val query = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:g="$OWN"><d:prop><oc:fileid/><g:$name/></d:prop></d:propfind>"""
+        val answer = send("PROPFIND", "/dav/spaces/${enc(identity(id))}", mapOf("Depth" to "$depth", "Content-Type" to "application/xml"), query.toByteArray(), read = true)
+        if (answer.status != 207) fail(if (answer.status in listOf(403, 404)) "denied" else "network", "This could not be read.")
+        return responses(answer.body)
+    }
+    /** False: the connection broke, only a later look can tell what happened. */
+    private fun keep(id: String, name: String, value: String): Boolean {
+        if (!KEPT.matches(value)) bad()
+        val prop = if (value.isEmpty()) "<d:remove><d:prop><g:$name/></d:prop></d:remove>" else "<d:set><d:prop><g:$name>$value</g:$name></d:prop></d:set>"
+        val body = """<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:g="$OWN">$prop</d:propertyupdate>"""
+        val answer = try { send("PROPPATCH", "/dav/spaces/${enc(identity(id))}", mapOf("Content-Type" to "application/xml"), body.toByteArray()) } catch (e: DriveFailure) { if (e.code == "network") return false; throw e }
+        if (answer.status in listOf(403, 404)) fail("denied", "You are not allowed to change this, or it is no longer there.")
+        return answer.status == 207
+    }
+    /** The looks of the folders in a folder. */
+    fun looks(space: String, folder: String): Map<String, FolderLook> = properties(identity(folder, space), "look", 1)
+        .mapNotNull { r -> r.text(OC, "fileid")?.let { it to FolderLook.read(r.text(OWN, "look")) } }.toMap()
+    fun look(id: String): FolderLook = FolderLook.read(properties(id, "look", 0).singleOrNull()?.text(OWN, "look"))
+    fun setLook(item: Item, look: FolderLook) {
+        if (item.kind != Kind.Folder || FolderLook.read(look.write()) != look) bad()
+        confirm(keep(item.id, "look", look.write()), { look(item.id) }) { it == look }
+    }
+    /** The folders on the dashboard, in their order. Only the own space keeps them. */
+    fun pins(space: String): List<String> = properties(space, "pins", 0).singleOrNull()?.text(OWN, "pins").orEmpty().split(' ').filter { PIN.matches(it) }.distinct().take(MAX_PINS)
+    fun setPins(space: String, ids: List<String>) {
+        val list = ids.distinct()
+        if (list.any { !PIN.matches(it) }) bad()
+        if (list.size > MAX_PINS) fail("invalid", "At most $MAX_PINS folders can be pinned.")
+        confirm(keep(space, "pins", list.joinToString(" ")), { pins(space) }) { it == list }
+    }
     fun revoke(space: String, id: String, permission: String) {
         if (!PERMISSION.matches(permission)) bad()
         val answered = change("DELETE", "/graph/v1beta1/drives/${enc(identity(space))}/items/${enc(identity(id, space))}/permissions/${enc(permission)}", gone = true)
@@ -288,9 +327,12 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         }.also { l -> if (l.map { it.key }.toSet().size != l.size) bad() }.sortedByDescending { it.saved }
     }
     /** For how many days they are kept. Null: not known, or without an end. */
-    fun versionDays(): Int? = try {
+    fun versionDays(): Int? = days("versionDays")
+    /** After how many days the server deletes what is in the trash. Null: not known, or never. */
+    fun trashDays(): Int? = days("trashDays")
+    private fun days(name: String): Int? = try {
         val answer = send("GET", "/settings.json", mapOf("Accept" to "application/json"), auth = false, read = true, limit = 1024)
-        if (answer.status == 200) (parseJson(answer) as? JSONObject)?.whole("versionDays")?.takeIf { it in 1..9999 }?.toInt() else null
+        if (answer.status == 200) (parseJson(answer) as? JSONObject)?.whole(name)?.takeIf { it in 1..9999 }?.toInt() else null
     } catch (e: DriveFailure) { if (e.code == "session") throw e; null }
     /** Sent once. The present content becomes an earlier version. */
     fun restoreVersion(item: Item, version: Version) {
@@ -561,6 +603,11 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
 }
 
 private const val OC = "http://owncloud.org/ns"
+private const val OWN = "http://goreecloud.com/ns/drive"
+internal const val MAX_PINS = 24
+private val PIN = Regex("[A-Za-z0-9\$_-]+![A-Za-z0-9_-]+")
+/** Only letters, digits and signs that need no escape. */
+private val KEPT = Regex("[A-Za-z0-9 \$!_:-]*")
 private fun Element.first(space: String, local: String): Element? = getElementsByTagNameNS(space, local).item(0) as? Element
 private fun Element.text(space: String, local: String): String? = first(space, local)?.textContent
 /** The answers of a WebDAV listing, each with only the properties that were found. */

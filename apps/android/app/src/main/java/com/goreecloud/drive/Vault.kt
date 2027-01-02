@@ -68,9 +68,26 @@ internal class Choices(context: Context) {
     var server: String
         get() = store.getString("server", null) ?: BuildConfig.DEFAULT_SERVER
         set(value) = store.edit().putString("server", value).apply()
-    var order: Order
-        get() = Order.entries.getOrElse(store.getInt("order", 0)) { Order.Name }
-        set(value) = store.edit().putInt("order", value.ordinal).apply()
+    /** Earlier versions kept only the number of the order. */
+    var sorting: Sorting
+        get() = Sorting.read(store.getString("sorting", null)) ?: Sorting(Order.entries.getOrElse(store.getInt("order", 0)) { Order.Name })
+        set(value) = store.edit().putString("sorting", value.write()).apply()
+    private fun table(name: String): JSONObject = try { JSONObject(store.getString(name, null) ?: "{}") } catch (_: Exception) { JSONObject() }
+    /** An order for one folder alone. */
+    fun sortingOf(folder: String): Sorting? = Sorting.read(table("folders").optString(folder))
+    fun sortOnly(folder: String, value: Sorting?) {
+        val all = table("folders"); all.remove(folder)
+        if (value != null) { while (all.length() >= 200) all.remove(all.keys().next()); all.put(folder, value.write()) }
+        store.edit().putString("folders", all.toString()).apply()
+    }
+    /** When a file was opened here, by its identity. It stays on this phone. */
+    val opened: Map<String, Long> get() = table("opened").let { t -> t.keys().asSequence().associateWith { t.optLong(it) } }
+    fun openedNow(id: String, at: Long = System.currentTimeMillis()) {
+        val all = opened + (id to at)
+        store.edit().putString("opened", JSONObject(all.entries.sortedByDescending { it.value }.take(200).associate { it.key to it.value }).toString()).apply()
+    }
+    /** What belongs to one person goes when that person signs out. */
+    fun forget() = store.edit().remove("opened").remove("folders").apply()
     /** The step of the setup guide that comes next. Above the last one it is finished. An interrupted guide goes on there. */
     var guide: Int
         get() = store.getInt("guide", 1)
