@@ -439,6 +439,7 @@ jobs:
             android.permission.ACCESS_NETWORK_STATE           # files that are kept wait for Wi-Fi
             android.permission.FOREGROUND_SERVICE             # files go on while another app is open
             android.permission.FOREGROUND_SERVICE_DATA_SYNC   # the kind of that work
+            android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK   # music plays on behind other apps
             android.permission.WAKE_LOCK                      # and while the screen is off
             android.permission.RECEIVE_BOOT_COMPLETED         # looking for changes goes on after a restart
             android.permission.POST_NOTIFICATIONS             # the notice meanwhile, only if the person agrees

@@ -96,6 +96,9 @@ class RealServerTest {
         fun run(k: Keep, c: DriveClient): List<String> { val names = mutableListOf<String>(); for (id in k.toCheck(true)) k.check(c, id); k.renew(); while (true) { val i = k.next(Net.Free, true) ?: break; names += i.name; assertTrue(k.fetch(c, i)) }; return names.sorted() }
         val mine = keep(); mine.add(alice.one(top.id)!!, home)
         assertEquals(listOf("one.txt", "two.bin"), run(mine, alice)); assertArrayEquals(twoData, mine.file(two, false)!!.readBytes()); assertEquals(State.Phone, mine.marks(Net.Free, true)[top.id]!!.state)
+        // The same file piece by piece, as the player reads it.
+        val big = mine.item(two.id)!!; val (tag, start) = alice.piece(big, 0, 262_144, null); assertArrayEquals(twoData.copyOf(262_144), start); assertArrayEquals(twoData.copyOfRange(2_999_000, 3_000_000), alice.piece(big, 2_999_000, 1000, tag).second)
+        fails("denied") { bob.piece(big, 0, 10, null) }; fails("stale") { alice.piece(big, 0, 10, "\"another\"") }
         // A change far below is noticed from the top, and nothing else is read or downloaded.
         assertEquals(emptyList<String>(), run(mine, alice)); val (_, moreData) = put(deep.id, "more.bin", 50_000); assertEquals(listOf("more.bin"), run(mine, alice))
         alice.place(two, top.id, "moved.bin"); alice.remove(one, top.id); assertEquals(emptyList<String>(), run(mine, alice)); assertEquals(setOf("moved.bin", "Inner"), mine.children(top.id)!!.map { it.name }.toSet())

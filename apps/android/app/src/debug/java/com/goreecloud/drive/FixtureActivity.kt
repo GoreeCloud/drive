@@ -66,6 +66,14 @@ class FixtureActivity : Activity() {
         add("Grandma's recipes.pdf", data = ByteArray(2_400_000), modified = now - 3 * day)
         add("Notes for the meeting with the school about the summer trip.txt", data = "Bring the form.\n".toByteArray(), modified = now - 4 * day)
         add("First steps.mp4", year.id, data = ByteArray(18_000_000), modified = now - 2 * day)
+        // Real sound, so that the player can be tried: a few soft notes.
+        fun tune(seconds: Int, notes: List<Double>): ByteArray { val rate = 8000; val n = seconds * rate; val b = java.nio.ByteBuffer.allocate(44 + n * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            b.put("RIFF".toByteArray()).putInt(36 + n * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(n * 2)
+            for (i in 0 until n) { val t = i.toDouble() / rate; val beat = t % .5; b.putShort((kotlin.math.sin(2 * Math.PI * notes[(t * 2).toInt() % notes.size] * t) * 5000 * kotlin.math.exp(-4 * beat)).toInt().toShort()) }; return b.array() }
+        val songs = nodes.values.first { it.name == "Music" }
+        add("Morning light.wav", songs.id, data = tune(75, listOf(262.0, 330.0, 392.0, 523.0, 392.0, 330.0)), modified = now - 20 * day)
+        add("River road.wav", songs.id, data = tune(40, listOf(220.0, 277.0, 330.0, 440.0)), modified = now - 21 * day)
+        add("Grandpa tells a story.wav", songs.id, data = tune(20, listOf(196.0, 247.0)), modified = now - 22 * day)
         add("Birthday song.m4a", data = ByteArray(1_200_000), modified = now - 80 * day)
         val kitchen = add("Kitchen renovation", house.id, true, modified = now - day); val plan = add("Floor plan.pdf", kitchen.id, data = ByteArray(4_200_000), modified = now - 2 * 3_600_000)
         add("Oak and sage.jpg", kitchen.id, data = photo(0xFFE7D9BC.toInt(), 0xFF7E8F6B.toInt()), modified = now - 6 * day); versions[plan.id] = mutableListOf(now - day to 4_100_000, now - 4 * day to 3_900_000, now - 11 * day to 3_900_000)

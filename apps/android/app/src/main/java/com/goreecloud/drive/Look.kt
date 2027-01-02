@@ -97,6 +97,10 @@ internal object Glyph {
     val pause = glyph("pause", GlyphArt.PAUSE)
     val goOn = glyph("goOn", GlyphArt.GO_ON)
     val offline = glyph("offline", GlyphArt.OFFLINE)
+    val skip = glyph("skip", GlyphArt.SKIP)
+    private val signs = HashMap<String, ImageVector>()
+    /** A sign of folders, used elsewhere. */
+    fun sign(id: String): ImageVector = signs.getOrPut(id) { glyph(id, SIGNS.getValue(id).path) }
     fun of(type: FileType) = when (type) {
         FileType.Folder -> folder; FileType.Image -> image; FileType.Video -> video; FileType.Audio -> audio; FileType.Sheet -> sheet; FileType.Slides -> slides
         FileType.Pdf, FileType.Document, FileType.Mark -> text; FileType.Archive -> archive; FileType.Code -> code; FileType.File -> file

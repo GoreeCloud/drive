@@ -170,7 +170,7 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
                 if (!moving && !choosing && !searching && model.canAdd && model.found == null && model.ready) Plus(Glyph.plus, "Add files or a folder", Modifier.tip(Tip.New, model::tipSeen)) { ask = Ask.New }
                 Notice(model)
                 if (place.tab != Tab.Syncing) TransferBar(model) { model.also(Tab.Syncing) }
-                if (moving) MoveBar(model, model.moving)
+                if (moving) MoveBar(model, model.moving) else if (!searching) MiniPlayer(model.player)
             }
         }
     }
@@ -311,7 +311,7 @@ private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
         val shown = model.shown
         val count = if (found == null && place.tab == Tab.Trash) model.trash.size else shown.size
         val hidden = model.show != Show.All && (found?.first ?: model.items).isNotEmpty()
-        val end = maxOf(below + 96.dp, keyboard)
+        val end = maxOf(below + (if (model.player.now != null) 184.dp else 96.dp), keyboard)
         when {
             model.problem.isNotEmpty() -> Blank(Glyph.close, "This could not be loaded", model.problem) { GoreeExpressiveButton("Try again", { model.reload() }, variant = GoreeButtonVariant.Tonal)
                 if (!model.flow.nothing && place.tab != Tab.Files) TextButton({ model.select(Tab.Files) }, Modifier.padding(top = 8.dp)) { Text("Show what is on this phone") } }
@@ -426,7 +426,7 @@ internal fun shortDate(time: Long): String {
         }
         if (folder) GoreeSettingsAction("Open", { close(); model.enter(item, model.found != null) }, icon = { Sign(Glyph.folder) })
         else {
-            GoreeSettingsAction("Open with another app", { close(); model.open(item) }, icon = { Sign(Glyph.open) })
+            GoreeSettingsAction("Open with another app", { close(); model.openOutside(item) }, icon = { Sign(Glyph.open) })
             GoreeSettingsAction("Save to phone", { close(); doors.save(item) }, icon = { Sign(Glyph.download) })
         }
         val from = model.flow.rootOf(item)

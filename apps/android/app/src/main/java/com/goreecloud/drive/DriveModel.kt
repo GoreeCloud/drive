@@ -58,6 +58,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     private val outside = parts(app)
     private val signIn = SignIn(outside.http)
     val flow = (app as DriveApplication).flow
+    val player = (app as DriveApplication).player
     val choices = outside.choices
 
     var phase by mutableStateOf(Phase.Starting); private set
@@ -196,7 +197,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     /** The person's own choice also ends the session at the provider. */
     fun signOut() = leave("You are signed out.", true)
     private fun leave(why: String, chosen: Boolean = false) {
-        reading?.cancel(); if (canStop) work?.cancel(); flow.leave(chosen); offline = false
+        reading?.cancel(); if (canStop) work?.cancel(); player.stop(); flow.leave(chosen); offline = false
         val ended = tokens; ended?.end(); tokens = null; client = null
         viewModelScope.launch {
             val done = io { val wipe = { outside.vault.keep(null as Account?) }; if (ended == null) { wipe(); true } else if (chosen) ended.revoke(wipe) else { ended.forget(wipe); true } }
@@ -599,8 +600,14 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         catch (e: Exception) { try { DocumentsContract.deleteDocument(resolver, target) } catch (_: Exception) {}; throw e }
     }
     fun mime(item: Item): String = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending(item.name)) ?: "application/octet-stream"
-    /** Another app gets a copy to read. The copies are deleted when Drive starts again and at sign-out. */
+    /** Music and recordings play here; everything else opens in another app. */
     fun open(item: Item) {
+        if (fileType(item.name, false) != FileType.Audio || item.kind != Kind.File || item.version != null) return openOutside(item)
+        val near = (if (place == Place(Tab.Media)) media?.audio.orEmpty() else shown).filter { it.kind == Kind.File && fileType(it.name, false) == FileType.Audio }
+        choices.openedNow(item.id); notices(); player.play(if (near.any { it.id == item.id }) near else listOf(item), item)
+    }
+    /** Another app gets a copy to read. The copies are deleted when Drive starts again and at sign-out. */
+    fun openOutside(item: Item) {
         val app = getApplication<Application>()
         flow.file(item, true)?.let { show(item, it); return }
         val file = File(File(copies(), Integer.toHexString((item.id + item.modified).hashCode())), localName(item.name))

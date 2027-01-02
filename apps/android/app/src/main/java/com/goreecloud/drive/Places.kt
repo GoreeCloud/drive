@@ -188,9 +188,9 @@ private fun counted(items: List<Item>): String {
     Text(counted(album.items), Modifier.padding(start = 4.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
 @Composable private fun AudioLine(model: DriveModel, item: Item, menu: (Item) -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onLongClickLabel = "Show actions", onLongClick = { menu(item) }, role = Role.Button) { model.open(item) }.heightIn(min = 68.dp).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(50.dp).background(Color(0xFFCF3678), RoundedCornerShape(14.dp)), Alignment.Center) { Sign(Glyph.audio, 26.dp, Color.White) }
+    Cover(item.name, item.path.orEmpty(), 50.dp)
     Column(Modifier.weight(1f).padding(start = 14.dp)) {
-        Text(item.name.substringBeforeLast('.'), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(item.name.substringBeforeLast('.'), color = if (model.player.now?.id == item.id) MaterialTheme.colorScheme.primary else Color.Unspecified, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         StateLine(model.badge(item), listOfNotNull(item.path?.lastOrNull(), item.size?.let(::formatSize)).joinToString("  ·  "))
     }
     IconButton({ menu(item) }) { Sign(Glyph.more, label = "Actions for ${item.name}") }
