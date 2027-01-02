@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.drive
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
 
@@ -82,3 +87,21 @@ internal fun formatSize(bytes: Long): String {
 }
 /** For the cache of this app, where another app opens it. The person sees the real name elsewhere. */
 internal fun localName(name: String): String = name.map { if (it.code < 32 || it in "/\\:*?\"<>|") '_' else it }.joinToString("").trim('.', ' ').takeLast(120).ifEmpty { "file" }
+
+/** So many things leave the trash at the same time. */
+private const val AT_ONCE = 6
+
+/** Does one thing for each of them, several at once, the first one alone. After a problem nothing new is begun;
+ *  what is under way is finished, also when the person cancels. Returns the problem. */
+internal suspend fun <T> forMany(all: List<T>, action: suspend (T) -> Unit, done: (T) -> Unit): DriveFailure? {
+    val waiting = ArrayDeque(all)
+    var problem: DriveFailure? = null
+    suspend fun next() {
+        val one = waiting.removeFirst()
+        try { withContext(NonCancellable) { action(one) }; done(one) }
+        catch (e: DriveFailure) { if (problem == null || e.code == "session") problem = e }
+    }
+    if (waiting.isNotEmpty()) next()
+    coroutineScope { repeat(AT_ONCE) { launch { while (isActive && waiting.isNotEmpty() && problem == null) next() } } }
+    return problem
+}

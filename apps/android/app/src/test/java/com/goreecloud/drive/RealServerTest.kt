@@ -7,6 +7,9 @@ import java.io.IOException
 import java.net.URI
 import java.util.Random
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -41,6 +44,24 @@ class RealServerTest {
     private fun fails(code: String, action: () -> Unit) = assertThrows(DriveFailure::class.java) { action() }.also { assertEquals(it.message, code, it.code) }
     private fun raw(tokens: Tokens, method: String, path: String, body: String? = null) =
         http.send(HttpAsk(method, URI(address + path), mapOf("Authorization" to "Bearer ${tokens.current()}", "Content-Type" to "application/json"), body?.toByteArray()))
+
+    /** Much at once must end as it does one by one: everything asked for is gone, nothing else. */
+    @Test fun aFullTrashIsEmptied() {
+        assumeTrue(address.isNotEmpty())
+        val (alice, _) = person("alice"); val home = alice.spaces().single { it.personal }; val s = home.id
+        val top = alice.createFolder(s, home.root, "Much ${System.nanoTime()}")
+        repeat(90) { n -> val made = alice.createFolder(s, top.id, "f$n"); if (n % 10 == 0) alice.createFolder(s, made.id, "inner"); alice.remove(made, top.id) }
+        val mine = alice.trash(s).filter { it.parents == listOf(top.name) }.sortedBy { it.name.drop(1).toInt() }; assertEquals(90, mine.size)
+        fun took(action: () -> Unit): Long { val from = System.nanoTime(); action(); return (System.nanoTime() - from) / 1_000_000 }
+        val slow = took { mine.take(40).forEach { alice.purge(s, it) } }
+        val gone = mutableSetOf<String>()
+        val quick = took { runBlocking { assertNull(forMany(mine.subList(40, 80), { e -> withContext(Dispatchers.IO) { alice.purge(s, e) } }) { gone += it.key }) } }
+        println("40 things one by one: $slow ms, several at once: $quick ms")
+        assertEquals(mine.subList(40, 80).map { it.key }.toSet(), gone)
+        assertEquals(mine.drop(80).map { it.key }.toSet(), alice.trash(s).filter { it.parents == listOf(top.name) }.map { it.key }.toSet())
+        alice.restore(s, mine.last()); assertEquals(listOf(mine.last().name), alice.children(s, top.id).map { it.name })
+        alice.remove(top, home.root)
+    }
 
     @Test fun everydayWorkOfTwoPeople() {
         assumeTrue(address.isNotEmpty())
