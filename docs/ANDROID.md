@@ -107,5 +107,6 @@ without a server. Release builds do not contain it.
 | Client against the real server, January 1, 2027: looks and pins with a lost answer, what another person may not change, one item by its identity, the days of the trash | Passed |
 | Dashboard, search bar, order, filter, looks, pins and trash with made-up files, January 1, 2027: drawn from the app's own code in light, dark, landscape, tablet size, with large text and for an empty Drive | Looked at |
 | The same pages on a phone with Android 17, January 1, 2027, with made-up files: a look saved, the order, the trash, the search with the keyboard | Looked at |
+| A trash with 90 folders against the real server, January 2, 2027: 40 deleted one by one, 40 several at once, the other ten untouched | Passed |
 | Sign-in on a phone with a real account | Done. Daily use is not recorded yet |
 | Screen reader, tablets, Android 8 to 16 | Not done |

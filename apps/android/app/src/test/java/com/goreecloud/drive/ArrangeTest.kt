@@ -2,6 +2,11 @@
 package com.goreecloud.drive
 
 import java.util.Locale
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -56,6 +61,24 @@ class ArrangeTest {
         Locale.setDefault(Locale.ENGLISH)
         assertEquals(listOf("0 bytes", "1 byte", "999 bytes", "1 KB", "1.5 KB", "48 KB", "1 MB", "2.4 GB", "20 GB"),
             listOf(0L, 1, 999, 1000, 1500, 48_213, 999_600, 2_400_000_000, 20_000_000_000).map(::formatSize))
+    }
+    @Test fun muchIsDoneSeveralAtOnce() = runBlocking {
+        for (bad in listOf(-1, 10)) {
+            var now = 0; var most = 0; val begun = mutableListOf<Int>(); val done = mutableListOf<Int>()
+            val problem = forMany((0 until 40).toList(), { n ->
+                begun += n; now++; most = maxOf(most, now); if (begun.size == 1) { yield(); assertEquals(1, now) }
+                delay(5); now--; if (n == bad) fail("denied", "no")
+            }) { done += it }
+            assertEquals(6, most); assertEquals(0, now)
+            if (bad < 0) { assertNull(problem); assertEquals((0 until 40).toList(), done.sorted()) }
+            else { assertEquals("denied", problem!!.code); assertTrue(begun.size in 11..16); assertEquals(begun.size - 1, done.size); assertFalse(bad in done) }
+        }
+        assertNull(forMany(emptyList<Int>(), { error("nothing to do") }) {})
+        // The person cancels: what is under way ends, nothing new begins.
+        var begun = 0; var done = 0
+        val job = launch { forMany((0 until 40).toList(), { begun++; delay(20) }) { done++ } }
+        while (done < 3) delay(1)
+        job.cancelAndJoin(); assertEquals(begun, done); assertTrue(done < 20)
     }
     @Test fun namesInTheCacheCannotLeaveIt() {
         assertEquals("_.._etc_passwd", localName("/../etc/passwd")); assertEquals("file", localName("..")); assertEquals("a_b.txt", localName("a\u0000b.txt")); assertEquals(120, localName("x".repeat(300)).length)
