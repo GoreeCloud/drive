@@ -31,6 +31,8 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
     val rights = HashMap<String, MutableList<JSONObject>>()
     val versions = HashMap<String, MutableList<Pair<Long, Int>>>()
     val people = linkedMapOf("person-1" to "Alex Example", "robin" to "Robin Lane", "sam" to "Sam Patel", "ada" to "Ada Berg", "adam" to "Adam Costa")
+    /** What Drive keeps with an item: "ID look" and "ID pins". */
+    val kept = HashMap<String, String>()
     val calls = mutableListOf<String>()
     /** Called before each request: may throw IOException, or give the answer itself. */
     var fault: ((HttpAsk) -> HttpAnswer?)? = null
@@ -83,7 +85,7 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
         if (path == "/.well-known/openid-configuration") return json(JSONObject().put("issuer", "$provider/o/drive/").put("authorization_endpoint", "$provider/authorize")
             .put("token_endpoint", "$provider/token").put("revocation_endpoint", "$provider/revoke").put("code_challenge_methods_supported", JSONArray(listOf("S256"))))
         if (path.startsWith("/data/")) return transfer(ask, path)
-        if (path == "/settings.json") return json(JSONObject().put("versionDays", 90))
+        if (path == "/settings.json") return json(JSONObject().put("versionDays", 90).put("trashDays", 90))
         if (ask.headers["Authorization"] != "Bearer $access") return empty(401)
         val to = ask.headers["Destination"]?.let { decode(URI(it).rawPath) }
         if (path == "/graph/v1.0/me/drives") return json(list(listOf(
@@ -142,6 +144,16 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
             val parent = id.substringBefore('/'); val name = id.substringAfter('/')
             if (inside(parent).any { it.name == name }) return empty(405)
             add(name, parent, true); return empty(201)
+        }
+        val text = String(ask.body ?: byteArrayOf())
+        Regex("<g:(look|pins)").find(text)?.let { m ->
+            val name = m.groupValues[1]
+            if (id != space && id !in nodes) return empty(404)
+            if (ask.method == "PROPPATCH") { val value = Regex("<g:$name>([^<]*)<").find(text)?.groupValues?.get(1); if (value == null) kept.remove("$id $name") else kept["$id $name"] = value
+                return xml("<d:response><d:href>/dav/spaces/$id</d:href><d:propstat><d:prop><g:$name xmlns:g=\"http://goreecloud.com/ns/drive\"/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>") }
+            return xml((listOf(id) + if (ask.headers["Depth"] == "1") inside(id).map { it.id } else emptyList()).joinToString("") { i ->
+                val value = kept["$i $name"]; val none = "<d:propstat><d:prop><x:$name xmlns:x=\"http://goreecloud.com/ns/drive\"/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"
+                "<d:response><d:href>/dav/spaces/$i</d:href><d:propstat><d:prop><oc:fileid>$i</oc:fileid>" + (if (value == null) "" else "<x:$name xmlns:x=\"http://goreecloud.com/ns/drive\">$value</x:$name>") + "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>" + (if (value == null) none else "") + "</d:response>" })
         }
         val n = nodes[id] ?: return empty(404)
         when (ask.method) {

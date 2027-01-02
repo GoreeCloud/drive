@@ -108,7 +108,7 @@ private val TONES = listOf(0xFF8A4B16, 0xFF5B4BB5, 0xFF1D6B3C, 0xFFA02A5C, 0xFF2
     val type = fileType(item.name, item.kind == Kind.Folder)
     val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item.id, item.modified) { value = if (hasPicture(item)) model.picture(item, 720)?.asImageBitmap() else null }
     Box(Modifier.fillMaxWidth().aspectRatio(320f / 172).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .58f)), Alignment.Center) {
-        picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Sign(Glyph.of(type), 76.dp, typeColor(type))
+        picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: if (type == FileType.Folder) FolderIcon(model.looks[item.id] ?: FolderLook.NONE, 96.dp) else FileIcon(type, 88.dp)
     }
     Big(item.name, Modifier.padding(top = 18.dp))
     model.whereIs(item)?.let { Soft("In " + it.joinToString(" / "), Modifier.padding(top = 2.dp)) }
