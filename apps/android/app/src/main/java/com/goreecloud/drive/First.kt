@@ -120,7 +120,7 @@ private val Night = Color(0xFF00505E); private val Rail = Color(0xFF2F7F8B); pri
         Text(when (step) {
             1 -> "Drive keeps them on your own server. Three short steps, and you are ready."
             2 -> "Drive shows private files, so pictures of the screen start blocked. This covers recordings too."
-            else -> "Choose some now, or later with New. Up to 2\u00a0GB for each file, and nothing you have is replaced."
+            else -> "Choose some now, or later with the plus button. Up to 2\u00a0GB for each file, and nothing you have is replaced."
         }, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when (step) {
             2 -> Column(Modifier.padding(top = 8.dp).selectableGroup()) {
@@ -153,8 +153,8 @@ private val Night = Color(0xFF00505E); private val Rail = Color(0xFF2F7F8B); pri
 
 /** In the order in which they are shown. Each belongs to one real control. */
 internal enum class Tip(val title: String, val text: String) {
-    New("Everything starts here", "Tap New to add files or a folder."),
-    More("More for every file", "Tap the dots, or hold the file: details, moving and more."),
+    New("Everything starts here", "Tap the plus button to add files or a folder."),
+    More("More for every file", "Tap the dots to share, move and more. Hold a file to choose several."),
     Access("No guessing who sees it", "Tap here to see each person who can open this file, why, and how to stop it.")
 }
 /** Where the controls of the tips are on the screen now. */

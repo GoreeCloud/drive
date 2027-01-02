@@ -1,0 +1,11 @@
+{
+  "name": "@phosphor-icons/core",
+  "version": "2.1.1",
+  "integrity": "sha512-v4ARvrip4qBCImOE5rmPUylOEK4iiED9ZyKjcvzuezqMaiRASCHKcRIuvvxL/twvLpkfnEODCOJp5dM4eZilxQ==",
+  "homepage": "https://phosphoricons.com",
+  "license": "MIT",
+  "made": {
+    "apps/web/src/signs.mjs": "f1b9364d92416ed17b06563a3a9f37d0301ce3b106fa5bedc9ec4bab4e70b4d1",
+    "apps/android/app/src/main/java/com/goreecloud/drive/Signs.kt": "508fdbb7dd583cd1c81f40fb4143f64b94f4f47f9ceaa2f3865c24e620c34bf1"
+  }
+}

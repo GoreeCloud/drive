@@ -10,7 +10,7 @@ project's task records are kept outside of this repository.
 | 2. Server | Storage, permissions and transfers tested in isolation; backup and restore | Container, uploads, moves, sharing between two people, versions and recovery are tested. Groups are open |
 | 3. Web client | Complete file management with sign-in | In use on a test instance. Content search is open |
 | 4. Synchronization | Headless client for Linux servers, then the shared core for the desktop | Planner, journal and single transfers for test servers. No service yet |
-| 5. Android | Sign-in, changes, offline files | Sign-in, changes and transfers are built and tested against the real server. Offline files are open |
+| 5. Android | Sign-in, changes, offline files | Sign-in, changes and transfers are built and tested against the real server. Files can be kept on the phone for reading; changing them there is open |
 | 6. Desktop and iOS | Clients on the same core | Not started |
 | 7. Working together | Comments, editors, notifications | Not started |
 | 8. Platform systems | All six [integrations](INTEGRATIONS.md) verified | GoreeCloud UI in use, Identity partly, others not started |

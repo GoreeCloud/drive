@@ -20,10 +20,11 @@ import java.io.ByteArrayOutputStream
 class FixtureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val server = sample().apply { delay = intent.getIntExtra("delay", 0).toLong() }
+        val server = sample().apply { delay = intent.getIntExtra("delay", 0).toLong(); slow = intent.getIntExtra("slow", 0).toLong() }
         // Only for this app; the phone keeps its own setting.
         if (android.os.Build.VERSION.SDK_INT >= 31) getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(
             if (intent.getBooleanExtra("night", false)) android.app.UiModeManager.MODE_NIGHT_YES else android.app.UiModeManager.MODE_NIGHT_AUTO)
+        Flow.fixed = if (intent.getBooleanExtra("offline", false)) Net.None else Net.Free
         if (intent.getBooleanExtra("offline", false)) server.fault = { throw java.io.IOException("offline") }
         val inside = intent.getBooleanExtra("signed-in", true)
         val vault = object : Vault {
@@ -34,7 +35,7 @@ class FixtureActivity : Activity() {
             override fun keep(pending: PendingSignIn?) = Unit
         }
         DriveModel.parts = { c -> Parts(server, vault, Choices(c).apply {
-            this.server = "drive.fixture.test"; if (!intent.getBooleanExtra("keep", false)) { guide = if (intent.getBooleanExtra("welcome", false)) 1 else GUIDE_STEPS + 1; tips = if (intent.getBooleanExtra("tips", false)) emptySet() else Tip.entries.toSet() } }) }
+            this.server = "drive.fixture.test"; askedNotices = true; if (!intent.getBooleanExtra("keep", false)) { guide = if (intent.getBooleanExtra("welcome", false)) 1 else GUIDE_STEPS + 1; tips = if (intent.getBooleanExtra("tips", false)) emptySet() else Tip.entries.toSet() } }) }
         (application as DriveApplication).screenshots.choose(if (intent.getBooleanExtra("screenshots", true)) GoreeScreenshotMode.Always else GoreeScreenshotMode.Block)
         startActivity(Intent(this, DriveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
@@ -53,7 +54,7 @@ class FixtureActivity : Activity() {
         val photos = add("Photos", folder = true, modified = now - 2 * day)
         val house = add("House", folder = true, modified = now - 9 * day).apply { starred = true }
         val school = add("School", folder = true, modified = now - 30 * day)
-        kept["${house.id} look"] = "green home"; kept["${school.id} look"] = "blue school"; kept["${photos.id} look"] = "orange camera"
+        add("Music", folder = true, modified = now - 20 * day); add("Recipes", folder = true, modified = now - 15 * day).let { kept["${it.id} look"] = "coral cooking" }; kept["${house.id} look"] = "green home"; kept["${school.id} look"] = "blue school"; kept["${photos.id} look"] = "orange camera"
         kept["$space pins"] = listOf(house, photos, school).joinToString(" ") { it.id }
         add("Shopping list.gmd", data = "<!-- goreemark:0.1 -->\n# Shopping\n".toByteArray(), modified = now - 2 * 3_600_000)
         val year = add("2026", photos.id, true, modified = now - 2 * day)
@@ -64,6 +65,7 @@ class FixtureActivity : Activity() {
         add("Budget 2027.xlsx", data = ByteArray(48_213), modified = now - 5 * 3_600_000).starred = true
         add("Grandma's recipes.pdf", data = ByteArray(2_400_000), modified = now - 3 * day)
         add("Notes for the meeting with the school about the summer trip.txt", data = "Bring the form.\n".toByteArray(), modified = now - 4 * day)
+        add("First steps.mp4", year.id, data = ByteArray(18_000_000), modified = now - 2 * day)
         add("Birthday song.m4a", data = ByteArray(1_200_000), modified = now - 80 * day)
         val kitchen = add("Kitchen renovation", house.id, true, modified = now - day); val plan = add("Floor plan.pdf", kitchen.id, data = ByteArray(4_200_000), modified = now - 2 * 3_600_000)
         add("Oak and sage.jpg", kitchen.id, data = photo(0xFFE7D9BC.toInt(), 0xFF7E8F6B.toInt()), modified = now - 6 * day); versions[plan.id] = mutableListOf(now - day to 4_100_000, now - 4 * day to 3_900_000, now - 11 * day to 3_900_000)

@@ -46,7 +46,29 @@ class ArrangeTest {
         assertEquals(FolderLook("green", "home"), FolderLook.read("green home")); assertEquals(FolderLook("green"), FolderLook.read("green")); assertEquals(FolderLook("", "home"), FolderLook.read("- home"))
         for (none in listOf(null, "", "-", "GREEN", "green nothing", "green home x", "home", "<b>")) assertEquals(FolderLook.NONE, FolderLook.read(none))
         for (c in COLORS.keys + "") for (s in SIGNS.keys + "") FolderLook(c, s).let { assertEquals(it, FolderLook.read(it.write())) }
-        assertEquals(9, COLORS.size); assertEquals(23, SIGNS.size); assertEquals("", FolderLook.NONE.write())
+        assertEquals(20, COLORS.size); assertEquals(144, SIGNS.size); assertEquals("", FolderLook.NONE.write())
+        // What earlier versions stored still means the same.
+        for (old in listOf("teal", "blue", "violet", "pink", "red", "orange", "gold", "green", "slate")) assertTrue(old, old in COLORS)
+        for (old in "home heart school plane car food leaf camera music film book work money health gift paw tool flag star lock code box sun".split(' ')) assertTrue(old, old in SIGNS)
+        // The web page knows exactly the same signs and colors.
+        val web = java.io.File("../../web/src"); val signs = web.resolve("signs.mjs").readText(); val colors = Regex("COLORS=Object.freeze\\(\\[([^\\]]+)]").find(web.resolve("looks.mjs").readText())!!.groupValues[1]
+        for (s in SIGNS.values) assertTrue(s.id, signs.contains("[\"${s.id}\",\"${s.label}\",\"${s.words}\",\"${s.path}\"]")); assertEquals(144, Regex("(?m)^\\[\"[a-z-]+\",\"").findAll(signs).count())
+        assertEquals(COLORS.keys.toList(), colors.split(',').map { it.trim('"') })
+    }
+    @Test fun signsAreFoundByWhatPeopleType() {
+        fun found(text: String) = findSigns(text).flatMap { it.second }.map { it.id }
+        assertEquals(SIGN_GROUPS, findSigns("  ")); assertEquals(12, SIGN_GROUPS.size); assertTrue(SIGN_GROUPS.all { it.second.size == 12 })
+        assertTrue("plane" in found("holiday")); assertEquals(listOf("bath"), found("bathroom")); assertTrue(found("Sport").size >= 12); assertEquals(listOf("savings"), found("piggy BANK")); assertEquals(emptyList<String>(), found("xyz"))
+        assertEquals("image", usualSign(" Photos ")); assertEquals("", usualSign("House")); assertTrue(listOf("Documents", "Pictures", "Music", "Videos", "Scans", "Archive").all { usualSign(it) in SIGNS })
+    }
+    @Test fun mediaIsGroupedByDayThenByMonth() {
+        val zone = java.time.ZoneId.of("America/Chicago"); val now = java.time.ZonedDateTime.of(2027, 1, 2, 9, 0, 0, 0, zone); fun at(d: Long, h: Int = 8) = now.minusDays(d).withHour(h).toInstant().toEpochMilli()
+        fun shot(n: String, t: Long, vararg path: String) = item(n, modified = t).copy(path = path.toList())
+        val all = listOf(shot("a.jpg", at(0, 7), "Farm"), shot("b.jpg", at(0, 1), "Farm"), shot("c.mp4", at(1, 23), "Farm"), shot("d.jpg", at(6), "Trips", "Italy"), shot("e.jpg", at(7), "Trips", "Italy"), shot("f.jpg", at(20), "Trips", "Italy"), shot("g.jpg", at(400)))
+        val spans = byTime(all.shuffled(), zone, now.toInstant().toEpochMilli())
+        assertEquals(listOf("2027-01-02 a.jpg b.jpg", "2027-01-01 c.mp4", "2026-12-27 d.jpg", "2026-12 e.jpg f.jpg", "2025-11 g.jpg"), spans.map { s -> s.key + " " + s.items.joinToString(" ") { it.name } })
+        val lists = MediaLists(all, emptyList(), false)
+        assertEquals(listOf("Farm 3 a.jpg", "Italy 3 d.jpg,e.jpg,f.jpg", "Drive 1 g.jpg"), lists.albums.map { a -> "${a.name} ${a.items.size} " + a.covers.joinToString(",") { it.name } })
     }
     @Test fun whatIsPickedUpAgain() {
         val list = listOf(item("old", modified = 10), item("new", modified = 50), item("read", modified = 20), item("folder", true, modified = 90), item("none", modified = null))

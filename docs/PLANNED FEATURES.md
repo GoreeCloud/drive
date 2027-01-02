@@ -13,7 +13,7 @@ daily use better. Priority 3 comes later.
 | 1 | End dates for shares, groups, leaving a share, messages about new shares; links stay off by default | Identity, server permissions, Notify | Access ends on the day it should; a member who leaves the group loses it at once; nobody learns more than was shared |
 | 2 | The space that earlier versions take, shown to the person | Server revisions | The numbers equal the space on the disk |
 | 1 | Synchronization that runs by itself on Linux servers and desktops | [Headless synchronization](HEADLESS-SYNC.md) | It survives restarts, outages and full disks; both sides of a conflict are kept; nothing is deleted without a rule |
-| 1 | Android: files without a connection, transfers in the background, several items at once | Identity, device tests | Tested on real devices with interrupted transfers and a changed account |
+| 1 | Android: uploads that go on after Android ended Drive, changing files without a connection | Identity, device tests | Tested on real devices with interrupted transfers and a changed account |
 | 1 | Migration from an existing installation, with a way back | [Replacement](REPLACEMENT.md) | Content, metadata, trash and permissions are equal in an independent comparison |
 | 2 | Search by size and, where allowed, by what is written in files; the search window in the Android app | Server index | No result, count or preview reveals something the person may not open |
 | 2 | Previews of HEIC pictures, PDF files and videos | Isolated decoders | Harmful files cannot affect the server; limits are documented |

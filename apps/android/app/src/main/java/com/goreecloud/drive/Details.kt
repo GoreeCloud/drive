@@ -64,18 +64,19 @@ private val TONES = listOf(0xFF8A4B16, 0xFF5B4BB5, 0xFF1D6B3C, 0xFFA02A5C, 0xFF2
 /** A page over the list, about one item. */
 @Composable internal fun DetailsPage(model: DriveModel, doors: Doors, item: Item, more: () -> Unit) {
     // "facts", "reasons", "share" or "versions"; from: where sharing was opened.
-    var page by rememberSaveable(item.id) { mutableStateOf("facts") }
-    var from by rememberSaveable(item.id) { mutableStateOf("facts") }
+    var page by rememberSaveable(item.id) { mutableStateOf(model.detailsAt) }
+    // Empty: straight from the list, and back to it.
+    var from by rememberSaveable(item.id) { mutableStateOf(if (model.detailsAt == "facts") "facts" else "") }
     val share = { from = page; page = "share" }
     var stopping by remember { mutableStateOf<Pair<Reach, Way>?>(null) }
     val close = { model.closeDetails() }
-    val back = { if (page == "facts") close() else page = if (page == "share") from else "facts" }
+    val back = { if (page == "facts" || from.isEmpty()) close() else page = if (page == "share") from else "facts" }
     BackHandler { back() }
     Surface(Modifier.fillMaxSize().testTag("details"), color = MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(back) { Sign(Glyph.back, label = if (page == "facts") "Back to the files" else if (page == "share" && from == "reasons") "Back to who can open this" else "Back to details") }
+                    IconButton(back) { Sign(Glyph.back, label = if (page == "facts" || from.isEmpty()) "Back to the files" else if (page == "share" && from == "reasons") "Back to who can open this" else "Back to details") }
                     Text(if (page != "facts") item.name else "", Modifier.weight(1f).padding(horizontal = 4.dp), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     if (page == "facts") {
                         if (model.canStar(item)) IconButton({ model.star(item) }) { Sign(if (item.starred) Glyph.starred else Glyph.star, tint = if (item.starred) MaterialTheme.colorScheme.primary else LocalContentColor.current, label = if (item.starred) "Remove star" else "Star") }
@@ -87,7 +88,7 @@ private val TONES = listOf(0xFF8A4B16, 0xFF5B4BB5, 0xFF1D6B3C, 0xFFA02A5C, 0xFF2
                 Column(Modifier.weight(1f).verticalScroll(place).padding(horizontal = 20.dp)) {
                     when (page) {
                         "reasons" -> Reasons(model, item, share) { person, way -> stopping = person to way }
-                        "share" -> SharePage(model, item)
+                        "share" -> SharePage(model, listOf(item))
                         "versions" -> VersionsPage(model, doors, item)
                         else -> Facts(model, doors, item, { page = "versions" }, share) { page = "reasons" }
                     }
@@ -108,7 +109,7 @@ private val TONES = listOf(0xFF8A4B16, 0xFF5B4BB5, 0xFF1D6B3C, 0xFFA02A5C, 0xFF2
     val type = fileType(item.name, item.kind == Kind.Folder)
     val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item.id, item.modified) { value = if (hasPicture(item)) model.picture(item, 720)?.asImageBitmap() else null }
     Box(Modifier.fillMaxWidth().aspectRatio(320f / 172).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .58f)), Alignment.Center) {
-        picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: if (type == FileType.Folder) FolderIcon(model.looks[item.id] ?: FolderLook.NONE, 96.dp) else FileIcon(type, 88.dp)
+        picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: if (type == FileType.Folder) FolderIcon(model.looks[item.id] ?: FolderLook.NONE, 110.dp, name = item.name) else FileIcon(type, 88.dp)
     }
     Big(item.name, Modifier.padding(top = 18.dp))
     model.whereIs(item)?.let { Soft("In " + it.joinToString(" / "), Modifier.padding(top = 2.dp)) }

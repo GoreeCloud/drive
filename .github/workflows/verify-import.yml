@@ -433,7 +433,18 @@ jobs:
           "$aapt" dump badging "$apk" | grep -F "package: name='com.goreecloud.drive'"
           requested=$("$aapt" dump permissions "$apk" | grep -E '^[[:space:]]*uses-permission' || true)
           internal="com.goreecloud.drive.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
-          expected=$(printf '%s\n' "uses-permission: name='android.permission.INTERNET'" "uses-permission: name='$internal'" | sort)
+          # Exactly these, each for a reason. None for photos, files, contacts, camera or place.
+          allowed=(
+            android.permission.INTERNET                       # Drive itself
+            android.permission.ACCESS_NETWORK_STATE           # files that are kept wait for Wi-Fi
+            android.permission.FOREGROUND_SERVICE             # files go on while another app is open
+            android.permission.FOREGROUND_SERVICE_DATA_SYNC   # the kind of that work
+            android.permission.WAKE_LOCK                      # and while the screen is off
+            android.permission.RECEIVE_BOOT_COMPLETED         # looking for changes goes on after a restart
+            android.permission.POST_NOTIFICATIONS             # the notice meanwhile, only if the person agrees
+            "$internal"
+          )
+          expected=$(printf "uses-permission: name='%s'\n" "${allowed[@]}" | sort)
           if [[ "$(printf '%s\n' "$requested" | sort)" != "$expected" ]]; then
             echo "Unexpected Android permission inventory" >&2
             exit 1

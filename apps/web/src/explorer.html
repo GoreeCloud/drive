@@ -18,6 +18,7 @@
 <script type="module" src="./start.mjs"></script>
 </head>
 <body class="gc-app drive-app">
+<svg class="drive-defs" width="0" height="0" aria-hidden="true"><defs><linearGradient id="drive-shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".17"/><stop offset=".8" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-opacity=".04"/></linearGradient></defs></svg>
 
 <main id="welcome" class="drive-welcome">
 <div class="drive-welcome__main">
@@ -259,7 +260,7 @@
 <button class="gc-menu__item" role="menuitem" type="button" data-act="star"><span data-icon="star"></span><span id="item-star">Star</span></button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="show"><span data-icon="folder"></span>Show in its folder</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="select"><span data-icon="select"></span>Select</button>
-<button class="gc-menu__item" role="menuitem" type="button" data-act="color"><span data-icon="palette"></span>Color and sign…</button>
+<button class="gc-menu__item" role="menuitem" type="button" data-act="color"><span data-icon="palette"></span>Color and icon…</button>
 <button class="gc-menu__item" role="menuitem" type="button" data-act="pin"><span data-icon="pin"></span><span id="item-pin">Pin to the dashboard</span></button>
 <hr class="gc-menu__divider">
 <button class="gc-menu__item gc-menu__item--danger" role="menuitem" type="button" data-act="delete"><span data-icon="trash"></span>Move to trash</button>
@@ -309,7 +310,7 @@
 <dialog id="look-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-sheet drive-look" aria-labelledby="look-title" aria-describedby="look-note">
 <form id="look-form"><div class="drive-look__head"><span id="look-art" aria-hidden="true"></span><div><h2 id="look-title" tabindex="-1" dir="auto"></h2><p id="look-note" class="drive-quiet">Everyone who can open this folder sees this look.</p></div></div>
 <fieldset class="drive-look__part"><legend>Color</legend><div id="look-colors" class="drive-look__colors"></div></fieldset>
-<fieldset class="drive-look__part"><legend>Sign on the folder</legend><div id="look-signs" class="drive-look__signs"></div></fieldset>
+<fieldset class="drive-look__part"><legend>Icon</legend><input id="look-find" class="gc-input drive-look__find" type="search" aria-label="Find an icon" placeholder="Find an icon" autocomplete="off" maxlength="40"><div id="look-signs" class="drive-look__signs"></div><p id="look-none" class="drive-quiet" role="status"></p></fieldset>
 <div class="gc-dialog__actions"><button id="look-plain" class="gc-button gc-button--outline gc-button--round" type="button">Back to plain</button><button class="gc-button gc-button--secondary gc-button--round" type="button" data-close>Cancel</button><button id="look-save" class="gc-button gc-button--round" type="submit">Save</button></div></form>
 </dialog>
 <dialog id="pins-dialog" class="gc-dialog gc-overlay-motion drive-dialog drive-sheet drive-pinning" aria-labelledby="pins-title" aria-describedby="pins-note">

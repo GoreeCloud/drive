@@ -39,7 +39,8 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
     /** Called after the server did its work; throwing loses the answer. */
     var lost: ((HttpAsk) -> Unit)? = null
     var access = "access.one"; var refresh = "refresh-one"; var renewals = 0; var lifetime = 300
-    var pageSize = 200; var delay = 0L; var subject = "person-1"; var nonce: String? = null
+    /** slow: a pause after each piece of a download. */
+    var pageSize = 200; var delay = 0L; var slow = 0L; var subject = "person-1"; var nonce: String? = null
     var expected: Map<String, String> = emptyMap()
     private var number = 0
 
@@ -51,12 +52,15 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
     private fun inside(parent: String) = nodes.values.filter { it.parent == parent }.sortedBy { it.id }
     private fun json(value: Any, status: Int = 200) = HttpAnswer(status, mapOf("Content-Type" to listOf("application/json")), value.toString().toByteArray())
     private fun empty(status: Int, vararg h: Pair<String, String>) = HttpAnswer(status, h.associate { it.first to listOf(it.second) })
-    private fun tag(n: Node) = "\"${n.id.substringAfter('!')}-${n.modified}\""
+    /** As on the real server, the tag of a folder changes with everything in it. */
+    private fun tag(n: Node): String = "\"${n.id.substringAfter('!')}-${n.modified}" + (if (n.folder) "-" + inside(n.id).joinToString { it.name + tag(it) }.hashCode() else "-${n.data.size}") + "\""
     private fun adler(b: ByteArray) = "%08x".format(Adler32().also { it.update(b) }.value)
     private fun pathOf(id: String): String = nodes[id]?.let { n -> pathOf(n.parent).trimEnd('/') + "/" + n.name } ?: "/"
     private fun item(n: Node) = JSONObject().put("id", n.id).put("name", n.name).put("eTag", tag(n)).put("lastModifiedDateTime", Instant.ofEpochMilli(n.modified).toString())
         .put("@libre.graph.me.following", n.starred).put("parentReference", JSONObject().put("driveId", n.parent.substringBefore('!')).put("id", if (n.parent == space) "$space!top" else n.parent).put("path", pathOf(n.parent)))
         .also { if (n.folder) it.put("folder", JSONObject()) else it.put("file", JSONObject()).put("size", n.data.size) }
+    /** As the app knows it. */
+    fun item(id: String): Item = nodes[id]!!.let { Item(it.id, space, it.name, if (it.folder) Kind.Folder else Kind.File, if (it.folder) null else it.data.size.toLong(), it.modified, it.starred, tag = tag(it)) }
     private fun list(items: List<JSONObject>) = JSONObject().put("value", JSONArray(items))
     private fun decode(s: String) = URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
     private fun query(text: String?, plus: Boolean = false) = text.orEmpty().split('&').filter { it.isNotEmpty() }.associate {
@@ -69,7 +73,12 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
         return listOf("{\"alg\":\"RS256\"}", claims.toString(), "signature").joinToString(".") { b.encodeToString(it.toByteArray()) }
     }
 
-    @Synchronized override fun send(ask: HttpAsk): HttpAnswer {
+    /** The content of a file goes out beside the other answers. */
+    private val content = ThreadLocal<(() -> Unit)?>()
+    override fun send(ask: HttpAsk): HttpAnswer {
+        val answer = first(ask); content.get()?.let { content.remove(); it() }; return answer
+    }
+    @Synchronized private fun first(ask: HttpAsk): HttpAnswer {
         if (delay > 0) Thread.sleep(delay)
         val path = decode(ask.url.rawPath)
         calls += ask.method + " " + path
@@ -130,8 +139,8 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
             return json(JSONObject().put("uploadUrl", cap).put("protocol", "tus").put("uploadLength", i.getInt("fileSize")))
         }
         if (path == "/graph/v1beta1/search/query") {
-            val r = JSONObject(String(ask.body!!)).getJSONArray("requests").getJSONObject(0); val stars = r.getJSONObject("query").getString("queryString") == "is:favorite"
-            val hits = nodes.values.filter { it.id.startsWith(space) && if (stars) it.starred else !it.folder }.sortedByDescending { it.modified }.take(r.getInt("size"))
+            val r = JSONObject(String(ask.body!!)).getJSONArray("requests").getJSONObject(0); val asked = r.getJSONObject("query").getString("queryString"); val stars = asked == "is:favorite"; val kind = asked.substringAfter("mediatype:", "")
+            val hits = nodes.values.filter { it.id.startsWith(space) && if (stars) it.starred else !it.folder && (kind.isEmpty() || fileType(it.name, false).name.lowercase() == kind) }.sortedByDescending { it.modified }.take(r.getInt("size"))
             return json(list(listOf(JSONObject().put("hitsContainers", JSONArray().put(JSONObject().put("hits", JSONArray(hits.map { JSONObject().put("resource", item(it)) })))))))
         }
         if (path == "/graph/v1beta1/me/drive/sharedWithMe") return json(list(nodes.values.filter { it.parent == other }.map { n ->
@@ -169,8 +178,9 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
         val range = Regex("bytes=([0-9]+)-([0-9]+)").matchEntire(ask.headers["Range"].orEmpty())!!.groupValues.drop(1).map { it.toInt() }
         if (ask.headers["If-Match"]?.let { it != tag(n) } == true) return empty(412)
         val head = HttpAnswer(206, mapOf("ETag" to listOf(tag(n)), "OC-FileId" to listOf(id), "Content-Range" to listOf("bytes ${range[0]}-${range[1]}/${n.data.size}")))
-        val out = ask.stream!!(head)!!
-        for (at in range[0]..range[1] step 65536) { out.write(n.data, at, minOf(65536, range[1] + 1 - at)); lost?.invoke(ask) }
+        val data = n.data
+        content.set { val out = ask.stream!!(head)!!
+        for (at in range[0]..range[1] step 65536) { out.write(data, at, minOf(65536, range[1] + 1 - at)); lost?.invoke(ask); if (slow > 0) Thread.sleep(slow) } }
         return head
     }
     private fun xml(inner: String) = HttpAnswer(207, mapOf("Content-Type" to listOf("application/xml")), """<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">$inner</d:multistatus>""".toByteArray())

@@ -28,6 +28,7 @@ private const val VIEW = "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"
 private val PERMISSION = Regex("[A-Za-z0-9_.\$!@:+-]{1,512}")
 private val PAGE = Regex("""\?gc-page-size=200&gc-page-token=([1-9][0-9]{0,3})\.([0-9a-f]{64})""")
 private val UPLOAD_PATH = Regex("""/data/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""")
+private const val MEDIA = 500
 private val PART = Regex("[A-Za-z0-9_.@+\\-]{1,256}")
 /** Pauses before an interrupted transfer goes on by itself, in seconds. Progress starts them again. */
 internal val WAITS = listOf(1, 2, 4, 8, 15, 30, 30, 60, 60, 60, 60, 60)
@@ -36,9 +37,9 @@ internal val WAITS = listOf(1, 2, 4, 8, 15, 30, 30, 60, 60, 60, 60, 60)
 internal data class Space(val id: String, val name: String, val root: String, val personal: Boolean = false,
     val received: Boolean = false, val edit: Boolean = true, val used: Long? = null, val total: Long? = null)
 internal enum class Kind { Folder, File, Other }
-/** path: names of the folders it is in, if it comes from a list that is not a folder. by: who shares it. version: an earlier content, not the present one. */
+/** path: names of the folders it is in, if it comes from a list that is not a folder. by: who shares it. version: an earlier content, not the present one. tag: changes with the content, for a folder with anything in it. */
 internal data class Item(val id: String, val space: String, val name: String, val kind: Kind, val size: Long? = null,
-    val modified: Long? = null, val starred: Boolean = false, val path: List<String>? = null, val by: String? = null, val version: String? = null)
+    val modified: Long? = null, val starred: Boolean = false, val path: List<String>? = null, val by: String? = null, val version: String? = null, val tag: String? = null)
 /** An earlier content of a file, kept since "saved". */
 internal data class Version(val key: String, val saved: Long, val size: Long)
 internal data class Person(val id: String, val name: String)
@@ -139,7 +140,7 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         val file = o.child("file") != null
         val size = if (o.has("size")) o.whole("size")?.takeIf { it >= 0 } ?: bad() else null
         return Item(id, space, name(o.text("name")), if (remote || folder == file) Kind.Other else if (folder) Kind.Folder else Kind.File,
-            size, time(o.text("lastModifiedDateTime")), o.opt("@libre.graph.me.following") == true, path)
+            size, time(o.text("lastModifiedDateTime")), o.opt("@libre.graph.me.following") == true, path, tag = o.text("eTag")?.takeIf { it.length in 1..512 })
     }
 
     // Reading -------------------------------------------------------------------------
@@ -193,6 +194,13 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
     }
     fun recent(spaces: List<Space>): List<Item> = found(JSONObject().put("query", JSONObject().put("queryString", "type:file")).put("size", 100)
         .put("sortProperties", JSONArray().put(JSONObject().put("name", "lastModifiedDateTime").put("isDescending", true))), spaces) { it.child("file") != null }
+    /** Photos, videos and sound, the newest of each. */
+    fun media(spaces: List<Space>): MediaLists {
+        val (images, videos, audio) = listOf("image", "video", "audio").map { kind ->
+            found(JSONObject().put("query", JSONObject().put("queryString", "mediatype:$kind")).put("size", MEDIA)
+                .put("sortProperties", JSONArray().put(JSONObject().put("name", "lastModifiedDateTime").put("isDescending", true))), spaces) { it.child("file") != null } }
+        return MediaLists((images + videos).distinctBy { it.id }.sortedByDescending { it.modified ?: 0 }, audio, maxOf(images.size, videos.size, audio.size) >= MEDIA)
+    }
     fun starred(spaces: List<Space>): List<Item> = found(JSONObject().put("query", JSONObject().put("queryString", "is:favorite")).put("size", 500), spaces) {
         it.opt("@libre.graph.me.following") == true }
     fun star(item: Item, on: Boolean) {
@@ -413,6 +421,12 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         confirm(answered, { children(item.space, folder) }) { l -> l.none { it.id == item.id } }
     }
 
+    /** One of many that go at the same time: without reading the folder each time. The list is read once afterwards. */
+    fun removeOne(item: Item) { if (!change("DELETE", "/dav/spaces/${enc(item.id)}")) fail("uncertain", "The connection broke. Look at what is there now.") }
+    fun moveOne(item: Item, folder: String) {
+        if (!change("MOVE", "/dav/spaces/${enc(item.id)}", mapOf("Destination" to origin.toString() + into(item.space, folder, item.name), "Overwrite" to "F"))) fail("uncertain", "The connection broke. Look at what is there now.")
+    }
+
     // Trash ---------------------------------------------------------------------------
 
     fun trash(space: String): List<Trashed> {
@@ -466,8 +480,9 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         fun progress() { failures = 0 }
         fun wait(e: DriveFailure) { if (failures >= WAITS.size) throw e; tell(); pause(1000L * WAITS[failures++]) }
     }
-    /** Writes the content once, in order. After an interruption it goes on where it stopped. */
-    fun download(item: Item, out: OutputStream, progress: (Progress) -> Unit = {}) {
+    /** Writes the content once, in order. After an interruption it goes on where it stopped. begun: what is there from an earlier attempt;
+     *  out then only gets the rest. tagged: gets what an attempt can be continued with. */
+    fun download(item: Item, out: OutputStream, begun: Begun? = null, tagged: (String) -> Unit = {}, progress: (Progress) -> Unit = {}) {
         val size = item.size ?: bad()
         if (size > MAX_FILE) fail("invalid", "Files over 2 GB cannot be downloaded here.")
         val sum = Adler32()
@@ -477,6 +492,7 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         val source = if (item.version == null) "/dav/spaces/${enc(item.id)}" else "/dav/meta/${enc(item.id)}/v/${enc(item.version)}"
         var done = 0L
         var version: String? = null
+        if (begun != null) { version = begun.tag; begun.read { b, n -> sum.update(b, 0, n); sha?.update(b, 0, n); done += n }; if (done >= size) fail("stale", "The file changed. Open its folder again and repeat the download.") }
         val patience = Patience { progress(Progress(done, size, true)) }
         while (done < size) try {
             val headers = mapOf("Range" to "bytes=$done-${size - 1}") + version?.let { mapOf("If-Range" to it, "If-Match" to it) }.orEmpty()
@@ -486,6 +502,7 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
                     val tag = head.header("ETag")
                     if (head.header("OC-FileId") != item.id || head.header("Content-Range") != "bytes $start-${size - 1}/$size" ||
                         tag == null || version != null && tag != version) fail("stale", "The file changed. Open its folder again and repeat the download.")
+                    if (version == null && tag.startsWith("\"")) tagged(tag)
                     version = tag; if (stated == null) stated = head.header("OC-Checksum")?.takeIf { it.startsWith("SHA1:") }?.removePrefix("SHA1:")
                     object : OutputStream() {
                         override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)

@@ -12,7 +12,7 @@ client in Chromium with made-up accounts and files.
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
 | Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
-| Android | Daily work with own files, version 0.5.1-dev, with a dashboard, sharing, earlier versions, a setup guide and tips. Tested on one phone with made-up files; signed in there with a real account, daily use not recorded yet |
+| Android | Daily work with own files, version 0.7.0-dev, with a dashboard, sharing, earlier versions, a setup guide and tips. Tested on one phone with made-up files; signed in there with a real account, daily use not recorded yet |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 
@@ -47,7 +47,7 @@ client in Chromium with made-up accounts and files.
 | **Profile** with a photo of one's own, cut to fit | JPEG, PNG and what the browser can read. The photo of GoreeCloud Identity cannot be used yet | Rehearsal with two people, unit tests, Chromium |
 | **Search window** (Ctrl+K) for all of Drive and what others share, by words, type, date and folder; searches can be kept | Names only, not what is written in files. 100 results. Kept in one browser | Rehearsal with two people, unit tests, Chromium |
 | Search in the open folder and below it | File names only; 32 folders, 100 matches | Rehearsal, unit tests |
-| **Colors and signs for folders**, kept on the server and seen by everybody who can open the folder | Nine colors, 23 signs. Also in the Android app | Rehearsal with two people, unit tests, Chromium |
+| **Colors and signs for folders**, kept on the server and seen by everybody who can open the folder | 20 colors, 144 icons with a search. Also in the Android app | Rehearsal with two people, unit tests, Chromium |
 
 See [Web interface](WEB-INTERFACE.md), [Workspace](WORKSPACE.md),
 [Clients](CLIENTS.md) and [Organization](ORGANIZATION.md).
@@ -74,7 +74,10 @@ they were not verified here.
 | --- | --- | --- |
 | Sign-in in the phone's browser; the session survives a restart and is encrypted on the phone; signing out ends it at the provider too | The provider has to know the app's redirect address | Unit tests, real server with the test provider |
 | **Dashboard** with what was opened or changed last and the pinned folders; a search bar that is always there, with order and filter | No "what happened" yet | Unit tests, real server, drawn screens, one phone |
-| **Icon and color of folders**, the same as on the web | Nine colors, 23 signs | Unit tests, real server with two people, drawn screens |
+| **Icon and color of folders**, the same as on the web | 20 colors, 144 icons with a search | Unit tests, real server with two people, drawn screens |
+| **Files without a connection:** a file or folder is kept on the phone and stays up to date | Files up to 2 GB, only on Wi-Fi at first, to be read and not changed. A right that was taken away takes the copy along | Unit tests, real server with two people, drawn screens |
+| **Badges** for every file and folder, and a page that shows what is on its way | Pause, go on, try again | Unit tests, drawn screens |
+| **Uploads in the background** | One after another. They go on while another app is open, not after Android ended Drive | Drawn screens |
 | My files, Recent, Starred, Shared and Trash, with previews, sorting and search by name | 5,000 items per folder | Unit tests, real server, one phone |
 | **Details** of a file or folder, and **Who can open this** with the reason for each person and an end to it | Own spaces, 32 folders deep. No sharing with someone new yet; earlier versions are only counted | Unit tests, real server, one phone |
 | New folder, rename, move, star, trash, restore, delete forever | One item at a time | Unit tests, real server |

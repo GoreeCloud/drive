@@ -28,17 +28,19 @@ import com.goreecloud.ui.material3.GoreeExpressiveButton
 
 // Pages of the details: sharing with someone, and earlier versions of a file. ----------------
 
-@Composable internal fun SharePage(model: DriveModel, item: Item) {
+/** items: one thing, or several which the same person gets. */
+@Composable internal fun SharePage(model: DriveModel, items: List<Item>) {
+    val item = items[0]; val several = items.size > 1
     var edit by rememberSaveable(item.id) { mutableStateOf(false) }
     var text by rememberSaveable(item.id) { mutableStateOf("") }
     val focus = LocalFocusManager.current
-    val find = { if (text.trim().length >= 3) { focus.clearFocus(); model.findPeople(item, text) } }
+    val find = { if (text.trim().length >= 3) { focus.clearFocus(); model.findPeople(text) } }
     LaunchedEffect(item.id) { model.clearPeople() }
     Big("Share with someone", Modifier.padding(top = 4.dp, bottom = 12.dp))
     Column(Modifier.selectableGroup()) {
-        val folder = item.kind == Kind.Folder
-        Pick("Can view", "Look at it and save a copy", !edit) { edit = false }
-        Pick("Can change", if (folder) "Also add, rename and delete what is in it" else "Also replace, rename and delete it", edit) { edit = true }
+        val folder = !several && item.kind == Kind.Folder
+        Pick("Can view", if (several) "Look at them and save copies" else "Look at it and save a copy", !edit) { edit = false }
+        Pick("Can change", if (folder) "Also add, rename and delete what is in it" else if (several) "Also change, rename and delete them" else "Also replace, rename and delete it", edit) { edit = true }
     }
     OutlinedTextField(text, { text = it.take(100) }, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("person"), singleLine = true, shape = RoundedCornerShape(26.dp),
         label = { Text("Name of the person") }, trailingIcon = { IconButton(find, enabled = text.trim().length >= 3) { Sign(Glyph.search, label = "Search") } },
@@ -49,11 +51,11 @@ import com.goreecloud.ui.material3.GoreeExpressiveButton
         if (people.isEmpty()) Text("Nobody with this name was found.", Modifier.padding(bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = FontWeight.SemiBold)
         Rule()
         for (person in people) {
-            val already = model.access?.others?.find { it.kind == "person" && it.id == person.id }?.ways?.any { it.direct } == true
+            val already = person.id in model.sharedWith || !several && model.access?.others?.find { it.kind == "person" && it.id == person.id }?.ways?.any { it.direct } == true
             Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
                 Face(Mark(person.id, person.name), "", 42.dp)
                 Text(person.name, Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                if (already) Soft("Has access") else GoreeExpressiveButton("Share", { model.shareWith(item, person, edit) }, Modifier.semantics { contentDescription = "Share with ${person.name}" }, GoreeButtonVariant.Tonal, enabled = model.working.isEmpty())
+                if (already) Soft("Has access") else GoreeExpressiveButton("Share", { model.shareWith(items, person, edit) }, Modifier.semantics { contentDescription = "Share with ${person.name}" }, GoreeButtonVariant.Tonal, enabled = model.working.isEmpty())
             }
             Rule()
         }

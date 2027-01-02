@@ -191,6 +191,7 @@ internal class Tokens(private val signIn: SignIn, @Volatile private var provider
     /** The server did not accept this token. The next one is a new one. */
     @Synchronized fun reject(token: String) { if (account?.access == token) refused = token }
     internal fun held(): Account? = account
+    val alive: Boolean get() = !ended && account != null
     /** Does not wait for a renewal that is under way; its result is not kept any more. */
     fun end() { ended = true }
     fun forget(wipe: () -> Unit) = synchronized(gate) { ended = true; wipe() }
