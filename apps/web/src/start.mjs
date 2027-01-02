@@ -9,7 +9,9 @@ const styled=()=>new Promise((ok,no)=>{
 });
 // Not without a connection: it is waited for.
 const online=()=>navigator.onLine===false?new Promise(done=>addEventListener("online",done,{once:true})):undefined;
-try{await Promise.all([import("./explorer.mjs"),styled()]);store.set(0);}
+try{await Promise.all([import("./explorer.mjs"),styled()]);store.set(0);
+  // Keeps the page for a broken connection on this device. Everything works without it.
+  navigator.serviceWorker?.register("/worker.js",{updateViaCache:"none"}).catch(()=>{});}
 catch(error){
   // A mistake in the program itself does not get better that way, and is not hidden.
   const tries=store.get(),broken=error instanceof TypeError||error.message==="styles";if(!broken){store.set(0);throw error;}

@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| January 2, 2027 | **Outlines while files load, and a page of Drive's own without a connection**, in the web app. Drive tries again by itself. A device keeps that page and nothing else of Drive ([details](WEB-INTERFACE.md#waiting-and-no-connection)). |
 | December 27, 2026 | **GoreeMark documents and Markdown are pages now**, and are changed right on the page. New GoreeMark documents begin in the New menu. |
 | December 27, 2026 | If the connection breaks while Drive is loading, the page loads itself again instead of staying at “Loading…”. |
 | December 27, 2026 | A click in the moment in which an open folder brings itself up to date is not lost any more. |

@@ -46,9 +46,23 @@ for (const name of Object.keys(brandSource.files)) await cp(join(brand, name), j
 await cp(join(brand, "favicon.ico"), join(output, "favicon.ico"));
 await cp(join(root, "../../LICENSE"), join(output, "LICENSE"));
 await writeFile(join(output, "gc-ui", "SOURCE.json"), JSON.stringify(source, null, 2)+"\n");
+// The drawing for a broken connection is one file, and part of both pages that show it.
+const away=(await readFile(join(root,"src/art/away.svg"),"utf8")).trim();
+for (const name of ["explorer.html","offline.html"]) {
+  const page=await readFile(join(output,name),"utf8");
+  if (page.split("<!--away-->").length!==2) throw Error("No place for the drawing: "+name);
+  await writeFile(join(output,name),page.replace("<!--away-->",()=>away));
+}
 // What the page says about itself. Without a known revision it says so.
-const {REVISION="",BUILT=""}=process.env;
+const {REVISION="",BUILT="",WITHDRAW_OFFLINE=""}=process.env;
 const info=JSON.stringify({revision:/^[0-9a-f]{40}$/.test(REVISION)?REVISION:"unknown",built:/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(BUILT)?BUILT:null});
 await writeFile(join(output, "build.json"), info+"\n");
 await writeFile(join(output, "build-info.mjs"), "// SPDX-License-Identifier: Apache-2.0\nexport default "+info+";\n");
+// What a device keeps for the time without a connection. Any change makes a new version.
+const kept={};
+for (const name of ["offline.html","offline.mjs","drive.css","gc-ui/tokens.css","gc-ui/components.css","brand/app-icon-small.svg"])
+  kept["/"+name]="sha256-"+createHash("sha256").update(await readFile(join(output,name))).digest("base64");
+const worker=await readFile(join(root,"src/worker.js"),"utf8"),files=JSON.stringify(kept,null,2);
+const version=createHash("sha256").update(worker+files).digest("hex").slice(0,12);
+await writeFile(join(output,"worker.js"),WITHDRAW_OFFLINE==="1"?await readFile(join(root,"src/withdrawn.js"),"utf8"):worker.replace("$VERSION",version).replace("$FILES",()=>files));
 console.log("Built Drive web client against GC UI " + source.revision);

@@ -881,5 +881,46 @@ kbd { padding:2px 8px; border-radius:6px; background:color-mix(in srgb,var(--gc-
 @media (max-width:379px) { .drive-app .drive-select { gap:0; } }
 @media (max-width:439px) { #select-count > :last-child { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); } }
 
+/* While files are on their way: the outlines of real lines, and the amber of Drive's box as a
+   small light that goes from one to the next. They wait a moment, so that a fast answer does
+   not make them flash. */
+:root { --drive-ghost:color-mix(in srgb,var(--gc-brand) 15%,var(--gc-surface)); --drive-ghost-lit:color-mix(in srgb,var(--gc-brand) 45%,var(--gc-surface)); }
+.drive-outline { display:block; inline-size:62%; block-size:.8em; margin-block:.3em; border-radius:99px; background:var(--drive-ghost); }
+.drive-when > .drive-outline { inline-size:66%; } .drive-size > .drive-outline { inline-size:52%; }
+.drive-ghost:nth-child(3n+2) .drive-name > .drive-outline { inline-size:44%; } .drive-ghost:nth-child(3n) .drive-name > .drive-outline { inline-size:72%; } .drive-ghost:nth-child(3n) .drive-when > .drive-outline { inline-size:54%; }
+.drive-ghost,.drive-ghost:hover { background:none; } .drive-card.drive-ghost,.drive-pin.drive-ghost { cursor:default; } .drive-card.drive-ghost { background:var(--gc-surface); }
+.gc-app .drive-ghost .drive-icon { position:relative; color:var(--drive-ghost); --drive-type:var(--drive-ghost); --drive-ink:var(--gc-surface); }
+.drive-ghost .drive-icon::after { content:""; position:absolute; inset:58% auto auto 62%; inline-size:7px; block-size:7px; border-radius:50%; background:#f7b454; opacity:.5; }
+.drive-card.drive-ghost .drive-card__row > .drive-icon::after { content:none; } .drive-ghost .drive-card__art { background:color-mix(in srgb,var(--drive-ghost) 45%,var(--gc-surface)); }
+.drive-ghost .drive-dash__words .drive-outline { inline-size:74%; block-size:12px; margin-block:5px; } .drive-ghost .drive-quiet > .drive-outline { inline-size:48%; block-size:10px; } .drive-dash__head > .drive-outline { inline-size:min(240px,60%); block-size:22px; }
+.drive-dots { inline-size:20px; block-size:8px; margin-inline:12px; align-self:center; background:radial-gradient(circle at center,var(--drive-ghost-lit) 1.6px,transparent 2.1px) center/6.6px 8px; }
+[data-view="grid"] .drive-dots { margin-block-start:18px; }
+@media (max-width:760px) { .drive-ghost:nth-child(n) .drive-when > .drive-outline { inline-size:104px; } .drive-ghost .drive-size { display:none; } }
+@media (prefers-reduced-motion:no-preference) {
+  .drive-ghost { animation:drive-comes .25s .15s backwards; }
+  .drive-ghost .drive-outline { animation:drive-reads 2.8s var(--drive-turn,0s) infinite; } .drive-ghost .drive-icon::after { animation:drive-light 2.8s var(--drive-turn,0s) infinite; }
+  .drive-ghost:nth-child(2) { --drive-turn:.3s; } .drive-ghost:nth-child(3) { --drive-turn:.6s; } .drive-ghost:nth-child(4) { --drive-turn:.9s; } .drive-ghost:nth-child(5) { --drive-turn:1.2s; } .drive-ghost:nth-child(6) { --drive-turn:1.5s; } .drive-ghost:nth-child(7) { --drive-turn:1.8s; }
+  .drive-pins > .drive-ghost { --drive-turn:.9s; } .drive-pins > .drive-ghost:nth-child(2) { --drive-turn:1.2s; } .drive-pins > .drive-ghost:nth-child(3) { --drive-turn:1.5s; } .drive-pins > .drive-ghost:nth-child(4) { --drive-turn:1.8s; }
+}
+@keyframes drive-comes { from { opacity:0; } }
+@keyframes drive-reads { 0%,26%,100% { background:var(--drive-ghost); } 9%,14% { background:var(--drive-ghost-lit); } }
+@keyframes drive-light { 0%,24%,100% { opacity:.12; } 7%,13% { opacity:1; } }
+
+/* A broken connection: the box waits on the shore, and its cloud has drifted off. */
+.drive-away { display:grid; justify-items:center; align-content:start; gap:0; padding:clamp(8px,4vh,48px) var(--gc-space-4) var(--gc-space-8); text-align:center; } .drive-away[hidden] { display:none; }
+.drive-away__art { display:block; inline-size:min(320px,88%); block-size:auto; overflow:visible; }
+.gc-app .drive-away > :is(h1,h2) { margin:20px 0 0; font-size:1.75rem; line-height:34px; font-weight:700; letter-spacing:-.02em; } .drive-away > :is(h1,h2):focus { outline:none; }
+.gc-app .drive-away > p { margin:10px 0 0; max-inline-size:34ch; color:var(--gc-text-soft); font-size:1rem; line-height:24px; } .gc-app .drive-away > .gc-button { margin-block-start:22px; min-block-size:52px; }
+.away-sky { fill:color-mix(in srgb,var(--gc-brand-container) 50%,var(--gc-surface)); } .away-cloud path { fill:#fff; stroke:color-mix(in srgb,var(--gc-brand) 42%,var(--gc-surface)); stroke-width:2.4; }
+.away-far { fill:color-mix(in srgb,var(--gc-brand) 48%,var(--gc-brand-container)); } .away-near { fill:color-mix(in srgb,var(--gc-brand-container) 88%,var(--gc-brand)); }
+@media (prefers-color-scheme:dark) { .away-sky { fill:#131e20; } .away-cloud path { fill:#5d6f73; stroke:#7b8f93; } .away-far { fill:#2c7f8b; } .away-near { fill:#19525b; } }
+@media (prefers-reduced-motion:no-preference) {
+  .away-cloud { animation:drive-drifts 8s ease-in-out infinite; } .away-hop { transform-box:fill-box; transform-origin:50% 100%; animation:drive-hops 5.5s infinite; }
+}
+@keyframes drive-drifts { 50% { transform:translate(9px,-6px); } }
+@keyframes drive-hops { 0%,60%,78%,100% { transform:none; } 65% { transform:translateY(-10px); } 70% { transform:none; } 74% { transform:translateY(-4px); } }
+.gc-app.drive-cut { min-block-size:100dvh; background:var(--gc-surface); color:var(--gc-text); } .drive-cut__head { display:flex; align-items:center; gap:12px; padding:max(20px,env(safe-area-inset-top)) 22px 0; font-size:1.0625rem; font-weight:600; }
+[data-about="offline"] .away-silent,[data-about="silent"] .away-offline { display:none; }
+
 /* Keep this at the very end, see start.mjs. */
 :root { --drive-ready:1; }

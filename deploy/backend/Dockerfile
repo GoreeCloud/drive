@@ -59,7 +59,9 @@ COPY apps/web ./apps/web
 # The page tells which revision it is, and when it was built (UTC, 2026-12-25T20:00:00Z).
 ARG REVISION=unknown
 ARG BUILT=
-RUN --network=none REVISION="$REVISION" BUILT="$BUILT" node apps/web/build.mjs
+# 1 takes the page for a broken connection off every device again.
+ARG WITHDRAW_OFFLINE=
+RUN --network=none REVISION="$REVISION" BUILT="$BUILT" WITHDRAW_OFFLINE="$WITHDRAW_OFFLINE" node apps/web/build.mjs
 
 # Serves the web client and forwards the protocol paths to the backend, so that
 # both share one origin.
