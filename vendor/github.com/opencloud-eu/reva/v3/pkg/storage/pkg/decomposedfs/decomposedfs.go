@@ -632,6 +632,10 @@ func (fs *Decomposedfs) CreateReference(ctx context.Context, p string, targetURI
 
 // Move moves a resource from one reference to another
 func (fs *Decomposedfs) Move(ctx context.Context, oldRef, newRef *provider.Reference) (*storage.MoveResult, error) {
+	return fs.moveWithCondition(ctx, oldRef, newRef, nil)
+}
+
+func (fs *Decomposedfs) moveWithCondition(ctx context.Context, oldRef, newRef *provider.Reference, condition *storage.GuardedMoveCondition) (*storage.MoveResult, error) {
 	ctx, span := tracer.Start(ctx, "Move")
 	defer span.End()
 	var oldNode, newNode *node.Node
@@ -700,7 +704,20 @@ func (fs *Decomposedfs) Move(ctx context.Context, oldRef, newRef *provider.Refer
 		return nil, errtypes.ResourceProcessing(oldRef.String())
 	}
 
-	if err := fs.tp.Move(ctx, oldNode, newNode); err != nil {
+	if condition != nil {
+		if oldNode.ID != condition.SourceID || oldNode.SpaceID != newNode.SpaceID || oldNode.ParentID != newNode.ParentID || oldNode.IsDir(ctx) {
+			return nil, errtypes.Aborted("guarded source identity differs")
+		}
+		strict, ok := fs.tp.(interface {
+			MoveAtomic(context.Context, *node.Node, *node.Node) error
+		})
+		if !ok {
+			return nil, errtypes.NotSupported("strict move unavailable")
+		}
+		if err := strict.MoveAtomic(ctx, oldNode, newNode); err != nil {
+			return nil, err
+		}
+	} else if err := fs.tp.Move(ctx, oldNode, newNode); err != nil {
 		return nil, err
 	}
 

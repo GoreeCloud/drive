@@ -5,6 +5,7 @@
 package noreplace
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 )
@@ -17,6 +18,18 @@ func Rename(oldpath, newpath string) error {
 		return err
 	}
 	return fallback(oldpath, newpath)
+}
+
+// RenameAtomic requires a single kernel no-replace rename operation. It
+// returns errors.ErrUnsupported if the filesystem cannot provide one.
+// It never falls back to a separate link/unlink or check/rename sequence.
+// This protects destination absence only, not source identity or revision.
+func RenameAtomic(oldpath, newpath string) error {
+	err, supported := rename(oldpath, newpath)
+	if !supported {
+		return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: errors.ErrUnsupported}
+	}
+	return err
 }
 
 // fallback serves file systems without an exclusive rename, such as NFS. A hard
