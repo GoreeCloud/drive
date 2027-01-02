@@ -28,6 +28,7 @@ private const val VIEW = "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5"
 private val PERMISSION = Regex("[A-Za-z0-9_.\$!@:+-]{1,512}")
 private val PAGE = Regex("""\?gc-page-size=200&gc-page-token=([1-9][0-9]{0,3})\.([0-9a-f]{64})""")
 private val UPLOAD_PATH = Regex("""/data/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""")
+private const val MEDIA = 500
 private val PART = Regex("[A-Za-z0-9_.@+\\-]{1,256}")
 /** Pauses before an interrupted transfer goes on by itself, in seconds. Progress starts them again. */
 internal val WAITS = listOf(1, 2, 4, 8, 15, 30, 30, 60, 60, 60, 60, 60)
@@ -193,6 +194,13 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
     }
     fun recent(spaces: List<Space>): List<Item> = found(JSONObject().put("query", JSONObject().put("queryString", "type:file")).put("size", 100)
         .put("sortProperties", JSONArray().put(JSONObject().put("name", "lastModifiedDateTime").put("isDescending", true))), spaces) { it.child("file") != null }
+    /** Photos, videos and sound, the newest of each. */
+    fun media(spaces: List<Space>): MediaLists {
+        val (images, videos, audio) = listOf("image", "video", "audio").map { kind ->
+            found(JSONObject().put("query", JSONObject().put("queryString", "mediatype:$kind")).put("size", MEDIA)
+                .put("sortProperties", JSONArray().put(JSONObject().put("name", "lastModifiedDateTime").put("isDescending", true))), spaces) { it.child("file") != null } }
+        return MediaLists((images + videos).distinctBy { it.id }.sortedByDescending { it.modified ?: 0 }, audio, maxOf(images.size, videos.size, audio.size) >= MEDIA)
+    }
     fun starred(spaces: List<Space>): List<Item> = found(JSONObject().put("query", JSONObject().put("queryString", "is:favorite")).put("size", 500), spaces) {
         it.opt("@libre.graph.me.following") == true }
     fun star(item: Item, on: Boolean) {
@@ -411,6 +419,12 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
     fun remove(item: Item, folder: String) {
         val answered = change("DELETE", "/dav/spaces/${enc(item.id)}")
         confirm(answered, { children(item.space, folder) }) { l -> l.none { it.id == item.id } }
+    }
+
+    /** One of many that go at the same time: without reading the folder each time. The list is read once afterwards. */
+    fun removeOne(item: Item) { if (!change("DELETE", "/dav/spaces/${enc(item.id)}")) fail("uncertain", "The connection broke. Look at what is there now.") }
+    fun moveOne(item: Item, folder: String) {
+        if (!change("MOVE", "/dav/spaces/${enc(item.id)}", mapOf("Destination" to origin.toString() + into(item.space, folder, item.name), "Overwrite" to "F"))) fail("uncertain", "The connection broke. Look at what is there now.")
     }
 
     // Trash ---------------------------------------------------------------------------

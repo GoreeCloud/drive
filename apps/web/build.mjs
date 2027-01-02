@@ -29,6 +29,12 @@ for (const [name, digest] of Object.entries(markSource.files)) {
   const actual = createHash("sha256").update(bytes).digest("hex");
   if (actual !== digest) throw Error("GoreeMark mismatch: " + name);
 }
+const icons = join(root, "../../third_party/phosphor");
+for (const [name, digest] of Object.entries(JSON.parse(await readFile(join(icons, "SOURCE.json"), "utf8")).made)) {
+  const bytes = await readFile(join(root, "../..", name)).catch(() => null);
+  // The source of the Android app is not there when only the page is built.
+  if (bytes && createHash("sha256").update(bytes).digest("hex") !== digest) throw Error("Made by third_party/phosphor/make.mjs, not by hand: " + name);
+}
 const output = join(root, "dist");
 await mkdir(output, { recursive: true });
 await cp(join(root, "src"), output, { recursive: true });
@@ -37,6 +43,7 @@ await cp(join(ui, "LICENSE"), join(output, "gc-ui", "LICENSE"));
 await mkdir(join(output, "vendor"), { recursive: true });
 await cp(join(oauth, "index.js"), join(output, "vendor", "oauth4webapi.js"));
 await cp(join(oauth, "LICENSE.md"), join(output, "vendor", "oauth4webapi.LICENSE.md"));
+await cp(join(icons, "LICENSE"), join(output, "vendor", "phosphor.LICENSE.txt"));
 await cp(join(mark, "goreemark_web.wasm"), join(output, "vendor", "goreemark.wasm"));
 await cp(join(mark, "NOTICES.txt"), join(output, "vendor", "goreemark.NOTICES.txt"));
 await cp(join(mark, "LICENSE"), join(output, "vendor", "goreemark.LICENSE.txt"));

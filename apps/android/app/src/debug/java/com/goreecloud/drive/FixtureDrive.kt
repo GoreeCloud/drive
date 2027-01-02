@@ -130,8 +130,8 @@ internal class FixtureDrive(private val clock: () -> Long = System::currentTimeM
             return json(JSONObject().put("uploadUrl", cap).put("protocol", "tus").put("uploadLength", i.getInt("fileSize")))
         }
         if (path == "/graph/v1beta1/search/query") {
-            val r = JSONObject(String(ask.body!!)).getJSONArray("requests").getJSONObject(0); val stars = r.getJSONObject("query").getString("queryString") == "is:favorite"
-            val hits = nodes.values.filter { it.id.startsWith(space) && if (stars) it.starred else !it.folder }.sortedByDescending { it.modified }.take(r.getInt("size"))
+            val r = JSONObject(String(ask.body!!)).getJSONArray("requests").getJSONObject(0); val asked = r.getJSONObject("query").getString("queryString"); val stars = asked == "is:favorite"; val kind = asked.substringAfter("mediatype:", "")
+            val hits = nodes.values.filter { it.id.startsWith(space) && if (stars) it.starred else !it.folder && (kind.isEmpty() || fileType(it.name, false).name.lowercase() == kind) }.sortedByDescending { it.modified }.take(r.getInt("size"))
             return json(list(listOf(JSONObject().put("hitsContainers", JSONArray().put(JSONObject().put("hits", JSONArray(hits.map { JSONObject().put("resource", item(it)) })))))))
         }
         if (path == "/graph/v1beta1/me/drive/sharedWithMe") return json(list(nodes.values.filter { it.parent == other }.map { n ->

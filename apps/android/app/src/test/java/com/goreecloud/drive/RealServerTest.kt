@@ -63,6 +63,27 @@ class RealServerTest {
         alice.remove(top, home.root)
     }
 
+    /** What the pages Media and "several at once" need from the server. */
+    @Test fun mediaAndSeveralAtOnce() {
+        assumeTrue(address.isNotEmpty())
+        val (alice, _) = person("alice"); val (bob, _) = person("bob"); val spaces = alice.spaces(); val home = spaces.single { it.personal }; val s = home.id
+        val top = alice.createFolder(s, home.root, "Media ${System.nanoTime()}"); val other = alice.createFolder(s, top.id, "Other")
+        fun put(name: String, to: String = top.id) = ByteArray(700) { (it % 90 + 33).toByte() }.let { data -> alice.upload(s, to, name, data.size.toLong(), { from -> ByteArrayInputStream(data).also { it.skip(from) } }) }
+        val made = listOf("one.jpg", "two.png", "clip.mp4", "song.mp3", "words.txt", "three.JPG").map { put(it) }
+        var now = alice.media(spaces); for (n in 1..40) { if (now.seen.count { it.path == listOf(top.name) } == 4 && now.audio.any { it.path == listOf(top.name) }) break; Thread.sleep(500); now = alice.media(spaces) }
+        assertEquals(setOf("one.jpg", "two.png", "clip.mp4", "three.JPG"), now.seen.filter { it.path == listOf(top.name) }.map { it.name }.toSet()); assertEquals(listOf("song.mp3"), now.audio.filter { it.path == listOf(top.name) }.map { it.name })
+        assertEquals(4, now.albums.single { it.name == top.name }.items.size); assertTrue(bob.media(bob.spaces()).seen.none { it.path == listOf(top.name) })
+        runBlocking {
+            val moved = mutableSetOf<String>(); assertNull(forMany(made.take(4), { withContext(Dispatchers.IO) { alice.moveOne(it, other.id) } }) { moved += it.id }); assertEquals(made.take(4).map { it.id }.toSet(), moved)
+            assertEquals(made.take(4).map { it.name }.toSet(), alice.children(s, other.id).map { it.name }.toSet())
+            // A name that is taken stops it, and nothing is replaced.
+            val same = put("one.jpg"); assertEquals("conflict", forMany(listOf(same), { withContext(Dispatchers.IO) { alice.moveOne(it, other.id) } }) {}!!.code); assertTrue(alice.children(s, top.id).any { it.id == same.id })
+            assertNull(forMany(alice.children(s, other.id), { withContext(Dispatchers.IO) { alice.removeOne(it) } }) {}); assertEquals(0, alice.children(s, other.id).size)
+            assertEquals("denied", forMany(listOf(same), { withContext(Dispatchers.IO) { bob.removeOne(it) } }) {}!!.code)
+        }
+        alice.remove(top, home.root)
+    }
+
     @Test fun everydayWorkOfTwoPeople() {
         assumeTrue(address.isNotEmpty())
         val (alice, aliceTokens) = person("alice")

@@ -161,11 +161,17 @@ it cannot reach the page, the network or files. Nothing from a document becomes 
 
 ## Colors and signs of folders
 
-**Color and sign…** in the ⋯ menu gives a folder one of nine colors and one of 23
-signs. Everybody who can open the folder sees them, and whoever may change what is in
+**Color and icon…** in the ⋯ menu gives a folder one of 20 colors and one of 144
+icons. They are in 12 groups, and **Find an icon** looks for them by name and by other
+words. Folders named Documents, Pictures, Photos, Music, Videos, Scans or Archive get
+an icon by themselves until somebody chooses one. Everybody who can open the folder sees them, and whoever may change what is in
 the folder can change them. The server keeps them as the WebDAV property `look` in the
 namespace `http://goreecloud.com/ns/drive`, for example `green home`. Names that are not
-known here count as no look.
+known here count as no look. Names are added and never change their meaning.
+
+The icons come from [Phosphor Icons](https://phosphoricons.com) (MIT License).
+`third_party/phosphor/make.mjs` writes them for the web page and the Android app at once,
+and the build stops when one of the two files was changed by hand.
 
 ## Search window
 

@@ -37,7 +37,7 @@ import com.goreecloud.ui.material3.GoreeExpressiveBottomSheet
 import com.goreecloud.ui.material3.GoreeExpressiveButton
 import com.goreecloud.ui.material3.GoreeExpressiveSwitch
 
-// The dashboard, and the sheets for the order, the filter and the pinned folders. ------------
+// Home, and the sheets for the filter and the pinned folders. --------------------------------
 
 @Composable private fun Part(text: String, more: String? = null, act: () -> Unit = {}) = Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -64,7 +64,7 @@ import com.goreecloud.ui.material3.GoreeExpressiveSwitch
                 // With large text the names need more room, so that no word is cut.
                 val wide = 92.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
                 for (f in dash.pins) Column(Modifier.width(wide).clip(RoundedCornerShape(16.dp)).combinedClickable(onLongClickLabel = "Show actions", onLongClick = { menu(f) }, role = Role.Button) { model.enter(f) }.padding(8.dp)) {
-                    FolderIcon(model.looks[f.id] ?: FolderLook.NONE, 64.dp)
+                    FolderIcon(model.looks[f.id] ?: FolderLook.NONE, 66.dp, name = f.name)
                     Text(f.name, Modifier.padding(start = 6.dp, top = 4.dp), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -94,22 +94,11 @@ import com.goreecloud.ui.material3.GoreeExpressiveSwitch
     }
 }
 
-@Composable private fun Way(label: String, note: String, on: Boolean, choose: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+@Composable internal fun Way(label: String, note: String, on: Boolean, choose: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
     .background(if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .6f) else androidx.compose.ui.graphics.Color.Transparent).selectable(on, role = Role.RadioButton, onClick = choose).heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
     if (on) Sign(Glyph.check, 20.dp, MaterialTheme.colorScheme.primary) else Spacer(Modifier.size(20.dp))
     Text(label, Modifier.weight(1f).padding(start = 12.dp), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium)
     if (on && note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodyMedium)
-}
-@Composable internal fun SortSheet(model: DriveModel, close: () -> Unit) = GoreeExpressiveBottomSheet("Sort", "Close", close) {
-    val now = model.sorting
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Column(Modifier.selectableGroup()) { for (o in ORDERS) Way(o.label, now.way, o == now.order) { model.sortBy(now.copy(order = o)) } }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        GoreeExpressiveSwitch("Other way round", now.turn, { model.sortBy(now.copy(turn = it)) })
-        GoreeExpressiveSwitch("Folders first", now.foldersFirst, { model.sortBy(now.copy(foldersFirst = it)) })
-        if (model.place.space != null && model.found == null) GoreeExpressiveSwitch("Only for this folder", model.onlyHere, { model.sortBy(now, it) })
-        Spacer(Modifier.height(12.dp).navigationBarsPadding())
-    }
 }
 @Composable internal fun FilterSheet(model: DriveModel, close: () -> Unit) = GoreeExpressiveBottomSheet("Show", "Close", close) {
     Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
@@ -122,13 +111,13 @@ import com.goreecloud.ui.material3.GoreeExpressiveSwitch
     var chosen by remember { mutableStateOf(model.dash?.pins.orEmpty().map { it.id }) }
     when {
         list == null -> Box(Modifier.fillMaxWidth().height(160.dp), Alignment.Center) { CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" }) }
-        list.isEmpty() -> Text("There are no folders in My files yet, or they could not be read.", Modifier.padding(bottom = 24.dp).navigationBarsPadding())
+        list.isEmpty() -> Text("There are no folders in Drive yet, or they could not be read.", Modifier.padding(bottom = 24.dp).navigationBarsPadding())
         else -> Column {
             LazyColumn(Modifier.weight(1f, false)) {
                 items(list, { it.id }) { f ->
                     val on = f.id in chosen
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).toggleable(on, role = Role.Checkbox) { chosen = if (it) chosen + f.id else chosen - f.id }.heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FolderIcon(model.looks[f.id] ?: FolderLook.NONE, 34.dp)
+                        FolderIcon(model.looks[f.id] ?: FolderLook.NONE, 38.dp, name = f.name)
                         Text(f.name, Modifier.weight(1f).padding(horizontal = 14.dp), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Checkbox(on, null)
                     }

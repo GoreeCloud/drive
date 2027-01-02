@@ -48,7 +48,7 @@ class DriveActivity : ComponentActivity() {
                         { item -> try { model.saving = item; save.launch(item.name) } catch (_: ActivityNotFoundException) { model.message = "This phone has no app for saving files." to true } },
                         (application as DriveApplication).screenshots)
                 }
-                BackHandler(model.phase == Phase.SignedIn && (model.places.size > 1 || model.place.tab != Tab.Dashboard || model.found != null)) { model.back() }
+                BackHandler(model.phase == Phase.SignedIn && (model.places.size > 1 || model.place.tab != Tab.Dashboard || model.found != null || model.chosen.isNotEmpty())) { model.back() }
                 val view = LocalView.current
                 val running = model.transfers.any { it.running }
                 DisposableEffect(running) { view.keepScreenOn = running; onDispose { view.keepScreenOn = false } }

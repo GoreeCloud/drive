@@ -26,6 +26,8 @@ internal data class Sorting(val order: Order = Order.Name, val turn: Boolean = f
         }
     }
 }
+/** How files are laid out. */
+internal enum class View(val label: String) { List("List"), Compact("Compact"), Tiles("Tiles"), Large("Large") }
 /** Which part of a list is shown. */
 internal enum class Show(val label: String) {
     All("Everything"), Folders("Folders"), Documents("Documents"), Pictures("Pictures"), Media("Music and video"), Archives("Archives"), Starred("With a star");
@@ -71,6 +73,21 @@ internal fun arrange(items: List<Item>, sorting: Sorting, looks: Map<String, Fol
         Order.Color -> compareBy<Item> { i -> colors.indexOf(looks[i.id]?.color).let { if (it < 0) colors.size else it } }.let { if (sorting.turn) it.reversed() else it }.then(byName)
     }
     return items.sortedWith(if (sorting.foldersFirst) compareBy<Item> { it.kind != Kind.Folder }.then(inner) else inner)
+}
+/** A folder with photos or videos in it, the newest first. */
+internal class Album(val space: String, val path: List<String>, val items: List<Item>) {
+    val name get() = path.lastOrNull() ?: "Drive"
+    /** Three pictures for its cover, or one; videos only if there is no picture. */
+    val covers: List<Item> get() = items.filter(::hasPicture).let { p -> if (p.size >= 3) p.take(3) else listOf(p.firstOrNull() ?: items[0]) }
+}
+internal fun albums(seen: List<Item>): List<Album> = seen.groupBy { it.space to it.path.orEmpty() }.map { (at, items) -> Album(at.first, at.second, items.sortedByDescending { it.modified ?: 0 }) }.sortedByDescending { it.items[0].modified ?: 0 }
+/** seen: photos and videos. more: the server has more than it gave. */
+internal class MediaLists(val seen: List<Item>, val audio: List<Item>, val more: Boolean) { val albums = albums(seen) }
+/** Things of one day, or of one month when they are older than a week. */
+internal class Span(val day: java.time.LocalDate?, val month: java.time.YearMonth, val items: List<Item>) { val key get() = (day ?: month).toString() }
+internal fun byTime(items: List<Item>, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), now: Long = System.currentTimeMillis()): List<Span> {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return items.sortedByDescending { it.modified ?: 0 }.groupBy { i -> java.time.Instant.ofEpochMilli(i.modified ?: 0).atZone(zone).toLocalDate().let { d -> (if (d > today.minusDays(7)) d else null) to java.time.YearMonth.from(d) } }.map { (at, list) -> Span(at.first, at.second, list) }
 }
 /** Whole days until the server deletes something for good. */
 internal fun daysLeft(deleted: Long, days: Int, now: Long = System.currentTimeMillis()): Int = Math.ceil((deleted + days * 86_400_000L - now) / 86_400_000.0).toInt().coerceAtLeast(0)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {COLORS,SIGNS,NO_LOOK,MAX_PINS,readLook,writeLook,changeBody,parseLooks,parsePins,writePins,signPath,signName,lookOf} from "../src/looks.mjs";
+import {COLORS,SIGNS,NO_LOOK,findSigns,shownLook,usualSign,MAX_PINS,readLook,writeLook,changeBody,parseLooks,parsePins,writePins,signPath,signName,lookOf} from "../src/looks.mjs";
 import {createOrders,createOpened} from "../src/order.mjs";
 import {createPrefs} from "../src/prefs.mjs";
 import {pickUp,dayText} from "../dist/dash.mjs";
@@ -9,12 +9,23 @@ import {createGraphClient} from "../src/graph.mjs";
 const shelf=()=>{const box=new Map();return {box,store:()=>({getItem:k=>box.get(k)??null,setItem:(k,v)=>box.set(k,v),removeItem:k=>box.delete(k)})};};
 
 test("a look is a color and a sign, and nothing else is taken",()=>{
-  assert.equal(new Set(COLORS).size,9);assert.equal(new Set(SIGNS).size,23);for(const s of SIGNS){assert.match(signPath(s),/^<(path|rect|circle)/);assert.ok(signName(s));}
+  assert.equal(new Set(COLORS).size,20);assert.equal(new Set(SIGNS).size,144);
+  // What earlier versions stored still means the same.
+  for(const old of "home heart school plane car food leaf camera music film book work money health gift paw tool flag star lock code box sun".split(" "))assert.ok(SIGNS.includes(old),old);
+  for(const old of "teal blue violet pink red orange gold green slate".split(" "))assert.ok(COLORS.includes(old),old);
+  for(const s of SIGNS){assert.match(signPath(s),/^<(path|rect|circle)/);assert.ok(signName(s));}
   for(const look of [{color:"green",sign:"home"},{color:"red",sign:""},{color:"",sign:"heart"}])assert.deepEqual({...readLook(writeLook(look))},look);
   assert.equal(writeLook({}),"");assert.equal(writeLook({sign:"car"}),"- car");
-  for(const bad of ["","purple","green house","green home x","<b>","constructor","- constructor",null,undefined])assert.equal(readLook(bad),NO_LOOK,String(bad));
-  assert.throws(()=>writeLook({color:"purple",sign:""}));assert.throws(()=>writeLook({color:"red",sign:"__proto__"}));assert.equal(signPath("constructor"),"");
+  for(const bad of ["","crimson","green house","green home x","<b>","constructor","- constructor",null,undefined])assert.equal(readLook(bad),NO_LOOK,String(bad));
+  assert.throws(()=>writeLook({color:"crimson",sign:""}));assert.throws(()=>writeLook({color:"red",sign:"__proto__"}));assert.equal(signPath("constructor"),"");
   assert.equal(lookOf(new Map([["a",readLook("red")]]),{kind:"file",id:"a"}),NO_LOOK);
+});
+test("signs are found by what people type, and usual folders have one by themselves",()=>{
+  const found=text=>findSigns(text).flatMap(([,signs])=>signs);
+  assert.equal(found("").length,144);assert.equal(findSigns("").length,12);assert.ok(found("holiday").includes("plane"));assert.deepEqual(found("bathroom"),["bath"]);assert.ok(found("Sport").length>=12);assert.deepEqual(found("piggy BANK"),["savings"]);assert.deepEqual(found("xyz"),[]);
+  assert.equal(usualSign(" Photos "),"image");assert.equal(usualSign("House"),"");assert.equal(usualSign("constructor"),"");for(const n of ["Documents","Pictures","Music","Videos","Scans","Archive"])assert.ok(SIGNS.includes(usualSign(n)));
+  const looks=new Map([["a",readLook("red")],["b",readLook("red star")]]),folder=(id,name)=>({kind:"folder",id,name});
+  assert.deepEqual({...shownLook(looks,folder("a","Music"))},{color:"red",sign:"music"});assert.equal(shownLook(looks,folder("b","Music")).sign,"star");assert.equal(shownLook(looks,folder("c","House")).sign,"");assert.equal(shownLook(looks,{kind:"file",id:"x",name:"Music"}).sign,"");
 });
 test("what is sent holds no sign that could change its meaning",()=>{
   assert.match(changeBody("look","green home"),/<d:set><d:prop><g:look>green home<\/g:look><\/d:prop><\/d:set>/);assert.match(changeBody("pins",""),/<d:remove><d:prop><g:pins\/><\/d:prop><\/d:remove>/);

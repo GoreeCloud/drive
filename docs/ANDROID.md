@@ -13,18 +13,19 @@ It is a development version. There is no release.
 | Sign-in | In the phone's own browser, at the provider that this Drive names. The app never sees the password | Needs a browser. Someone who is already signed in there does not type anything |
 | Staying signed in | The session renews itself and survives closing the app and restarting the phone | As long as the provider allows. Signing out also ends it at the provider |
 | Dashboard | Opens first: what was opened or changed last, the pinned folders, and what changed lately. Pins are kept on the server and are the same on the web | 24 pinned folders. Not yet what other people did |
-| Search bar | Always at the top, with the order and the filter in it. In a folder it searches there, everywhere else in all of My files | Names only |
+| Search bar | Always at the top, with the order and the filter in it. In a folder it searches there, everywhere else in all of Drive | Names only |
 | Order | Name, last changed, last opened, size, kind, color of the folder; the other way round, with or without folders first, and for one folder alone | No "date added" and no "shared with most people" |
 | Filter | Folders, documents, pictures, music and video, archives, or what has a star | One at a time |
-| Icon and color of a folder | Nine colors and 23 signs, kept on the server and seen by everybody who can open the folder | Only who may change the folder can choose |
+| Icon and color of a folder | 20 colors and 144 icons in 12 groups with a search, kept on the server and seen by everybody who can open the folder | Only who may change the folder can choose |
 | Files | Folders, search by name in the open folder and below, previews of pictures | 5,000 items per folder; 64 folders and 200 results per search |
-| Lists | My files, Recent, Starred, Shared. The trash is in **Account and settings** and says how many days are left | 100 recent files, 500 starred items |
+| Pages | Home, Drive, Media, Starred and Menu in the bar. Recent and Shared are in Menu, the trash is in the settings and says how many days are left | 100 recent files, 500 starred items, the newest 500 each of photos, videos and sound |
+| Layouts | List, compact list, tiles and large pictures, for every list | The same for all folders |
 | Details | Picture, last change, number of earlier versions, size, and where an item is | Not who changed it |
 | Earlier versions | A list with time and size. Save one as a copy with its date in the name, or restore it after a question; what the file had is kept | Kept as long as the server is set to |
 | Who can open this | Each person, on which folder they come in, since when, and an end to that share after a question | Own spaces, 32 folders deep |
 | Share with someone | Find a person by name and let them view or change a file or folder | People who have signed in to this Drive once. No open links, no groups |
 | First use | A setup guide of three steps, which goes on where it was interrupted, and three tips at their real controls. Both can be skipped, and seen again from **Account and settings** | Kept on the phone |
-| Changes | New folder, rename, move, star, trash, restore, delete forever | Within one space, one item at a time. Nothing is replaced |
+| Changes | New folder, rename, move, star, trash, restore, delete forever. Hold a file to choose several | Within one space. Nothing is replaced. Several go at once, up to six at a time; a problem stops the rest |
 | Upload | Up to 200 files at once from any app that offers files; continues after a lost connection | 2 GiB per file. The app has to stay open |
 | Save to phone, open with another app | Continues after a lost connection, compared with the server's checksum | 2 GiB per file. The app has to stay open |
 
@@ -108,5 +109,7 @@ without a server. Release builds do not contain it.
 | Dashboard, search bar, order, filter, looks, pins and trash with made-up files, January 1, 2027: drawn from the app's own code in light, dark, landscape, tablet size, with large text and for an empty Drive | Looked at |
 | The same pages on a phone with Android 17, January 1, 2027, with made-up files: a look saved, the order, the trash, the search with the keyboard | Looked at |
 | A trash with 90 folders against the real server, January 2, 2027: 40 deleted one by one, 40 several at once, the other ten untouched | Passed |
+| Media, moving, deleting and refusals for several at once against the real server, January 2, 2027 | Passed |
+| The new pages with made-up files, January 2, 2027: drawn from the app's own code in light, dark, landscape, tablet size, with large text and for an empty Drive, while files are chosen, shared, moved and deleted | Looked at |
 | Sign-in on a phone with a real account | Done. Daily use is not recorded yet |
 | Screen reader, tablets, Android 8 to 16 | Not done |

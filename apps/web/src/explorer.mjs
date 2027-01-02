@@ -4,7 +4,7 @@ import {initActionMenu} from "./gc-ui/menu.js";
 import {createGraphClient} from "./graph.mjs";
 import {organize,favoriteKey,summarizeListing,groupOf,ORDERS,WAYS,GROUPS} from "./organize.mjs";
 import {createOrders,createOpened,isList} from "./order.mjs";
-import {MAX_PINS,COLORS,PLAIN,SIGNS,NO_LOOK,lookOf,sameLook,signName,signPath} from "./looks.mjs";
+import {MAX_PINS,COLORS,PLAIN,NO_LOOK,findSigns,lookOf,sameLook,shownLook,signName,signPath,usualSign} from "./looks.mjs";
 import {createDash,pickUp} from "./dash.mjs";
 import {createPhotos,createCutter} from "./photo.mjs";
 import {createWriter} from "./writer.mjs";
@@ -472,7 +472,7 @@ function openPart(record,action,when,size=""){
   const parts=[["drive-name",record.name],["drive-when",when],["drive-size",size]].map(([name,text])=>{
     const part=document.createElement("span");part.className=name;part.textContent=text;return part;
   });
-  parts[0].dir="auto";if(record.kind==="file")showName(parts[0],record);open.append(typeIcon(fileType(record),lookOf(looks,record)),...parts);return open;
+  parts[0].dir="auto";if(record.kind==="file")showName(parts[0],record);open.append(typeIcon(fileType(record),shownLook(looks,record)),...parts);return open;
 }
 function entryLine(...parts){const line=document.createElement("div");line.className="drive-entry";line.setAttribute("role","listitem");line.append(...parts);return line;}
 function row(record,action) {
@@ -1028,7 +1028,7 @@ function sendItems(way,from,to,name){
 }
 const pair=createPair({$,host:{
   toggle:()=>togglePair(),fits:()=>{if(client)controls();},wake:()=>{if(!marked.size)changeSides();},
-  name:showName,look:record=>lookOf(looks,record),
+  name:showName,look:record=>shownLook(looks,record),
   sorted:records=>{const {sort,turn}=orders.get(pair.rest?.stack.at(-1).id);return organize(records,{foldersFirst:prefs.get("folders"),sort,turn,looks,opened:opened.all(),people:people??new Map()});},
   up:index=>navigateAncestor(index),
   restUp(index){
@@ -1367,7 +1367,7 @@ const details=createDetails({$,host:{
   received:record=>!record?null:collection==="shared"?{by:record.by,edit:record.edit}:space?.received?{by:space.name}:null,
   where:record=>{const names=record.open?stack.slice(0,-1).map(s=>s.name):collection==="shared"?[]:space?stack.map(s=>s.name):[spaceLabel(spaceNamed(record.space)),...record.path??[]];return names.length?"In "+names.join(" / "):"";},
   holds:record=>{if(!record.open)return "";const s=summarizeListing(inventory);return [s.folders?count(s.folders,"folder"):"",s.files?count(s.files,"file"):""].filter(Boolean).join(", ")||"Nothing yet";},
-  look:record=>lookOf(looks,record),
+  look:record=>shownLook(looks,record),
   may:record=>({open:!record.open&&!!actionOf(record),share:!!client?.canShare(spaceOf(record),record.id),menu:!record.open,download:!!client?.canBundle([{space:spaceOf(record),id:record.id}]),star:!record.open&&!!client?.canStar(spaceOf(record),record.id)}),
   versionsOf:record=>record.kind==="file"&&!!client?.canListVersions(spaceOf(record),record.id),
   open:record=>{const run=record&&actionOf(record);if(!run)return;if(record.kind==="folder"&&details.over())details.close();run();},
@@ -1593,16 +1593,16 @@ async function readLooks(records){
 function paintLooks(){
   if(!renderEntry)return;
   if(!pair.on()&&!busy&&(orders.get(orderPlace()).sort==="color"||/color:/i.test($("folder-search").value))){repaint();return;}
-  for(const record of [...shown,...(pair.on()?pair.rest.inventory??[]:[])])if(record.kind==="folder")(lines.get(record.id)??listNode()).querySelector?.('.drive-icon[data-type="folder"]')?.replaceWith(typeIcon("folder",lookOf(looks,record)));
+  for(const record of [...shown,...(pair.on()?pair.rest.inventory??[]:[])])if(record.kind==="folder")(lines.get(record.id)??listNode()).querySelector?.('.drive-icon[data-type="folder"]')?.replaceWith(typeIcon("folder",shownLook(looks,record)));
 }
 let choosing=null;
 function openLook(record){
   const {color,sign}=lookOf(looks,record);choosing={record,color:color||PLAIN,sign};
-  $("look-title").textContent=record.name;drawLook();openDialog("look-dialog");$("look-title").focus();
+  $("look-title").textContent=record.name;$("look-find").value="";listSigns();drawLook();$("look-signs").scrollTop=0;openDialog("look-dialog");$("look-title").focus();
 }
 function drawLook(){
   const {color,sign}=choosing,plain=color===PLAIN?"":color;
-  $("look-art").replaceChildren(typeIcon("folder",{color:plain,sign}));$("look-signs").dataset.look=plain;$("look-plain").disabled=!plain&&!sign;
+  $("look-art").replaceChildren(typeIcon("folder",{color:plain,sign:sign||usualSign(choosing.record.name)}));$("look-plain").disabled=!plain&&!sign;
   const set=(box,name,values,now,draw)=>{
     if(box.children.length!==values.length)box.replaceChildren(...values.map(value=>{
       const l=document.createElement("label"),i=document.createElement("input");i.type="radio";i.name=name;i.value=value;draw(l,i,value);
@@ -1610,7 +1610,20 @@ function drawLook(){
     for(const i of box.querySelectorAll("input"))i.checked=i.value===now;
   };
   set($("look-colors"),"look-color",COLORS,color,(l,i,value)=>{i.setAttribute("aria-label",value[0].toUpperCase()+value.slice(1));l.title=i.getAttribute("aria-label");if(value!==PLAIN)l.dataset.look=value;l.innerHTML=glyph("check",20);});
-  set($("look-signs"),"look-sign",["",...SIGNS],sign,(l,i,value)=>{i.setAttribute("aria-label",signName(value));l.title=signName(value);l.innerHTML=value?'<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+signPath(value)+"</svg>":glyph("close",18);});
+  for(const i of $("look-signs").querySelectorAll("input"))i.checked=i.value===sign;
+}
+// The signs in their groups, or those that fit the typed words.
+function listSigns(){
+  const text=$("look-find").value.trim(),found=findSigns(text);
+  const option=value=>{
+    const l=document.createElement("label"),i=document.createElement("input");i.type="radio";i.name="look-sign";i.value=value;i.checked=value===choosing.sign;
+    i.setAttribute("aria-label",signName(value));l.title=signName(value);l.innerHTML=value?'<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">'+signPath(value)+"</svg>":glyph("close",18);
+    i.addEventListener("change",()=>{choosing={...choosing,sign:value};drawLook();});l.prepend(i);return l;
+  };
+  $("look-signs").replaceChildren(...found.flatMap(([group,signs],at)=>{
+    const h=document.createElement("h3"),box=document.createElement("div");h.textContent=group;box.className="drive-look__group";box.append(...(text||at?signs:["",...signs]).map(option));return [h,box];
+  }));
+  $("look-none").textContent=found.length?"":"No icon fits these words.";
 }
 async function saveLook({record,color,sign}){
   const look=Object.freeze({color:color===PLAIN?"":color,sign}),place=space,folder=stack.at(-1);closeDialog("look-dialog");
@@ -1620,6 +1633,8 @@ async function saveLook({record,color,sign}){
   if(stack.at(-1)===folder)keepMark(client,place.id,folder.id);
   (lines.get(record.id)?.querySelector(".drive-manage")??titleNode()).focus({preventScroll:true});
 }
+$("look-find").addEventListener("input",()=>{if(choosing)listSigns();});
+$("look-find").addEventListener("keydown",event=>{if(event.key==="Enter")event.preventDefault();});
 $("look-form").addEventListener("submit",event=>{event.preventDefault();if(choosing)saveLook(choosing);});
 $("look-plain").addEventListener("click",()=>{if(choosing)saveLook({...choosing,color:PLAIN,sign:""});});
 
@@ -1642,7 +1657,7 @@ function dashData(){
 }
 const dash=createDash({$,host:{
   open(record){if(busy)return;if(record.kind==="file"&&client.canDownload(spaceOf(record),record.id))selectDownload(record);else openLink(record.id,"Opening…");},
-  menu(button,record,event){openMenu(button,record,()=>openLink(record.id,"Opening…"),event);},face(node,{id,name}){node.textContent=initials(name);node.dataset.tone=String(tone(id||name));node.setAttribute("aria-hidden","true");photos.wear(node,id);},look:record=>lookOf(looks,record),picture:(node,record,size,show)=>pictures.add(node,record,size,show),
+  menu(button,record,event){openMenu(button,record,()=>openLink(record.id,"Opening…"),event);},face(node,{id,name}){node.textContent=initials(name);node.dataset.tone=String(tone(id||name));node.setAttribute("aria-hidden","true");photos.wear(node,id);},look:record=>shownLook(looks,record),picture:(node,record,size,show)=>pictures.add(node,record,size,show),
   start:startNew,goto:id=>$(id).click(),where:record=>record.path?.at(-1)??spaceLabel(spaceNamed(record.space)),openDialog,
   async topFolders(){const active=client,own=home,[list]=await Promise.all([active.topFolders(own.id),folderLooks(active,own.id,own.root)]);return client===active?list.map(r=>({...r,space:own.id})):[];},
   async savePins(ids){const active=client;await active.setPins(home.id,ids);if(client!==active)return;pins=ids;setTimeout(()=>{if(collection==="dashboard")showCollection("dashboard");});},

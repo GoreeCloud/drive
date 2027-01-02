@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.drive
 
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,75 +119,123 @@ private sealed interface Ask {
     data class Menu(val item: Item) : Ask
     data class TrashMenu(val entry: Trashed) : Ask
     data class Rename(val item: Item) : Ask
-    data class Remove(val item: Item) : Ask
+    data class Remove(val items: List<Item>) : Ask
+    data class Share(val items: List<Item>) : Ask
     data class Purge(val entries: List<Trashed>) : Ask
     data object New : Ask
     data object Folder : Ask
     data object Transfers : Ask
     data object Account : Ask
     data object Report : Ask
-    data object Sort : Ask
+    data object View : Ask
     data object Filter : Ask
     data object Pins : Ask
     data class Look(val item: Item) : Ask
+}
+private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
+    Tab.Dashboard -> if (on) Glyph.homeFull else Glyph.home; Tab.Files -> if (on) Glyph.folderFull else Glyph.folder; Tab.Media -> if (on) Glyph.mediaFull else Glyph.media
+    Tab.Starred -> if (on) Glyph.starred else Glyph.star; else -> if (on) Glyph.menuFull else Glyph.menu
 }
 @Composable private fun Files(model: DriveModel, doors: Doors) {
     var ask by remember { mutableStateOf<Ask?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val place = model.place
     LaunchedEffect(place) { searching = false }
-    val tabs = remember { (Tab.entries - Tab.Trash).map { t -> GoreeDestination(t.name, t.label) { Sign(when (t) { Tab.Dashboard -> Glyph.dashboard; Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }) } } }
+    // What was opened from the menu belongs to it, and so on: the entry of the bar stays marked.
+    val at = model.places.last { it.tab in BAR }.tab
+    val tabs = remember(at) { BAR.map { t -> GoreeDestination(t.name, t.label) { Sign(barGlyph(t, t == at)) } } }
     BackHandler(searching && model.found == null) { searching = false }
+    val choosing = model.chosen.isNotEmpty()
+    BackHandler(choosing) { model.chooseNone() }
     // The bar keeps its place at the bottom. Without this it would ride up and down on the keyboard.
     val places = remember { TipPlaces() }
+    var under by remember { mutableStateOf(0.dp) }
     CompositionLocalProvider(LocalTips provides places) {
-    // The trash belongs to no entry of the bar: the one it was opened from stays marked.
-    GoreeEdgeToEdgeNavigation(tabs, (model.places.lastOrNull { it.tab != Tab.Trash } ?: place).tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null || model.guide <= GUIDE_STEPS) Modifier.clearAndSetSemantics { } else Modifier)) { bars ->
+    Box(Modifier.fillMaxSize()) {
+    GoreeEdgeToEdgeNavigation(tabs, at.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null || model.guide <= GUIDE_STEPS) Modifier.clearAndSetSemantics { } else Modifier)) { bars ->
+        val bottom = bars.calculateBottomPadding(); SideEffect { under = bottom }
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().semantics { paneTitle = place.tab.label }) {
-                Top(model, bars.calculateTopPadding(), searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
-                Listing(model, bars.calculateBottomPadding()) { ask = it }
+                when {
+                    choosing -> Chosen(model, bars.calculateTopPadding())
+                    place.tab == Tab.Menu -> Spacer(Modifier.height(bars.calculateTopPadding()))
+                    else -> Top(model, bars.calculateTopPadding(), searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
+                }
+                if (place.tab == Tab.Menu) MenuPage(model, bottom) { ask = Ask.Account } else Listing(model, bottom) { ask = it }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bars.calculateBottomPadding()).padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.End) {
-                val moving = model.moving
-                if (moving == null && !searching && model.canAdd && model.found == null && model.ready && place.tab != Tab.Trash)
-                    ExtendedFloatingActionButton(onClick = { ask = Ask.New }, modifier = Modifier.tip(Tip.New, model::tipSeen), icon = { Sign(Glyph.plus, label = "New: add files or a folder") }, text = { Text("New", fontWeight = FontWeight.SemiBold) })
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bottom).padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.End) {
+                val moving = model.moving.isNotEmpty()
+                if (!moving && !choosing && !searching && model.canAdd && model.found == null && model.ready) Plus(Glyph.plus, "Add files or a folder", Modifier.tip(Tip.New, model::tipSeen)) { ask = Ask.New }
                 Notice(model)
                 TransferBar(model) { ask = Ask.Transfers }
-                if (moving != null) MoveBar(model, moving)
+                if (moving) MoveBar(model, model.moving)
             }
         }
+    }
+    if (choosing) {
+        val all = model.chosenItems
+        DeedBar(listOfNotNull(
+            if (all.all(model::canExplain)) Deed(Glyph.share, "Share") { ask = Ask.Share(all) } else null,
+            if (all.all(model::canChange)) Deed(Glyph.move, "Move") { model.chooseNone(); model.moving = all } else null,
+            if (all.all(model::canChange)) Deed(Glyph.trash, "Trash") { ask = Ask.Remove(all) } else null,
+            if (all.all(model::canStar)) (all.all { it.starred }).let { on -> Deed(if (on) Glyph.starred else Glyph.star, if (on) "Unstar" else "Star") { model.starAll(all, !on) } } else null,
+            if (all.size == 1) Deed(Glyph.moreWide, "More") { ask = Ask.Menu(all[0]) } else null), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 2.dp))
+    }
     }
     model.details?.let { d -> DetailsPage(model, doors, d) { ask = Ask.Menu(d) } }
     val close = { ask = null }
     when (val a = ask) {
         null -> Unit
-        is Ask.Menu -> ItemMenu(model, doors, a.item, close) { ask = it }
+        is Ask.Menu -> ItemMenu(model, doors, a.item, { close(); model.chooseNone() }) { ask = it }
         is Ask.TrashMenu -> GoreeExpressiveBottomSheet(a.entry.name, "Close", close) {
-            GoreeSettingsAction("Restore", { close(); model.restore(a.entry) }, icon = { Sign(Glyph.restore) }, description = "Back to " + (a.entry.parents.joinToString(" / ").ifEmpty { "My files" }))
+            GoreeSettingsAction("Restore", { close(); model.restore(a.entry) }, icon = { Sign(Glyph.restore) }, description = "Back to " + (a.entry.parents.joinToString(" / ").ifEmpty { "Drive" }))
             GoreeSettingsAction("Delete forever", { ask = Ask.Purge(listOf(a.entry)) }, icon = { Sign(Glyph.trash) })
         }
-        is Ask.Rename -> NameDialog("Rename", "Rename", a.item.name, a.item.kind == Kind.File, close) { close(); model.rename(a.item, it) }
+        is Ask.Rename -> NameDialog("Rename", "Rename", a.item.name, a.item.kind == Kind.File, close) { close(); model.chooseNone(); model.rename(a.item, it) }
         Ask.Folder -> NameDialog("New folder", "Create", "", false, close) { close(); model.createFolder(it) }
-        is Ask.Remove -> Confirm("Move to the trash?", (if (a.item.kind == Kind.Folder) "“${a.item.name}” and everything in it" else "“${a.item.name}”") +
-            (if (place.space?.received == true) " goes to the trash of its owner, ${place.space.name}. Only its owner can restore it." else " goes to the trash. You can restore it from there."), "Move to trash", close) { close(); model.remove(a.item) }
+        is Ask.Remove -> Confirm(if (a.items.size == 1) "Move to the trash?" else "Move ${a.items.size} items to the trash?", (if (a.items.size > 1) "They go" else if (a.items[0].kind == Kind.Folder) "“${a.items[0].name}” and everything in it goes" else "“${a.items[0].name}” goes") +
+            (if (place.space?.received == true) " to the trash of the owner, ${place.space.name}. Only the owner can restore ${if (a.items.size == 1) "it" else "them"}." else " to the trash. You can restore ${if (a.items.size == 1) "it" else "them"} from there.") +
+            (if (a.items.size > 1 && a.items.any { it.kind == Kind.Folder }) " Folders go with everything in them." else ""), "Move to trash", close) { close(); if (a.items.size == 1) { model.chooseNone(); model.remove(a.items[0]) } else model.removeAll(a.items) }
+        is Ask.Share -> if (a.items.size == 1) LaunchedEffect(a) { close(); model.chooseNone(); model.showDetails(a.items[0], "share") } else ShareMany(model, a.items) { close(); model.chooseNone() }
         is Ask.Purge -> Confirm(if (a.entries.size == 1) "Delete forever?" else "Empty the trash?",
             (if (a.entries.size == 1) "“${a.entries[0].name}” is" else "All ${a.entries.size} items are") + " deleted for good. This cannot be undone.", "Delete forever", close) { close(); model.purge(a.entries) }
-        Ask.New -> GoreeExpressiveBottomSheet("New", "Close", close) {
-            GoreeSettingsAction("Upload files", { close(); doors.pick() }, icon = { Sign(Glyph.upload) }, description = "Up to 2 GB each. Keep Drive open until they are done.")
-            GoreeSettingsAction("New folder", { ask = Ask.Folder }, icon = { Sign(Glyph.folder) })
-        }
+        Ask.New -> PlusMenu(under, close, listOf(PlusDeed(Glyph.upload, "Upload", "Files, up to 2 GB each") { close(); doors.pick() }, PlusDeed(Glyph.newFolder, "New folder", "With its own color and icon") { ask = Ask.Folder }))
         Ask.Transfers -> TransferSheet(model, close)
         Ask.Account -> AccountSheet(model, doors, close) { ask = it }
         Ask.Report -> ReportSheet(doors, close)
-        Ask.Sort -> SortSheet(model, close)
+        Ask.View -> ViewSheet(model, close)
         Ask.Filter -> FilterSheet(model, close)
         Ask.Pins -> PinsSheet(model, close)
-        is Ask.Look -> LookSheet(a.item, model.looks[a.item.id] ?: FolderLook.NONE, close) { close(); model.setLook(a.item, it) }
+        is Ask.Look -> LookSheet(a.item, model.looks[a.item.id] ?: FolderLook.NONE, close) { close(); model.chooseNone(); model.setLook(a.item, it) }
     }
-    Tips(model, places, calm = ask == null && !searching && model.moving == null && model.working.isEmpty() && model.message == null && model.guide > GUIDE_STEPS && model.ready)
+    Tips(model, places, calm = ask == null && !searching && !choosing && model.moving.isEmpty() && model.working.isEmpty() && model.message == null && model.guide > GUIDE_STEPS && model.ready)
     if (model.guide <= GUIDE_STEPS) Guide(model, doors)
     }
+}
+@Composable private fun Plus(glyph: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, act: () -> Unit) =
+    FloatingActionButton(act, modifier.size(62.dp), RoundedCornerShape(22.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary) { Sign(glyph, 28.dp, label = label) }
+private class PlusDeed(val glyph: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val note: String, val act: () -> Unit)
+/** What can be added, right above the button that asked. */
+@Composable private fun PlusMenu(under: androidx.compose.ui.unit.Dp, close: () -> Unit, deeds: List<PlusDeed>) =
+    androidx.compose.ui.window.Dialog(close, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Close", onClick = close).semantics { paneTitle = "Add" }) {
+            Column(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(end = 16.dp, start = 16.dp, bottom = under + 16.dp), Arrangement.spacedBy(14.dp), Alignment.End) {
+                Surface(Modifier.widthIn(max = 330.dp).testTag("plus"), RoundedCornerShape(30.dp), MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+                    Column(Modifier.padding(8.dp)) { for (d in deeds) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = d.act).heightIn(min = 70.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Puck(d.glyph)
+                        Column(Modifier.padding(start = 15.dp)) { Text(d.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold); Text(d.note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+                    } }
+                }
+                Plus(Glyph.close, "Close", act = close)
+            }
+        }
+    }
+/** The head of the page while things are being chosen. */
+@Composable private fun Chosen(model: DriveModel, above: androidx.compose.ui.unit.Dp) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(top = above).padding(horizontal = 8.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    val on = MaterialTheme.colorScheme.onPrimaryContainer; val whole = model.chosen.size == model.shown.count { it.kind != Kind.Other }
+    IconButton({ model.chooseNone() }, Modifier.size(52.dp)) { Sign(Glyph.close, 25.dp, on, "End the selection") }
+    Text("${model.chosen.size} selected", Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite }, color = on, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    TextButton({ if (whole) model.chooseNone() else model.chooseAll() }, colors = ButtonDefaults.textButtonColors(contentColor = on)) { Text(if (whole) "Select none" else "Select all", fontWeight = FontWeight.SemiBold) }
 }
 @Composable private fun Top(model: DriveModel, above: androidx.compose.ui.unit.Dp, searching: Boolean, search: (Boolean) -> Unit, ask: (Ask) -> Unit) {
     val place = model.place
@@ -201,20 +255,15 @@ private sealed interface Ask {
             trailingIcon = {
                 Row {
                     if (searching && model.found == null) IconButton(find, enabled = text.isNotBlank()) { Sign(Glyph.search, label = "Search") }
-                    else if (place.tab != Tab.Trash && (place.tab != Tab.Dashboard || place.space != null || model.found != null)) {
-                        if (model.canSort || model.found != null) IconButton({ ask(Ask.Sort) }) { Sign(Glyph.sort, 22.dp, label = "Sort by: ${model.sorting.order.label}") }
+                    else if (model.found != null || place.tab != Tab.Trash && (place.space != null || place.tab !in listOf(Tab.Dashboard, Tab.Media))) {
+                        IconButton({ ask(Ask.View) }) { Sign(Glyph.view, 22.dp, label = if (model.canSort || model.found != null) "View and order: ${model.view.label}, by ${model.sorting.order.label}" else "View: ${model.view.label}") }
                         IconButton({ ask(Ask.Filter) }) { Sign(Glyph.filter, 22.dp, if (model.show == Show.All) LocalContentColor.current else scheme.primary, "Show: ${model.show.label}") }
                     }
                 }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }))
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(52.dp).clip(CircleShape).clickable(role = Role.Button, onClick = { ask(Ask.Account) }).semantics { contentDescription = "Account and settings" }, Alignment.Center) {
-            Box(Modifier.size(46.dp).background(scheme.primary, CircleShape), Alignment.Center) {
-                val letter = model.person.trim().take(1).uppercase()
-                if (letter.isEmpty()) Sign(Glyph.user, 22.dp, scheme.onPrimary) else Text(letter, color = scheme.onPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            }
-        }
+        Box(Modifier.size(52.dp).clip(CircleShape).clickable(role = Role.Button, onClick = { ask(Ask.Account) }).semantics { contentDescription = "Account and settings" }, Alignment.Center) { Initial(model.person, 46.dp) }
     }
     if (model.places.size > 1) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 4.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton({ model.back() }) { Sign(Glyph.back, label = "Back") }
@@ -229,63 +278,94 @@ private sealed interface Ask {
         Text("Only: ${model.show.label}", Modifier.weight(1f), color = scheme.onSurfaceVariant); TextButton({ model.show = Show.All }) { Text("Show everything") }
     }
 }
+/** What is said below a name. short: where there is little room. */
+private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
+    val where = when {
+        i.by != null -> "Shared by ${i.by}"
+        found -> i.path?.takeIf { it.isNotEmpty() }?.joinToString(" / ")
+        i.path != null -> i.path.joinToString(" / ").ifEmpty { "Drive" }
+        else -> null
+    }
+    val parts = listOfNotNull(where, i.size?.takeIf { i.kind == Kind.File }?.let(::formatSize), i.modified?.let(::shortDate))
+    return (if (short) parts.takeLast(2).reversed() else parts).joinToString("  ·  ")
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun Listing(model: DriveModel, below: androidx.compose.ui.unit.Dp, ask: (Ask) -> Unit) {
     val place = model.place
     val found = model.found
-    val list = key(place) { rememberLazyListState() }
+    val list = key(place, model.view) { rememberLazyListState() }
+    val grid = key(place, model.view) { rememberLazyGridState() }
     // Whoever scrolls wants to see the list, and the last lines must not stay behind the keyboard.
     val focused = LocalFocusManager.current
-    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it) focused.clearFocus() } }
+    LaunchedEffect(list, grid) { snapshotFlow { list.isScrollInProgress || grid.isScrollInProgress }.collect { if (it) focused.clearFocus() } }
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     PullToRefreshBox(model.loading && model.ready, { model.reload() }, Modifier.fillMaxSize()) {
         val shown = model.shown
         val count = if (found == null && place.tab == Tab.Trash) model.trash.size else shown.size
         val hidden = model.show != Show.All && (found?.first ?: model.items).isNotEmpty()
+        val end = maxOf(below + 96.dp, keyboard)
         when {
             model.problem.isNotEmpty() -> Blank(Glyph.close, "This could not be loaded", model.problem) { GoreeExpressiveButton("Try again", { model.reload() }, variant = GoreeButtonVariant.Tonal) }
             !model.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" }) }
             // Somebody who is new here: one clear hint instead of empty parts.
-            found == null && place.tab == Tab.Dashboard && place.space == null && model.dash?.let { it.cards.isEmpty() && it.pins?.isEmpty() == true } == true -> Blank(Glyph.dashboard, place.tab.empty, place.tab.hint)
-            found == null && place.tab == Tab.Dashboard && place.space == null -> Dashboard(model, maxOf(below + 96.dp, keyboard), { model.openPins(); ask(Ask.Pins) }, { ask(Ask.Menu(it)) }) { i ->
-                Line(i.name, fileType(i.name, false), listOfNotNull(i.modified?.let(::shortDate), i.path?.joinToString(" / ")?.ifEmpty { "My files" }).joinToString("  ·  "), model, i, onMore = { ask(Ask.Menu(i)) }) { model.open(i) }
+            found == null && place.tab == Tab.Dashboard && place.space == null && model.dash?.let { it.cards.isEmpty() && it.pins?.isEmpty() == true } == true -> Blank(Glyph.home, place.tab.empty, place.tab.hint)
+            found == null && place.tab == Tab.Dashboard && place.space == null -> Dashboard(model, end, { model.openPins(); ask(Ask.Pins) }, { ask(Ask.Menu(it)) }) { i ->
+                Line(i.name, fileType(i.name, false), listOfNotNull(i.modified?.let(::shortDate), i.path?.joinToString(" / ")?.ifEmpty { "Drive" }).joinToString("  ·  "), model, i, onMore = { ask(Ask.Menu(i)) }) { model.open(i) }
             }
+            found == null && place.tab == Tab.Media && place.space == null -> MediaPage(model, end, { ask(Ask.Menu(it)) }) { glyph, title, hint -> Blank(glyph, title, hint) }
             count == 0 && hidden -> Blank(Glyph.filter, "Nothing of this kind here", "Only “${model.show.label}” is shown.") { GoreeExpressiveButton("Show everything", { model.show = Show.All }, variant = GoreeButtonVariant.Tonal) }
             count == 0 && found != null -> Blank(Glyph.search, "Nothing found", "Only file and folder names are searched.")
             count == 0 && place.space != null && place.tab != Tab.Files -> Blank(Glyph.folder, "This folder is empty", "")
-            count == 0 -> Blank(when (place.tab) { Tab.Dashboard, Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }, place.tab.empty, place.tab.hint)
-            else -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = maxOf(below + 96.dp, keyboard))) {
-                if (found != null) item { Text((if (count == 1) "1 result" else "$count results") + if (found.second) ". Not every folder was searched: open one further down and search there." else "",
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
-                if (place.tab == Tab.Trash) items(model.trash, { it.key }) { e ->
+            count == 0 -> Blank(when (place.tab) { Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash; else -> Glyph.folder }, place.tab.empty, place.tab.hint)
+            found == null && place.tab == Tab.Trash -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = end)) {
+                items(model.trash, { it.key }) { e ->
                     Line(e.name, fileType(e.name, e.folder), "Deleted " + shortDate(e.deleted) + (model.trashDays?.let { d -> daysLeft(e.deleted, d).let { if (it == 0) "  ·  Gone soon" else if (it == 1) "  ·  Gone in 1 day" else "  ·  Gone in $it days" } } ?: "") + (if (e.parents.isEmpty()) "" else "  ·  " + e.parents.joinToString(" / ")), onMore = { ask(Ask.TrashMenu(e)) }) { ask(Ask.TrashMenu(e)) }
-                } else items(shown, { it.id }) { i ->
-                    val where = when {
-                        i.by != null -> "Shared by ${i.by}"
-                        found != null -> i.path?.takeIf { it.isNotEmpty() }?.joinToString(" / ")
-                        i.path != null -> i.path.joinToString(" / ").ifEmpty { "My files" }
-                        else -> null
+                }
+            }
+            else -> {
+                val picking = model.chosen.isNotEmpty(); val still = model.moving.isNotEmpty()
+                val open = { i: Item -> if (picking) model.choose(i) else if (i.kind == Kind.Folder) model.enter(i, found != null) else if (!still) model.open(i) }
+                val hold = { i: Item -> if (!still) model.choose(i) }
+                val head: @Composable () -> Unit = { Text((if (count == 1) "1 result" else "$count results") + if (found?.second == true) ". Not every folder was searched: open one further down and search there." else "",
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+                when (val view = model.view) {
+                    View.List, View.Compact -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = end)) {
+                        if (found != null) item { head() }
+                        items(shown, { it.id }) { i ->
+                            Line(i.name, fileType(i.name, i.kind == Kind.Folder), noteOf(i, found != null, view == View.Compact), model, i, enabled = i.kind != Kind.Other, tip = i.id == shown.firstOrNull()?.id, compact = view == View.Compact,
+                                chosen = if (picking) i.id in model.chosen else null, onHold = { hold(i) }, onMore = { ask(Ask.Menu(i)) }) { open(i) }
+                        }
                     }
-                    Line(i.name, fileType(i.name, i.kind == Kind.Folder), listOfNotNull(where, i.size?.takeIf { i.kind == Kind.File }?.let(::formatSize), i.modified?.let(::shortDate)).joinToString("  ·  "), model, i,
-                        enabled = i.kind != Kind.Other, tip = i.id == shown.firstOrNull()?.id, onMore = { ask(Ask.Menu(i)) }) { if (i.kind == Kind.Folder) model.enter(i, found != null) else if (model.moving == null) model.open(i) }
+                    View.Tiles, View.Large -> LazyVerticalGrid(GridCells.Adaptive(if (view == View.Large) 300.dp else 156.dp), Modifier.fillMaxSize().testTag("tiles"), grid, PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = end), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (found != null) item("head", { GridItemSpan(maxLineSpan) }) { head() }
+                        items(shown, { it.id }) { i -> Tile(model, i, noteOf(i, found != null, view == View.Tiles), view == View.Large, if (picking) i.id in model.chosen else null, { hold(i) }, { ask(Ask.Menu(i)) }) { open(i) } }
+                    }
                 }
             }
         }
     }
 }
-@Composable private fun Line(name: String, type: FileType, detail: String, model: DriveModel? = null, item: Item? = null, enabled: Boolean = true, tip: Boolean = false, onMore: () -> Unit, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(enabled, onLongClickLabel = "Show actions", onLongClick = onMore, onClick = onOpen).heightIn(min = 64.dp).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+/** chosen: null while nothing is being chosen. */
+@Composable private fun Line(name: String, type: FileType, detail: String, model: DriveModel? = null, item: Item? = null, enabled: Boolean = true, tip: Boolean = false, compact: Boolean = false, chosen: Boolean? = null, onHold: (() -> Unit)? = null, onMore: () -> Unit, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (chosen == true) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .5f) else androidx.compose.ui.graphics.Color.Transparent)
+        .combinedClickable(enabled, onLongClickLabel = if (onHold == null) "Show actions" else "Choose", onLongClick = onHold ?: onMore, onClick = onOpen).semantics { if (chosen != null) stateDescription = if (chosen) "Chosen" else "Not chosen" }
+        .heightIn(min = if (compact) 48.dp else 66.dp).padding(start = 12.dp, top = if (compact) 2.dp else 6.dp, bottom = if (compact) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item?.id, item?.modified) { value = if (model != null && item != null && hasPicture(item)) model.picture(item)?.asImageBitmap() else null }
-        Box(Modifier.size(44.dp), Alignment.Center) {
-            picture?.let { Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
-                ?: if (type == FileType.Folder) FolderIcon(item?.let { model?.looks?.get(it.id) } ?: FolderLook.NONE, 38.dp) else FileIcon(type, 36.dp)
+        val size = if (compact) 28.dp else 44.dp
+        if (chosen != null) { Ring(chosen); Spacer(Modifier.width(12.dp)) }
+        Box(Modifier.size(size), Alignment.Center) {
+            picture?.let { Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(if (compact) 7.dp else 12.dp)), contentScale = ContentScale.Crop) }
+                ?: if (type == FileType.Folder) FolderIcon(item?.let { model?.looks?.get(it.id) } ?: FolderLook.NONE, size, name = name) else FileIcon(type, size - 4.dp)
         }
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        if (compact) Row(Modifier.weight(1f).padding(start = 12.dp, end = if (enabled) 0.dp else 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(detail.substringBefore("  ·  "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        } else Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (item?.starred == true) Sign(Glyph.starred, 18.dp, MaterialTheme.colorScheme.primary, "Starred")
-        if (enabled) IconButton(onMore, if (tip && model != null) Modifier.tip(Tip.More, model::tipSeen) else Modifier) { Sign(Glyph.more, label = "Actions for $name") }
+        if (item?.starred == true) Box(Modifier.padding(start = 8.dp)) { Sign(Glyph.starred, 18.dp, MaterialTheme.colorScheme.primary, "Starred") }
+        if (enabled && chosen == null) IconButton(onMore, if (tip && model != null) Modifier.tip(Tip.More, model::tipSeen) else Modifier) { Sign(Glyph.more, label = "Actions for $name") } else if (chosen != null) Spacer(Modifier.width(12.dp))
     }
 }
 @Composable private fun Blank(glyph: androidx.compose.ui.graphics.vector.ImageVector, title: String, hint: String, action: @Composable () -> Unit = {}) =
@@ -306,24 +386,51 @@ internal fun shortDate(time: Long): String {
 // Actions -------------------------------------------------------------------------------
 
 @Composable private fun ItemMenu(model: DriveModel, doors: Doors, item: Item, close: () -> Unit, ask: (Ask) -> Unit) = GoreeExpressiveBottomSheet(item.name, "Close", close) {
+    val line: @Composable () -> Unit = { HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         val folder = item.kind == Kind.Folder
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (folder) FolderIcon(model.looks[item.id] ?: FolderLook.NONE, 54.dp, name = item.name) else FileIcon(fileType(item.name, false), 50.dp)
+            Text(noteOf(item, true, false), Modifier.padding(start = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        if (model.canExplain(item)) {
+            GoreeSettingsAction("Share", { ask(Ask.Share(listOf(item))) }, icon = { Sign(Glyph.share) }, description = "Choose people who can open or change it.")
+            GoreeSettingsAction("Who can open it", { close(); model.showDetails(item, "reasons") }, icon = { Sign(Glyph.people) })
+            line()
+        }
         if (folder) GoreeSettingsAction("Open", { close(); model.enter(item, model.found != null) }, icon = { Sign(Glyph.folder) })
         else {
             GoreeSettingsAction("Open with another app", { close(); model.open(item) }, icon = { Sign(Glyph.open) })
             GoreeSettingsAction("Save to phone", { close(); doors.save(item) }, icon = { Sign(Glyph.download) })
         }
-        if (model.details == null && item.kind != Kind.Other) GoreeSettingsAction("Details", { close(); model.showDetails(item) }, icon = { Sign(Glyph.info) }, description = if (model.canExplain(item)) "Also who can open it, and why." else null)
+        if (model.canLook(item)) GoreeSettingsAction("Color and icon", { ask(Ask.Look(item)) }, icon = { Sign(Glyph.palette) })
         if (model.canStar(item)) GoreeSettingsAction(if (item.starred) "Remove star" else "Star", { close(); model.star(item) }, icon = { Sign(if (item.starred) Glyph.starred else Glyph.star) })
-        if (model.canLook(item)) GoreeSettingsAction("Icon and color", { ask(Ask.Look(item)) }, icon = { Sign(Glyph.palette) })
-        if (model.canPin(item)) GoreeSettingsAction(if (model.pinned(item)) "Take off the dashboard" else "Put on the dashboard", { close(); model.pin(item) }, icon = { Sign(Glyph.dashboard) })
+        if (model.canPin(item)) GoreeSettingsAction(if (model.pinned(item)) "Take off Home" else "Put on Home", { close(); model.pin(item) }, icon = { Sign(Glyph.home) })
         if (item.path != null && item.by == null && model.found == null) GoreeSettingsAction("Show in its folder", { close(); model.showInFolder(item) }, icon = { Sign(Glyph.folder) })
+        if (model.details == null && item.kind != Kind.Other) GoreeSettingsAction("Details", { close(); model.showDetails(item) }, icon = { Sign(Glyph.info) }, description = if (model.canListVersions(item)) "Also earlier versions." else null)
         if (model.canChange(item)) {
+            line()
             GoreeSettingsAction("Rename", { ask(Ask.Rename(item)) }, icon = { Sign(Glyph.edit) })
-            GoreeSettingsAction("Move", { close(); model.closeDetails(); model.moving = item }, icon = { Sign(Glyph.move) }, description = "Then open the folder it should go to.")
-            GoreeSettingsAction("Move to trash", { ask(Ask.Remove(item)) }, icon = { Sign(Glyph.trash) })
+            GoreeSettingsAction("Move", { close(); model.closeDetails(); model.moving = listOf(item) }, icon = { Sign(Glyph.move) }, description = "Then open the folder it should go to.")
+            GoreeSettingsAction("Move to trash", { ask(Ask.Remove(listOf(item))) }, icon = { Sign(Glyph.trash) })
         }
         Spacer(Modifier.navigationBarsPadding())
+    }
+}
+/** Gives several things to one person at once. */
+@Composable private fun ShareMany(model: DriveModel, items: List<Item>, close: () -> Unit) {
+    BackHandler { close() }
+    Surface(Modifier.fillMaxSize().testTag("share-many"), color = MaterialTheme.colorScheme.surface) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(close) { Sign(Glyph.back, label = "Back to the files") }
+                    Text("${items.size} items", Modifier.padding(horizontal = 4.dp), fontWeight = FontWeight.SemiBold)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) { SharePage(model, items); Spacer(Modifier.height(96.dp)) }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).padding(16.dp)) { Notice(model) }
+        }
     }
 }
 @Composable private fun NameDialog(title: String, action: String, first: String, file: Boolean, close: () -> Unit, done: (String) -> Unit) {
@@ -360,10 +467,10 @@ internal fun shortDate(time: Long): String {
         IconButton({ model.message = null }) { Sign(Glyph.close, 20.dp, label = "Close this message") }
     }
 }
-@Composable private fun MoveBar(model: DriveModel, item: Item) = Bar {
-    Text("Moving “${item.name}”", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+@Composable private fun MoveBar(model: DriveModel, items: List<Item>) = Bar {
+    Text(if (items.size == 1) "Moving “${items[0].name}”" else "Moving ${items.size} items", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
     val colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary, disabledContentColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .5f))
-    TextButton({ model.moving = null }, colors = colors) { Text("Cancel") }
+    TextButton({ model.moving = emptyList() }, colors = colors) { Text("Cancel") }
     TextButton({ model.moveHere() }, enabled = model.canMoveHere && model.working.isEmpty(), colors = colors) { Text("Move here") }
 }
 private fun percent(p: Progress) = if (p.total > 0) (p.done * 100 / p.total).toInt() else 0

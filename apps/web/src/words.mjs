@@ -27,7 +27,7 @@ export const NEWS=[
   ["Profile","Give Drive a photo of yourself, in the settings. Others see it when you share something."],
   ["Dashboard","Drive opens with what you worked on last, the folders you pin, and what happened. The pinned folders are on it on every device."],
   ["Search bar","It is always at the top. Sort and Filter are inside it, with more ways to sort, groups, and an order of its own for a folder."],
-  ["Colors and signs for folders","Kept on the server, so everybody who can open the folder sees them."],
+  ["Colors and icons for folders","20 colors and 144 icons, with a search. They are kept on the server, so everybody who can open the folder sees them."],
   ["Trash in the settings","What you deleted is under Settings, Trash. You can still bring it back or delete it forever."],
   ["Programs","Let a program of yours work in your whole Drive, see it in the settings, and end it at any time."],
   ["Settings","How your files look, what happens when a name exists already, help, and what is in this version."],
@@ -42,6 +42,7 @@ export const LICENSES=[
   ["OpenCloud","Apache License 2.0. The server that keeps the files is built on OpenCloud by OpenCloud GmbH and its contributors. GoreeCloud is not connected with them.",null],
   ["GoreeCloud UI","MIT License. Buttons, menus, colors and icons.","./gc-ui/LICENSE"],
   ["GoreeMark","Apache License 2.0. It reads GoreeMark and Markdown documents. The libraries in it are under the MIT License.","./vendor/goreemark.NOTICES.txt"],
+  ["Phosphor Icons","MIT License. The icons on folders and files.","./vendor/phosphor.LICENSE.txt"],
   ["oauth4webapi","MIT License, by Filip Skokan. It signs you in.","./vendor/oauth4webapi.LICENSE.md"],
   ["Caddy","Apache License 2.0. It delivers this page.",null],
 ];

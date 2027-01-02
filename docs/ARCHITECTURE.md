@@ -13,6 +13,7 @@ Preserve the tested upstream directory and Go package relationships during initi
 | apps/web/ and apps/android/ | Independent native client development foundations |
 | apps/folder/ | One Drive as a folder on a computer of the owner, with a key instead of a password |
 | third_party/gc-ui/ | Immutable shared UI sources and original license |
+| third_party/phosphor/ | The icons of folders and files, generated for the web page and the Android app from Phosphor Icons, with its license, version and digests |
 | third_party/brand-assets/ | Unchanged copies of Drive's icon, pinned by revision and digest |
 | scripts/drive/ | Offline migration and shared UI source verification |
 | docs/ | GoreeCloud architecture and product documentation plus retained upstream ADRs |

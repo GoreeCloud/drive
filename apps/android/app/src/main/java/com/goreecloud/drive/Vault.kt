@@ -72,6 +72,9 @@ internal class Choices(context: Context) {
     var sorting: Sorting
         get() = Sorting.read(store.getString("sorting", null)) ?: Sorting(Order.entries.getOrElse(store.getInt("order", 0)) { Order.Name })
         set(value) = store.edit().putString("sorting", value.write()).apply()
+    var view: View
+        get() = View.entries.find { it.name == store.getString("view", null) } ?: View.List
+        set(value) = store.edit().putString("view", value.name).apply()
     private fun table(name: String): JSONObject = try { JSONObject(store.getString(name, null) ?: "{}") } catch (_: Exception) { JSONObject() }
     /** An order for one folder alone. */
     fun sortingOf(folder: String): Sorting? = Sorting.read(table("folders").optString(folder))
