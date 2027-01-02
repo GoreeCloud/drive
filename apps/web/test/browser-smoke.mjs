@@ -172,7 +172,7 @@ try {
   await cdp("Page.navigate",{url:base+"/explorer.html"});
   let explorerReady=false;
   for(let i=0;i<100;i++){
-    explorerReady=await evaluate('document.readyState==="complete" && !!document.querySelector("#connect-form")');
+    explorerReady=await evaluate('document.readyState==="complete" && !!document.querySelector("#connect-form") && document.getElementById("graph-status").textContent!=="Loading…"');
     if(explorerReady)break;
     await delay(100);
   }

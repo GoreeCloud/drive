@@ -9,6 +9,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| December 27, 2026 | **GoreeMark documents and Markdown are pages now**, and are changed right on the page. New GoreeMark documents begin in the New menu. |
 | December 27, 2026 | If the connection breaks while Drive is loading, the page loads itself again instead of staying at “Loading…”. |
 | December 27, 2026 | A click in the moment in which an open folder brings itself up to date is not lost any more. |
 | December 27, 2026 | **The trash can empty itself by age**, with `DRIVE_TRASH_DAYS`. The page tells the rule and how many days each item has left. |

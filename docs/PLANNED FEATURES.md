@@ -22,7 +22,7 @@ daily use better. Priority 3 comes later.
 | 2 | Tags, kept searches on every device | Server index | Works without sending names or content elsewhere |
 | 2 | Settings for the look, transfers, storage, sharing, notifications, privacy and backup; the same settings on every device | Drawings, Open Sync | Every setting works, or is not shown |
 | 2 | Sending a report of a problem to the person who runs the server | Server | It arrives, or the page says that it did not |
-| 1 | GoreeMark documents and Markdown shown and written as a finished page; new documents and spreadsheets | GoreeMark core, a qualified editor | What is stored opens elsewhere; nothing that a page does not know is lost |
+| 1 | New documents and spreadsheets; pictures in GoreeMark documents | A qualified editor, GoreeMark packages | What is stored opens elsewhere; nothing that a page does not know is lost |
 | 3 | Editing documents together, comments, mentions | A qualified editor | Simultaneous changes are never lost silently |
 | 3 | Clients for Windows, macOS and iOS | Shared synchronization core | Installed, updated and removed on real devices |
 | 3 | Optional private space with end-to-end encryption | Reviewed library and threat model | Keys can be recovered by the owner; limits for search and previews are explained |

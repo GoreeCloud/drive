@@ -367,6 +367,7 @@ jobs:
           python3 -B scripts/drive/verify_ui.py "$RUNNER_TEMP/gc-ui"
       - name: Web integrity and migration comparison tests
         run: |
+          sh third_party/goreemark/get.sh
           node apps/web/build.mjs
           node --test apps/web/test/*.test.mjs
           python3 -B -m unittest discover -s scripts/drive -p 'test_*.py' -v
@@ -384,6 +385,8 @@ jobs:
         run: node apps/web/test/dash-smoke.mjs
       - name: Check writing a text in Chromium
         run: node apps/web/test/writer-smoke.mjs
+      - name: Check a GoreeMark document as a page in Chromium
+        run: node apps/web/test/mark-smoke.mjs
       - name: Require current protected-main UI source
         shell: bash
         run: |
