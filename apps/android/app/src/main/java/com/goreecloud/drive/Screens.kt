@@ -153,7 +153,7 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
     var under by remember { mutableStateOf(0.dp) }
     CompositionLocalProvider(LocalTips provides places) {
     Box(Modifier.fillMaxSize()) {
-    GoreeEdgeToEdgeNavigation(tabs, at.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null || model.guide <= GUIDE_STEPS) Modifier.clearAndSetSemantics { } else Modifier)) { bars ->
+    GoreeEdgeToEdgeNavigation(tabs, at.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null || model.viewing.isNotEmpty() || model.guide <= GUIDE_STEPS) Modifier.clearAndSetSemantics { } else Modifier)) { bars ->
         val bottom = bars.calculateBottomPadding(); SideEffect { under = bottom }
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().semantics { paneTitle = place.tab.label }) {
@@ -170,7 +170,7 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
                 if (!moving && !choosing && !searching && model.canAdd && model.found == null && model.ready) Plus(Glyph.plus, "Add files or a folder", Modifier.tip(Tip.New, model::tipSeen)) { ask = Ask.New }
                 Notice(model)
                 if (place.tab != Tab.Syncing) TransferBar(model) { model.also(Tab.Syncing) }
-                if (moving) MoveBar(model, model.moving)
+                if (moving) MoveBar(model, model.moving) else if (!searching) MiniPlayer(model.player)
             }
         }
     }
@@ -184,6 +184,7 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
             if (all.size == 1) Deed(Glyph.moreWide, "More") { ask = Ask.Menu(all[0]) } else if (all.all(model::canStar)) Deed(Glyph.moreWide, "More") { ask = Ask.Many(all) } else null), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 2.dp))
     }
     }
+    if (model.viewing.isNotEmpty()) ViewerPage(model, { ask = Ask.Share(listOf(it)) }, { ask = Ask.Remove(listOf(it)) }) { ask = Ask.Menu(it) }
     model.details?.let { d -> DetailsPage(model, doors, d) { ask = Ask.Menu(d) } }
     val close = { ask = null }
     when (val a = ask) {
@@ -197,7 +198,7 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
         Ask.Folder -> NameDialog("New folder", "Create", "", false, close) { close(); model.createFolder(it) }
         is Ask.Remove -> Confirm(if (a.items.size == 1) "Move to the trash?" else "Move ${a.items.size} items to the trash?", (if (a.items.size > 1) "They go" else if (a.items[0].kind == Kind.Folder) "“${a.items[0].name}” and everything in it goes" else "“${a.items[0].name}” goes") +
             (if (place.space?.received == true) " to the trash of the owner, ${place.space.name}. Only the owner can restore ${if (a.items.size == 1) "it" else "them"}." else " to the trash. You can restore ${if (a.items.size == 1) "it" else "them"} from there.") +
-            (if (a.items.size > 1 && a.items.any { it.kind == Kind.Folder }) " Folders go with everything in them." else ""), "Move to trash", close) { close(); if (a.items.size == 1) { model.chooseNone(); model.remove(a.items[0]) } else model.removeAll(a.items) }
+            (if (a.items.size > 1 && a.items.any { it.kind == Kind.Folder }) " Folders go with everything in them." else ""), "Move to trash", close) { close(); if (model.viewing.isNotEmpty()) model.trashViewed(a.items[0]) else if (a.items.size == 1) { model.chooseNone(); model.remove(a.items[0]) } else model.removeAll(a.items) }
         is Ask.Share -> if (a.items.size == 1) LaunchedEffect(a) { close(); model.chooseNone(); model.showDetails(a.items[0], "share") } else ShareMany(model, a.items) { close(); model.chooseNone() }
         is Ask.Purge -> Confirm(if (a.entries.size == 1) "Delete forever?" else "Empty the trash?",
             (if (a.entries.size == 1) "“${a.entries[0].name}” is" else "All ${a.entries.size} items are") + " deleted for good. This cannot be undone.", "Delete forever", close) { close(); model.purge(a.entries) }
@@ -216,7 +217,7 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
         Ask.Pins -> PinsSheet(model, close)
         is Ask.Look -> LookSheet(a.item, model.looks[a.item.id] ?: FolderLook.NONE, close) { close(); model.chooseNone(); model.setLook(a.item, it) }
     }
-    Tips(model, places, calm = ask == null && !searching && !choosing && model.moving.isEmpty() && model.working.isEmpty() && model.message == null && model.guide > GUIDE_STEPS && model.ready)
+    Tips(model, places, calm = ask == null && model.viewing.isEmpty() && !searching && !choosing && model.moving.isEmpty() && model.working.isEmpty() && model.message == null && model.guide > GUIDE_STEPS && model.ready)
     if (model.guide <= GUIDE_STEPS) Guide(model, doors)
     }
 }
@@ -311,7 +312,7 @@ private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
         val shown = model.shown
         val count = if (found == null && place.tab == Tab.Trash) model.trash.size else shown.size
         val hidden = model.show != Show.All && (found?.first ?: model.items).isNotEmpty()
-        val end = maxOf(below + 96.dp, keyboard)
+        val end = maxOf(below + (if (model.player.now != null) 184.dp else 96.dp), keyboard)
         when {
             model.problem.isNotEmpty() -> Blank(Glyph.close, "This could not be loaded", model.problem) { GoreeExpressiveButton("Try again", { model.reload() }, variant = GoreeButtonVariant.Tonal)
                 if (!model.flow.nothing && place.tab != Tab.Files) TextButton({ model.select(Tab.Files) }, Modifier.padding(top = 8.dp)) { Text("Show what is on this phone") } }
@@ -426,7 +427,7 @@ internal fun shortDate(time: Long): String {
         }
         if (folder) GoreeSettingsAction("Open", { close(); model.enter(item, model.found != null) }, icon = { Sign(Glyph.folder) })
         else {
-            GoreeSettingsAction("Open with another app", { close(); model.open(item) }, icon = { Sign(Glyph.open) })
+            GoreeSettingsAction("Open with another app", { close(); model.openOutside(item) }, icon = { Sign(Glyph.open) })
             GoreeSettingsAction("Save to phone", { close(); doors.save(item) }, icon = { Sign(Glyph.download) })
         }
         val from = model.flow.rootOf(item)

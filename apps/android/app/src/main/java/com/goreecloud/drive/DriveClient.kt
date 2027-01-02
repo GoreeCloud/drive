@@ -365,9 +365,9 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         }
         return results to false
     }
-    /** A small JPEG or PNG made by the server, or null if there is none. */
-    fun picture(item: Item, pixels: Int): ByteArray? {
-        val answer = send("GET", "/dav/spaces/${enc(item.id)}?preview=1&x=$pixels&y=$pixels&processor=thumbnail", limit = MAX_PICTURE)
+    /** A small JPEG or PNG made by the server, or null if there is none. whole: nothing is cut off to fill a square. */
+    fun picture(item: Item, pixels: Int, whole: Boolean = false): ByteArray? {
+        val answer = send("GET", "/dav/spaces/${enc(item.id)}?preview=1&x=$pixels&y=$pixels&processor=${if (whole) "fit" else "thumbnail"}", limit = if (pixels > 1000) 3 * MAX_PICTURE else MAX_PICTURE)
         return answer.body.takeIf { answer.status == 200 && answer.header("Content-Type")?.substringBefore(';') in setOf("image/jpeg", "image/png", "image/gif") }
     }
 
@@ -529,6 +529,26 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         // Without a stored checksum there is nothing to compare with.
         val stored = if (size == 0L) null else try { checksum(item.id) } catch (e: DriveFailure) { if (e.code == "session") throw e; null }
         if (stored != null && stored != "%08x".format(sum.value)) fail("integrity", "The downloaded file is damaged. Download it again.")
+    }
+    /** A part of the content, for playing it. tag: what the part before came with; a file that changed meanwhile is refused. */
+    fun piece(item: Item, from: Long, length: Int, tag: String?): Pair<String, ByteArray> {
+        val size = item.size ?: bad(); val to = from + length - 1
+        if (length !in 1..4 * 1024 * 1024 || from < 0 || to >= size) bad()
+        val out = java.io.ByteArrayOutputStream(length); var seen = ""
+        val answer = send("GET", "/dav/spaces/${enc(item.id)}", mapOf("Range" to "bytes=$from-$to") + tag?.let { mapOf("If-Match" to it) }.orEmpty(), read = true, stream = { head ->
+            if (head.status != 206) null else {
+                seen = head.header("ETag").orEmpty(); out.reset()
+                if (head.header("OC-FileId") != item.id || head.header("Content-Range") != "bytes $from-$to/$size" || seen.isEmpty() || tag != null && tag != seen) fail("stale", "The file changed.")
+                object : OutputStream() {
+                    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+                    override fun write(b: ByteArray, off: Int, len: Int) { if (out.size() + len > length) bad(); out.write(b, off, len) }
+                }
+            }
+        })
+        if (answer.status in listOf(403, 404)) fail("denied", "This file is no longer there, or you are not allowed to open it.")
+        if (answer.status != 206) fail(if (answer.status in listOf(412, 416, 200)) "stale" else "network", "Drive could not answer (HTTP ${answer.status}).")
+        if (out.size() != length) fail("network", "The connection was interrupted.")
+        return seen to out.toByteArray()
     }
     /**
      * Creates a new file and never replaces one. "open" gives the content from an offset on.

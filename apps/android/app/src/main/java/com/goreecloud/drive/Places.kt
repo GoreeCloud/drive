@@ -188,9 +188,9 @@ private fun counted(items: List<Item>): String {
     Text(counted(album.items), Modifier.padding(start = 4.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
 @Composable private fun AudioLine(model: DriveModel, item: Item, menu: (Item) -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onLongClickLabel = "Show actions", onLongClick = { menu(item) }, role = Role.Button) { model.open(item) }.heightIn(min = 68.dp).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(50.dp).background(Color(0xFFCF3678), RoundedCornerShape(14.dp)), Alignment.Center) { Sign(Glyph.audio, 26.dp, Color.White) }
+    Cover(item.name, item.path.orEmpty(), 50.dp)
     Column(Modifier.weight(1f).padding(start = 14.dp)) {
-        Text(item.name.substringBeforeLast('.'), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(item.name.substringBeforeLast('.'), color = if (model.player.now?.id == item.id) MaterialTheme.colorScheme.primary else Color.Unspecified, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         StateLine(model.badge(item), listOfNotNull(item.path?.lastOrNull(), item.size?.let(::formatSize)).joinToString("  ·  "))
     }
     IconButton({ menu(item) }) { Sign(Glyph.more, label = "Actions for ${item.name}") }
@@ -232,7 +232,7 @@ internal class Deed(val glyph: ImageVector, val label: String, val act: () -> Un
 @Composable internal fun DeedBar(deeds: List<Deed>, modifier: Modifier) = Surface(modifier.widthIn(max = 560.dp).fillMaxWidth(), RoundedCornerShape(34.dp), MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
     Row(Modifier.heightIn(min = 84.dp).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         for (d in deeds) Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = d.act).heightIn(min = 60.dp).padding(vertical = 7.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Sign(d.glyph, 25.dp); Text(d.label, Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp), style = MaterialTheme.typography.labelMedium, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 12.5.sp))
+            Sign(d.glyph, 25.dp); Text(d.label, Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp), style = MaterialTheme.typography.labelMedium, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(9.sp, 12.5.sp))
         }
     }
 }

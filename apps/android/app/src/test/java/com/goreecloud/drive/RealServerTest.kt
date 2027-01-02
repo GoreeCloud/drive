@@ -96,6 +96,9 @@ class RealServerTest {
         fun run(k: Keep, c: DriveClient): List<String> { val names = mutableListOf<String>(); for (id in k.toCheck(true)) k.check(c, id); k.renew(); while (true) { val i = k.next(Net.Free, true) ?: break; names += i.name; assertTrue(k.fetch(c, i)) }; return names.sorted() }
         val mine = keep(); mine.add(alice.one(top.id)!!, home)
         assertEquals(listOf("one.txt", "two.bin"), run(mine, alice)); assertArrayEquals(twoData, mine.file(two, false)!!.readBytes()); assertEquals(State.Phone, mine.marks(Net.Free, true)[top.id]!!.state)
+        // The same file piece by piece, as the player reads it.
+        val big = mine.item(two.id)!!; val (tag, start) = alice.piece(big, 0, 262_144, null); assertArrayEquals(twoData.copyOf(262_144), start); assertArrayEquals(twoData.copyOfRange(2_999_000, 3_000_000), alice.piece(big, 2_999_000, 1000, tag).second)
+        fails("denied") { bob.piece(big, 0, 10, null) }; fails("stale") { alice.piece(big, 0, 10, "\"another\"") }
         // A change far below is noticed from the top, and nothing else is read or downloaded.
         assertEquals(emptyList<String>(), run(mine, alice)); val (_, moreData) = put(deep.id, "more.bin", 50_000); assertEquals(listOf("more.bin"), run(mine, alice))
         alice.place(two, top.id, "moved.bin"); alice.remove(one, top.id); assertEquals(emptyList<String>(), run(mine, alice)); assertEquals(setOf("moved.bin", "Inner"), mine.children(top.id)!!.map { it.name }.toSet())
@@ -106,6 +109,20 @@ class RealServerTest {
         val theirs = keep(); theirs.add(got!!.first, got.second); assertEquals(listOf("more.bin"), run(theirs, bob)); assertArrayEquals(moreData, theirs.children(deep.id)!!.single().let { theirs.file(it, true)!!.readBytes() })
         alice.revoke(s, inner.id, alice.rights(s, inner.id).single().permission); run(theirs, bob); assertEquals(State.Bad, theirs.marks(Net.Free, true)[inner.id]!!.state); assertTrue(folders[1].resolve("files").walk().none { it.isFile })
         alice.remove(alice.one(top.id)!!, home.root); run(mine, alice); assertEquals(Keep.GONE, mine.marks(Net.Free, true)[top.id]!!.why); folders.forEach { it.deleteRecursively() }
+    }
+
+    /** What the viewer shows: a large picture made by the server, not larger than the app takes. */
+    @Test fun aLargePictureForTheViewer() {
+        assumeTrue(address.isNotEmpty())
+        val (alice, _) = person("alice"); val home = alice.spaces().single { it.personal }; val s = home.id; val top = alice.createFolder(s, home.root, "Pictures ${System.nanoTime()}")
+        val image = java.awt.image.BufferedImage(4000, 3000, java.awt.image.BufferedImage.TYPE_INT_RGB); val r = Random(7)
+        image.createGraphics().run { repeat(900) { color = java.awt.Color(r.nextInt(0xFFFFFF)); fillOval(r.nextInt(4000), r.nextInt(3000), r.nextInt(500), r.nextInt(500)) }; dispose() }
+        val data = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "jpg", it) }.toByteArray()
+        val photo = alice.upload(s, top.id, "photo.jpg", data.size.toLong(), { from -> ByteArrayInputStream(data).also { it.skip(from) } })
+        for (pixels in listOf(160, 480, 1440)) { val got = alice.picture(photo, pixels)!!; val made = javax.imageio.ImageIO.read(got.inputStream()); println("asked for $pixels: ${made.width} by ${made.height}, ${got.size} bytes"); assertTrue(maxOf(made.width, made.height) in 1..4096) }
+        // For looking at it, nothing may be cut off.
+        for (pixels in listOf(480, 1440)) { val made = javax.imageio.ImageIO.read(alice.picture(photo, pixels, true)!!.inputStream()); println("whole, asked for $pixels: ${made.width} by ${made.height}"); assertEquals(4.0 / 3, made.width.toDouble() / made.height, .01); assertTrue(made.width >= pixels * 9 / 10) }
+        alice.remove(top, home.root)
     }
 
     @Test fun everydayWorkOfTwoPeople() {

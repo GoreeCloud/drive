@@ -21,6 +21,8 @@ It is a development version. There is no release.
 | Pages | Home, Drive, Media, Starred and Menu in the bar. Recent and Shared are in Menu, the trash is in the settings and says how many days are left | 100 recent files, 500 starred items, the newest 500 each of photos, videos and sound |
 | Layouts | List, compact list, tiles and large pictures, for every list | The same for all folders |
 | Files without a connection | **Keep offline** in the menu. A folder comes with everything in it. The copies follow every change in Drive: on opening the app, when a list shows something newer, and about every four hours | Files up to 2 GB and at most 50,000 of them. Only on Wi-Fi at first. They can be read, not changed. 300 MB of the phone stay free |
+| Photos and videos | Open over the whole screen; a swipe shows the next one. Photos can be made larger, videos play piece by piece from the server or from the copy on the phone | What Android can show. A large photo is fetched only when somebody makes it larger. Pictures over 80 MB open in another app |
+| Music and recordings | Play in Drive, one after the other, from the copy on the phone or piece by piece from the server. They go on behind other apps, and headphones and the locked screen can pause them and choose the next one | What Android can play |
 | Badges and Syncing | Each file and folder says where it is. **Syncing** in Menu shows what is on its way | Pause, go on and try again for each one, or for all |
 | Details | Picture, last change, number of earlier versions, size, and where an item is | Not who changed it |
 | Earlier versions | A list with time and size. Save one as a copy with its date in the name, or restore it after a question; what the file had is kept | Kept as long as the server is set to |
@@ -32,8 +34,8 @@ It is a development version. There is no release.
 | Save to phone, open with another app | Continues after a lost connection, compared with the server's checksum | 2 GiB per file |
 
 Not in the app yet: a photo of one's own, analytics, what other people did, writing
-documents and ZIP downloads. The web client has them. Planned are scanning paper, a player
-for music, a private vault, and sending new photos and videos to Drive, which will be off at
+documents and ZIP downloads. The web client has them. Planned are scanning paper, a private
+vault, and sending new photos and videos to Drive, which will be off at
 first, because GoreeCloud Photos is made for that.
 
 ## Sign-in and what is stored
@@ -56,8 +58,10 @@ without the secret that stays in Drive.
 
 Access tokens and passwords are never written. Nothing is included in Android
 backups or transfers to a new phone. Drive may use the internet, see what kind of
-connection there is, go on with files while another app is open or after a restart,
-and show a notice meanwhile if the person agrees. The notice has no names in it. Drive
+connection there is, go on with files or music while another app is open, look for
+changes after a restart, and show a notice meanwhile if the person agrees. The notice
+about files has no names in it. The one of the player shows the title, on the locked
+screen only if the phone shows such things there. Drive
 has no access to photos, files, contacts or the place of the phone.
 Unencrypted connections and redirects are refused. Files are chosen and saved through
 Android's own picker, so the app sees only what was chosen.
