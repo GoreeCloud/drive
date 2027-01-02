@@ -75,7 +75,7 @@ try{
   // The page itself cannot be opened: the device has one of its own, and only that
   await evaluate("navigator.serviceWorker.ready.then(()=>true)");await until("kept","caches.keys().then(k=>k.length===1)");
   await sees("only these files",'caches.keys().then(async k=>(await (await caches.open(k[0])).keys()).map(r=>new URL(r.url).pathname).sort())',["/brand/app-icon-small.svg","/drive.css","/gc-ui/components.css","/gc-ui/tokens.css","/offline.html","/offline.mjs"]);
-  await close();await c.cdp("Page.navigate",{url:address()});await until("Drive's own page",'document.querySelector(".drive-cut h1.away-silent")?.checkVisibility()');
+  await close();await c.cdp("Page.navigate",{url:address()});await until("Drive's own page",'document.readyState==="complete"&&document.querySelector(".drive-cut h1.away-silent")?.checkVisibility()');
   await sees("in the colors of Drive",'getComputedStyle(document.getElementById("again")).backgroundColor',"rgb(0, 105, 122)");await sees("with its look",'[getComputedStyle(document.querySelector(".away-hop")).animationName,document.querySelector("header img").naturalWidth>0,document.querySelector("h1.away-offline").checkVisibility(),document.documentElement.scrollWidth<=innerWidth,location.pathname]',["drive-hops",true,false,true,"/explorer.html"]);await shot("offline-page");await c.scheme("dark");await shot("offline-page-dark");await c.scheme("");
   await open();await until("it opens by itself",'document.getElementById("connect-form")?.checkVisibility()');
   assert.deepEqual(c.errors,[]);console.log("Waiting and offline: passed.");
