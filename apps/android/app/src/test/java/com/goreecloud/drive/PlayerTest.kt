@@ -19,6 +19,15 @@ class PlayerTest {
         assertEquals(size, at); assertArrayEquals(data, all); assertEquals(4, asked.size); assertEquals(1000, asked.last().second)
         assertEquals(-1, p.read(size.toLong(), all, 0, 10)); assertEquals(0, p.read(5, all, 0, 0)); assertEquals(1000, p.read(size - 1000L, all, 0, 5000)); assertEquals(4, asked.size)
     }
+    @Test fun theNextPieceIsReadyBeforeItIsNeeded() {
+        val data = bytes(1000); val asked = mutableListOf<Long>(); val beside = ArrayDeque<Runnable>(); var broken = false
+        val p = Pieces(1000, 100, { beside += it }) { from, length -> if (broken) throw java.io.IOException("lost"); asked += from; data.copyOfRange(from.toInt(), from.toInt() + length) }
+        val to = ByteArray(100); assertEquals(10, p.read(5, to, 0, 10)); assertEquals(listOf(0L), asked); beside.removeFirst().run(); assertEquals(listOf(0L, 100L), asked)
+        assertEquals(50, p.read(100, to, 0, 50)); assertEquals(listOf(0L, 100L), asked)
+        // What failed beside is asked for again when it is needed, and then said.
+        broken = true; beside.removeFirst().run(); assertThrows(java.io.IOException::class.java) { p.read(200, to, 0, 10) }
+        broken = false; assertEquals(10, p.read(200, to, 0, 10)); assertEquals(data[200], to[0]); assertEquals(100, p.read(900, to, 0, 500)); assertEquals(-1, p.read(1000, to, 0, 1))
+    }
     @Test fun aPieceIsCheckedAndAChangeIsRefused() {
         val n = server.add("song.mp3", data = bytes(100_000)); val item = client.children(s, s).single()
         val (tag, first) = client.piece(item, 0, 4096, null); assertArrayEquals(n.data.copyOf(4096), first)

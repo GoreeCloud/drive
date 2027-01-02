@@ -111,6 +111,20 @@ class RealServerTest {
         alice.remove(alice.one(top.id)!!, home.root); run(mine, alice); assertEquals(Keep.GONE, mine.marks(Net.Free, true)[top.id]!!.why); folders.forEach { it.deleteRecursively() }
     }
 
+    /** What the viewer shows: a large picture made by the server, not larger than the app takes. */
+    @Test fun aLargePictureForTheViewer() {
+        assumeTrue(address.isNotEmpty())
+        val (alice, _) = person("alice"); val home = alice.spaces().single { it.personal }; val s = home.id; val top = alice.createFolder(s, home.root, "Pictures ${System.nanoTime()}")
+        val image = java.awt.image.BufferedImage(4000, 3000, java.awt.image.BufferedImage.TYPE_INT_RGB); val r = Random(7)
+        image.createGraphics().run { repeat(900) { color = java.awt.Color(r.nextInt(0xFFFFFF)); fillOval(r.nextInt(4000), r.nextInt(3000), r.nextInt(500), r.nextInt(500)) }; dispose() }
+        val data = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "jpg", it) }.toByteArray()
+        val photo = alice.upload(s, top.id, "photo.jpg", data.size.toLong(), { from -> ByteArrayInputStream(data).also { it.skip(from) } })
+        for (pixels in listOf(160, 480, 1440)) { val got = alice.picture(photo, pixels)!!; val made = javax.imageio.ImageIO.read(got.inputStream()); println("asked for $pixels: ${made.width} by ${made.height}, ${got.size} bytes"); assertTrue(maxOf(made.width, made.height) in 1..4096) }
+        // For looking at it, nothing may be cut off.
+        for (pixels in listOf(480, 1440)) { val made = javax.imageio.ImageIO.read(alice.picture(photo, pixels, true)!!.inputStream()); println("whole, asked for $pixels: ${made.width} by ${made.height}"); assertEquals(4.0 / 3, made.width.toDouble() / made.height, .01); assertTrue(made.width >= pixels * 9 / 10) }
+        alice.remove(top, home.root)
+    }
+
     @Test fun everydayWorkOfTwoPeople() {
         assumeTrue(address.isNotEmpty())
         val (alice, aliceTokens) = person("alice")

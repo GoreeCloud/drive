@@ -12,7 +12,7 @@ client in Chromium with made-up accounts and files.
 | --- | --- |
 | Server | Runs as a container without the upstream user interfaces and office services |
 | Web client | Complete for daily work with own files, and sharing with single people. Chromium and Firefox; not checked in Safari |
-| Android | Daily work with own files, version 0.8.0-dev, with a dashboard, sharing, earlier versions, a setup guide and tips. Tested on one phone with made-up files; signed in there with a real account, daily use not recorded yet |
+| Android | Daily work with own files, version 0.9.0-dev, with a dashboard, sharing, earlier versions, a setup guide and tips. Tested on one phone with made-up files; signed in there with a real account, daily use not recorded yet |
 | Linux command line | Checks and synchronization commands for test servers only |
 | Windows, macOS, iOS, Linux desktop | No client. The web client works in their browsers |
 
@@ -76,6 +76,7 @@ they were not verified here.
 | **Dashboard** with what was opened or changed last and the pinned folders; a search bar that is always there, with order and filter | No "what happened" yet | Unit tests, real server, drawn screens, one phone |
 | **Icon and color of folders**, the same as on the web | 20 colors, 144 icons with a search | Unit tests, real server with two people, drawn screens |
 | **Files without a connection:** a file or folder is kept on the phone and stays up to date | Files up to 2 GB, only on Wi-Fi at first, to be read and not changed. A right that was taken away takes the copy along | Unit tests, real server with two people, drawn screens |
+| **Viewer** for photos and videos over the whole screen, with sharing, star, keep offline, details and trash | What Android can show. Videos piece by piece from the server | Unit tests, real server, drawn screens |
 | **Player** for music and recordings: pause, the next one, behind other apps, with headphones and on the locked screen | What Android can play. Piece by piece from the server, or from the copy on the phone | Unit tests, real server, drawn screens |
 | **Badges** for every file and folder, and a page that shows what is on its way | Pause, go on, try again | Unit tests, drawn screens |
 | **Uploads in the background** | One after another. They go on while another app is open, not after Android ended Drive | Drawn screens |

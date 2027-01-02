@@ -48,7 +48,7 @@ class DriveActivity : ComponentActivity() {
                         { item -> try { model.saving = item; save.launch(item.name) } catch (_: ActivityNotFoundException) { model.message = "This phone has no app for saving files." to true } },
                         (application as DriveApplication).screenshots)
                 }
-                BackHandler(model.phase == Phase.SignedIn && (model.places.size > 1 || model.place.tab != Tab.Dashboard || model.found != null || model.chosen.isNotEmpty())) { model.back() }
+                BackHandler(model.phase == Phase.SignedIn && (model.places.size > 1 || model.place.tab != Tab.Dashboard || model.found != null || model.chosen.isNotEmpty() || model.viewing.isNotEmpty())) { model.back() }
                 val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
                 LaunchedEffect(model.wantNotices) { if (model.wantNotices) { model.wantNotices = false; model.choices.askedNotices = true; if (android.os.Build.VERSION.SDK_INT >= 33) notices.launch(android.Manifest.permission.POST_NOTIFICATIONS) } }
                 LaunchedEffect(model.player.trouble) { model.player.trouble?.let { model.message = it to true; model.player.trouble = null } }

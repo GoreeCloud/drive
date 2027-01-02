@@ -232,7 +232,7 @@ internal class Deed(val glyph: ImageVector, val label: String, val act: () -> Un
 @Composable internal fun DeedBar(deeds: List<Deed>, modifier: Modifier) = Surface(modifier.widthIn(max = 560.dp).fillMaxWidth(), RoundedCornerShape(34.dp), MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
     Row(Modifier.heightIn(min = 84.dp).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         for (d in deeds) Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = d.act).heightIn(min = 60.dp).padding(vertical = 7.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Sign(d.glyph, 25.dp); Text(d.label, Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp), style = MaterialTheme.typography.labelMedium, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 12.5.sp))
+            Sign(d.glyph, 25.dp); Text(d.label, Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp), style = MaterialTheme.typography.labelMedium, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(9.sp, 12.5.sp))
         }
     }
 }

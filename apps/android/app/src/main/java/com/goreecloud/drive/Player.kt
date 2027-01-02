@@ -52,6 +52,10 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.RejectedExecutionException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,31 +66,41 @@ import kotlinx.coroutines.runInterruptible
 
 // Music and recordings, played in Drive. They come from the copy on the phone, or piece by piece from the server. ------------
 
-/** Reads a file from Drive in pieces and keeps the last ones, so that nobody waits for the whole file. get: a piece from an offset on. */
-internal class Pieces(private val size: Long, private val get: (Long, Int) -> ByteArray) {
-    private val held = object : LinkedHashMap<Long, ByteArray>(8, .75f, true) { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>) = this.size > 8 }
+/**
+ * Reads a file from Drive in pieces and keeps the last ones, so that nobody waits for the whole file. get: a piece from an
+ * offset on. ahead: runs something beside, to have the next piece ready before it is needed.
+ */
+internal class Pieces(private val size: Long, private val piece: Long = PIECE, private val ahead: ((Runnable) -> Unit)? = null, private val get: (Long, Int) -> ByteArray) {
+    private val held = object : LinkedHashMap<Long, FutureTask<ByteArray>>(8, .75f, true) { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, FutureTask<ByteArray>>) = this.size > 8 }
+    private fun task(index: Long): Pair<FutureTask<ByteArray>, Boolean> = synchronized(held) { held[index]?.let { it to false } ?: FutureTask { get(index * piece, minOf(piece, size - index * piece).toInt()) }.let { held[index] = it; it to true } }
+    private fun forget(index: Long, task: FutureTask<ByteArray>) = synchronized(held) { if (held[index] === task) held.remove(index) }
     /** How much was read, or -1 at the end. */
-    @Synchronized fun read(at: Long, into: ByteArray, offset: Int, length: Int): Int {
+    fun read(at: Long, into: ByteArray, offset: Int, length: Int): Int {
         if (at >= size || at < 0) return -1
         if (length == 0) return 0
-        val index = at / PIECE; val from = index * PIECE
-        val bytes = held[index] ?: get(from, minOf(PIECE, size - from).toInt()).also { held[index] = it }
-        val start = (at - from).toInt(); val n = minOf(length, bytes.size - start); if (n <= 0) return -1
+        val index = at / piece; val (task, mine) = task(index); if (mine) task.run()
+        val bytes = try { task.get() } catch (e: ExecutionException) { forget(index, task); throw e.cause as? IOException ?: IOException(e.cause) }
+        if (ahead != null && (index + 1) * piece < size) task(index + 1).let { (next, fresh) -> if (fresh) ahead { next.run(); try { next.get() } catch (_: Exception) { forget(index + 1, next) } } }
+        val start = (at - index * piece).toInt(); val n = minOf(length, bytes.size - start); if (n <= 0) return -1
         bytes.copyInto(into, offset, start, start + n); return n
     }
     companion object { const val PIECE = 256L * 1024 }
 }
-private class DriveSource(c: DriveClient, private val item: Item) : MediaDataSource() {
-    private var tag: String? = null
-    private val pieces = Pieces(item.size ?: 0) { from, length -> try { c.piece(item, from, length, tag).let { (t, b) -> tag = t; broken = false; b } } catch (e: DriveFailure) { broken = true; throw IOException(e.message, e) } }
+internal class DriveSource(c: DriveClient, private val item: Item, piece: Long = Pieces.PIECE) : MediaDataSource() {
+    private val beside = Executors.newSingleThreadExecutor()
+    @Volatile private var tag: String? = null
     /** The last piece could not be read. Android may take that for the end of the file. */
     @Volatile var broken = false; private set
     @Volatile private var closed = false
+    private val pieces = Pieces(item.size ?: 0, piece, { work -> try { beside.execute(work) } catch (_: RejectedExecutionException) { } }) { from, length ->
+        if (closed) throw IOException("closed")
+        try { c.piece(item, from, length, tag).let { (t, b) -> tag = t; broken = false; b } } catch (e: DriveFailure) { broken = true; throw IOException(e.message, e) }
+    }
     override fun getSize() = item.size ?: -1
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int { if (closed) throw IOException("closed"); return pieces.read(position, buffer, offset, size) }
-    override fun close() { closed = true }
+    override fun close() { closed = true; beside.shutdownNow() }
 }
-private class FileSource(file: File) : MediaDataSource() {
+internal class FileSource(file: File) : MediaDataSource() {
     private val from = RandomAccessFile(file, "r")
     override fun getSize() = from.length()
     @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int { if (size == 0) return 0; from.seek(position); return from.read(buffer, offset, size) }
@@ -144,7 +158,9 @@ internal class Player(private val app: Application, private val flow: Flow) {
     private fun before() { val n = list.indexOfFirst { it.id == now?.id }; if (at > 4000 || n <= 0) seek(0) else begin(list[n - 1]) }
     fun seek(to: Long) { val m = media ?: return; if (loading) return; m.seekTo(to, MediaPlayer.SEEK_CLOSEST); at = to; tell() }
 
-    private fun free() { clock?.cancel(); media?.let { m -> media = null; m.setOnErrorListener(null); m.setOnCompletionListener(null); try { m.release() } catch (_: RuntimeException) { } }; source?.let { s -> source = null; scope.launch(Dispatchers.IO) { try { s.close() } catch (_: IOException) { } } } }
+    private fun free() { clock?.cancel(); media?.let { m -> media = null; m.setOnErrorListener(null); m.setOnCompletionListener(null); val s = source; source = null
+        // It may wait for an answer of the server, so not on the thread of the screen.
+        scope.launch(Dispatchers.IO) { try { s?.close(); m.release() } catch (_: Exception) { } } } }
     private fun begin(item: Item) {
         free(); now = item; at = 0; length = 0; playing = false; loading = true; trouble = null; title = item.name.substringBeforeLast('.'); artist = ""
         val c = flow.session?.client ?: return stop()

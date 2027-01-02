@@ -365,9 +365,9 @@ internal class DriveClient(private val origin: URI, private val http: Http, priv
         }
         return results to false
     }
-    /** A small JPEG or PNG made by the server, or null if there is none. */
-    fun picture(item: Item, pixels: Int): ByteArray? {
-        val answer = send("GET", "/dav/spaces/${enc(item.id)}?preview=1&x=$pixels&y=$pixels&processor=thumbnail", limit = MAX_PICTURE)
+    /** A small JPEG or PNG made by the server, or null if there is none. whole: nothing is cut off to fill a square. */
+    fun picture(item: Item, pixels: Int, whole: Boolean = false): ByteArray? {
+        val answer = send("GET", "/dav/spaces/${enc(item.id)}?preview=1&x=$pixels&y=$pixels&processor=${if (whole) "fit" else "thumbnail"}", limit = if (pixels > 1000) 3 * MAX_PICTURE else MAX_PICTURE)
         return answer.body.takeIf { answer.status == 200 && answer.header("Content-Type")?.substringBefore(';') in setOf("image/jpeg", "image/png", "image/gif") }
     }
 

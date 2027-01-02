@@ -102,6 +102,11 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     var offline by mutableStateOf(false); private set
     /** Android should be asked whether Drive may show how far files are. */
     var wantNotices by mutableStateOf(false)
+    /** The photos and videos that can be looked through, and the one that is shown. Empty: none. */
+    var viewing by mutableStateOf<List<Item>>(emptyList()); private set
+    var viewed = ""
+    /** The video that plays. */
+    var deck by mutableStateOf<Deck?>(null)
     var opened by mutableStateOf<Intent?>(null)
     var guide by mutableStateOf(choices.guide); private set
     var tips by mutableStateOf(choices.tips); private set
@@ -197,7 +202,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     /** The person's own choice also ends the session at the provider. */
     fun signOut() = leave("You are signed out.", true)
     private fun leave(why: String, chosen: Boolean = false) {
-        reading?.cancel(); if (canStop) work?.cancel(); player.stop(); flow.leave(chosen); offline = false
+        reading?.cancel(); if (canStop) work?.cancel(); player.stop(); closeViewer(); flow.leave(chosen); offline = false
         val ended = tokens; ended?.end(); tokens = null; client = null
         viewModelScope.launch {
             val done = io { val wipe = { outside.vault.keep(null as Account?) }; if (ended == null) { wipe(); true } else if (chosen) ended.revoke(wipe) else { ended.forget(wipe); true } }
@@ -465,17 +470,17 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         reload(); "Restored. What the file had before is kept."
     }
 
-    suspend fun picture(item: Item, pixels: Int = 160): Bitmap? {
+    suspend fun picture(item: Item, pixels: Int = 160, whole: Boolean = false): Bitmap? {
         val c = client ?: return null
-        val key = item.id + "@" + item.modified + "@" + pixels
+        val key = item.id + "@" + item.modified + "@" + pixels + if (whole) " whole" else ""
         pictures.get(key)?.let { return it }
         return try {
             pictureGate.withPermit {
                 if (flow.net == Net.None) return local(item, pixels)?.also { pictures.put(key, it) }
-                val bytes = io { c.picture(item, pixels) } ?: return null
+                val bytes = io { c.picture(item, pixels, whole) } ?: return null
                 io {
                     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
-                    if (size.outWidth !in 1..2000 || size.outHeight !in 1..2000) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (size.outWidth !in 1..4096 || size.outHeight !in 1..4096) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 }?.also { pictures.put(key, it) }
             }
         } catch (_: DriveFailure) { local(item, pixels)?.also { pictures.put(key, it) } }
@@ -549,6 +554,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         // The search of the server learns about it a moment later.
         items = if (place.tab == Tab.Starred && place.space == null && item.starred) items.filter { it.id != item.id } else items.map { if (it.id == item.id) it.copy(starred = !item.starred) else it }
         details?.takeIf { it.id == item.id }?.let { details = it.copy(starred = !item.starred) }
+        viewing = viewing.map { if (it.id == item.id) it.copy(starred = !item.starred) else it }
         if (item.starred) "Star removed: ${item.name}" else "Starred: ${item.name}"
     }
     fun restore(entry: Trashed) = launchWork("Restoring…") { c -> io { c.restore(home!!.id, entry) }; reload(); "Restored: ${entry.name}" }
@@ -600,28 +606,65 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         catch (e: Exception) { try { DocumentsContract.deleteDocument(resolver, target) } catch (_: Exception) {}; throw e }
     }
     fun mime(item: Item): String = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending(item.name)) ?: "application/octet-stream"
-    /** Music and recordings play here; everything else opens in another app. */
+    /** Photos, videos and sound open here; everything else in another app. */
     fun open(item: Item) {
-        if (fileType(item.name, false) != FileType.Audio || item.kind != Kind.File || item.version != null) return openOutside(item)
+        val type = fileType(item.name, false); if (item.kind != Kind.File || item.version != null) return openOutside(item)
+        if (type == FileType.Image || type == FileType.Video) {
+            val all = if (place == Place(Tab.Media)) media?.seen.orEmpty().filter { mediaPart == MediaPart.Timeline || fileType(it.name, false) == type } else shown.filter { i -> i.kind == Kind.File && fileType(i.name, false).let { it == FileType.Image || it == FileType.Video } }
+            choices.openedNow(item.id); viewed = item.id; viewing = if (all.any { it.id == item.id }) all else listOf(item)
+            if (type == FileType.Video) watch(item)
+            return
+        }
+        if (type != FileType.Audio) return openOutside(item)
         val near = (if (place == Place(Tab.Media)) media?.audio.orEmpty() else shown).filter { it.kind == Kind.File && fileType(it.name, false) == FileType.Audio }
         choices.openedNow(item.id); notices(); player.play(if (near.any { it.id == item.id }) near else listOf(item), item)
     }
+    fun closeViewer() { deck?.drop(); deck = null; viewing = emptyList() }
+    fun scroll(pages: androidx.compose.foundation.pager.PagerState, to: Int) { viewModelScope.launch { pages.scrollToPage(to) } }
+    /** Plays or pauses a video. Music stops for it. */
+    fun watch(item: Item) { player.pause(); val d = deck?.takeIf { it.item.id == item.id } ?: Deck(getApplication(), flow, item).also { deck?.drop(); deck = it }; d.trouble = ""; d.toggle() }
+    fun canTrash(item: Item) = !offline && item.kind != Kind.Other && (place.space?.edit ?: own(item))
+    /** From the viewer: where it is does not have to be open. */
+    fun trashViewed(item: Item) = launchWork("Moving to the trash…") { c ->
+        io { c.removeOne(item) }; if (deck?.item?.id == item.id) { deck?.drop(); deck = null }
+        viewing = viewing.filter { it.id != item.id }; items = items.filter { it.id != item.id }; reload(); "Moved to the trash: ${item.name}"
+    }
+    private val told = HashMap<String, PhotoFacts>()
+    /** What a photo says about itself. Only its beginning is read. */
+    suspend fun factsOf(item: Item): PhotoFacts? {
+        val c = client ?: return null; val size = item.size ?: return null; val key = item.id + "@" + item.edition; told[key]?.let { return it }
+        return try { io { val n = minOf(size, 262_144L).toInt(); photoFacts(flow.file(item, true)?.inputStream()?.use { s -> ByteArray(n).also { b -> var at = 0; while (at < n) { val r = s.read(b, at, n - at); if (r < 0) break; at += r } } } ?: c.piece(item, 0, n, null).second) }.also { told[key] = it } } catch (_: DriveFailure) { null } catch (_: IOException) { null }
+    }
+    /** The photo itself, as large as the phone can show it. The text says why there is none. */
+    suspend fun wholePhoto(item: Item): Pair<Bitmap?, String> {
+        val c = client ?: return null to ""
+        if ((item.size ?: 0) > 80_000_000) return null to "This picture is too large to show here."
+        if (android.os.Build.VERSION.SDK_INT < 28) return null to "This phone cannot show this kind of picture here."
+        return try {
+            val file = flow.file(item, true) ?: copyOf(c, item) { }
+            io { android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { d, info, _ -> d.setTargetSampleSize(((maxOf(info.size.width, info.size.height) + 4095) / 4096).coerceAtLeast(1)) } } to ""
+        } catch (e: DriveFailure) { null to (if (e.code == "network") "No connection. This picture is not on this phone." else e.message.orEmpty()) } catch (_: IOException) { null to "This phone cannot show this kind of picture here." }
+    }
+    private fun copyPlace(item: Item) = File(File(copies(), Integer.toHexString((item.id + item.modified).hashCode())), localName(item.name))
+    private suspend fun copyOf(c: DriveClient, item: Item, tell: (Progress) -> Unit): File {
+        val file = copyPlace(item); if (file.exists() && file.length() == item.size) return file
+        io {
+            file.parentFile!!.mkdirs(); val part = File(file.path + ".part" + Thread.currentThread().id)
+            try { part.outputStream().use { c.download(item, it, progress = tell) }; if (!part.renameTo(file)) throw IOException("rename") }
+            catch (e: IOException) { fail("storage", "The file could not be saved on this phone. There may not be enough space.", e) }
+            finally { part.delete() }
+        }
+        return file
+    }
     /** Another app gets a copy to read. The copies are deleted when Drive starts again and at sign-out. */
     fun openOutside(item: Item) {
-        val app = getApplication<Application>()
         flow.file(item, true)?.let { show(item, it); return }
-        val file = File(File(copies(), Integer.toHexString((item.id + item.modified).hashCode())), localName(item.name))
-        if (file.length() == item.size && file.exists()) { show(item, file); return }
+        copyPlace(item).let { if (it.exists() && it.length() == item.size) { show(item, it); return } }
         launchWork("Opening ${item.name}…", true) { c ->
             val older = flow.file(item, false)
             if (older != null && flow.net == Net.None) { show(item, older); return@launchWork "No connection. This is the copy from before the last change." }
-            io {
-                file.parentFile!!.mkdirs(); val part = File(file.path + ".part")
-                try { part.outputStream().use { c.download(item, it) { p -> openProgress = p } }; if (!part.renameTo(file)) throw IOException("rename") }
-                catch (e: IOException) { fail("storage", "The file could not be saved on this phone. There may not be enough space.", e) }
-                finally { part.delete(); openProgress = null }
-            }
-            show(item, file); null
+            try { show(item, copyOf(c, item) { p -> openProgress = p }) } finally { openProgress = null }
+            null
         }
     }
     private fun show(item: Item, file: File) {

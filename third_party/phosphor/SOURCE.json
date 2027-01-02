@@ -6,6 +6,6 @@
   "license": "MIT",
   "made": {
     "apps/web/src/signs.mjs": "f1b9364d92416ed17b06563a3a9f37d0301ce3b106fa5bedc9ec4bab4e70b4d1",
-    "apps/android/app/src/main/java/com/goreecloud/drive/Signs.kt": "abd35294ef320e714059af721a5ce7c18add7cbc06a3093c8978fd517c2672e0"
+    "apps/android/app/src/main/java/com/goreecloud/drive/Signs.kt": "298daf9c0aaf0967985a5a1487658ace3cc13f25627f3d6f0b701396c2ce12aa"
   }
 }

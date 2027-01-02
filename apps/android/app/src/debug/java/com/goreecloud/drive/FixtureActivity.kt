@@ -21,6 +21,8 @@ class FixtureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val server = sample().apply { delay = intent.getIntExtra("delay", 0).toLong(); slow = intent.getIntExtra("slow", 0).toLong() }
+        // Real photos and videos that were put there for a test: adb shell run-as PACKAGE cp FILE files/made/
+        java.io.File(filesDir, "made").listFiles()?.sortedBy { it.name }?.forEach { f -> server.add(f.name, server.nodes.values.first { it.name == "2026" }.id, data = f.readBytes(), modified = System.currentTimeMillis() - 1000) }
         // Only for this app; the phone keeps its own setting.
         if (android.os.Build.VERSION.SDK_INT >= 31) getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(
             if (intent.getBooleanExtra("night", false)) android.app.UiModeManager.MODE_NIGHT_YES else android.app.UiModeManager.MODE_NIGHT_AUTO)
