@@ -40,6 +40,10 @@ export class GraphError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 function fail(code, message) { throw new GraphError(code, message); }
+// The server was not reached at all. That is not the same as an answer that says no.
+function unreached(message) { throw Object.assign(new GraphError("network",message),{away:true}); }
+// The web server in front answers like this when Drive itself does not.
+const noAnswer=status=>[502,503,504].includes(status);
 function validId(value) {
   if (typeof value !== "string" || !ID.test(value) || value === "." || value === "..")
     fail("invalid", "Unsupported resource identifier.");
@@ -201,7 +205,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
   async function authorized(){
     const ready=await authorize();
     if(closed)fail("session","Session is closed.");
-    if(!ready)fail("network","The sign-in could not be renewed yet.");
+    if(!ready)unreached("The sign-in could not be renewed yet.");
   }
   // Another Wi-Fi, or a VPN that connects, makes a browser drop every request under way.
   // What only reads, or does no harm twice, is asked for again. Changes never are.
@@ -224,7 +228,10 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     try {
       response=await send(url.href,{method:"GET",headers:{Accept:binary?"application/octet-stream":"application/json",Authorization:"Bearer "+secret,...(range?{Range:"bytes="+range.start+"-"+range.end,...(range.etag?{"If-Range":range.etag,"If-Match":range.etag}:{})}:{})},
         credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal},!binary);
-    } catch { fail("network","Graph request failed or was cancelled."); }
+    } catch {
+      if(closed||signal?.aborted)fail("network","Graph request failed or was cancelled.");
+      unreached("Graph request failed or was cancelled.");
+    }
     finally { clearTimeout(timer); }
     if (closed || requestSignal.aborted) {
       try { await response.body?.cancel(); } catch {}
@@ -245,6 +252,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
       if(binary && response.status===429) fail("busy","The server is making other previews.");
       if(!binary && response.status===409) fail("stale","Folder changed during enumeration; refresh and try again.");
       if(range && (response.status===200||response.status===412||response.status===416)) fail("stale","Server did not honor the range or version; restart transfer.");
+      if(!range&&noAnswer(response.status))unreached("Graph request failed (HTTP "+response.status+").");
       fail(range && ![408,429,500,502,503,504].includes(response.status)?"invalid":"network","Graph request failed (HTTP "+response.status+").");
     }
     return {response,requestSignal};
@@ -310,7 +318,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     const requestSignal=AbortSignal.any([session.signal,AbortSignal.timeout(transferTime(body?.size??work)),...(signal?[signal]:[])]);
     let r;
     try{r=await send(url.href,{method,body,headers:{...(auth?{Accept:"application/json"}:{}),...headers,...(auth?{Authorization:"Bearer "+secret}:{})},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:requestSignal},again);}
-    catch{if(closed)fail("session","Session closed.");fail("network","The connection was interrupted. Try again.");}
+    catch{if(closed)fail("session","Session closed.");if(signal?.aborted)fail("network","The connection was interrupted. Try again.");unreached("The connection was interrupted. Try again.");}
     if(closed||requestSignal.aborted||r.redirected||(r.url&&r.url!==url.href)){
       try{await r.body?.cancel();}catch{}
       uploadGuard(signal);fail("network","Transfer response not confirmed.");
@@ -378,6 +386,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     const response=await uploadRequest("/dav/spaces/"+encodeURIComponent(id),{method:change?"PROPPATCH":"PROPFIND",signal,auth:true,body,again:true,headers:{...(change?{}:{Depth:depth}),"Content-Type":"application/xml"}});
     if(response.status!==207||Number(response.headers.get("content-length")??0)>MAX_BODY){
       try{await response.body?.cancel();}catch{}
+      if(!change&&noAnswer(response.status))unreached("This could not be read.");
       fail([403,404].includes(response.status)?"denied":"network",change?"This could not be saved.":"This could not be read.");
     }
     try{return await response.text();}catch{fail("network","The connection was interrupted.");}
@@ -467,7 +476,7 @@ export function createGraphClient({origin, token, fetcher=globalThis.fetch, acco
     clearContinuity();currentFolder=null;collected=[];files.clear();
     const r=await uploadRequest("/graph/v1beta1/search/query",{method:"POST",again:true,signal,auth:true,headers:{"Content-Type":"application/json"},
       body:JSON.stringify({requests:[{entityTypes:["driveItem"],from:0,...query.request}]})});
-    if(r.status!==200){try{await r.body?.cancel();}catch{}fail("network",query.problem);}
+    if(r.status!==200){try{await r.body?.cancel();}catch{}noAnswer(r.status)?unreached(query.problem):fail("network",query.problem);}
     const {records,more}=searchHits((await readJSON(r)).body,spaces,query.wanted);
     if(closed)fail("session","Session closed.");
     collected=records;
