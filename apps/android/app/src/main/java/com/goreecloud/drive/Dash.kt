@@ -56,6 +56,7 @@ import com.goreecloud.ui.material3.GoreeExpressiveSwitch
             Part("Pick up where you left off")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp)) { for (card in dash.cards) Recent(model, card, menu) }
         }
+        LiveCard(model)
         Part("Pinned folders", if (dash.pins == null) null else "Choose", choose)
         when {
             dash.pins == null -> Note("They could not be read. Pull down to try again.")

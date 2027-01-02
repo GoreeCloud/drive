@@ -85,6 +85,18 @@ internal object Glyph {
     val gear = glyph("gear", GlyphArt.GEAR)
     val play = glyph("play", GlyphArt.PLAY)
     val album = glyph("album", GlyphArt.ALBUM)
+    val sync = glyph("sync", GlyphArt.SYNC)
+    val syncing = glyph("syncing", GlyphArt.SYNCING)
+    val cloud = glyph("cloud", GlyphArt.CLOUD)
+    val phone = glyph("phone", GlyphArt.PHONE)
+    val waiting = glyph("waiting", GlyphArt.WAITING)
+    val paused = glyph("paused", GlyphArt.PAUSED)
+    val warning = glyph("warning", GlyphArt.WARNING)
+    val arrowDown = glyph("arrowDown", GlyphArt.ARROW_DOWN)
+    val arrowUp = glyph("arrowUp", GlyphArt.ARROW_UP)
+    val pause = glyph("pause", GlyphArt.PAUSE)
+    val goOn = glyph("goOn", GlyphArt.GO_ON)
+    val offline = glyph("offline", GlyphArt.OFFLINE)
     fun of(type: FileType) = when (type) {
         FileType.Folder -> folder; FileType.Image -> image; FileType.Video -> video; FileType.Audio -> audio; FileType.Sheet -> sheet; FileType.Slides -> slides
         FileType.Pdf, FileType.Document, FileType.Mark -> text; FileType.Archive -> archive; FileType.Code -> code; FileType.File -> file

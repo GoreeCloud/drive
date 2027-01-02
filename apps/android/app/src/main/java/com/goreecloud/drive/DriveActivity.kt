@@ -14,10 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalView
 import com.goreecloud.ui.material3.GoreeAccent
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeScreenshots
@@ -25,6 +23,7 @@ import com.goreecloud.ui.material3.GoreeScreenshots
 class DriveApplication : Application() {
     /** Drive shows private files, so screenshots start blocked. The person decides in the settings. */
     lateinit var screenshots: GoreeScreenshots private set
+    internal val flow by lazy { Flow(this) }
     override fun onCreate() { super.onCreate(); screenshots = GoreeScreenshots.install(this) }
 }
 class DriveActivity : ComponentActivity() {
@@ -49,9 +48,9 @@ class DriveActivity : ComponentActivity() {
                         (application as DriveApplication).screenshots)
                 }
                 BackHandler(model.phase == Phase.SignedIn && (model.places.size > 1 || model.place.tab != Tab.Dashboard || model.found != null || model.chosen.isNotEmpty())) { model.back() }
-                val view = LocalView.current
-                val running = model.transfers.any { it.running }
-                DisposableEffect(running) { view.keepScreenOn = running; onDispose { view.keepScreenOn = false } }
+                val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                LaunchedEffect(model.wantNotices) { if (model.wantNotices) { model.wantNotices = false; model.choices.askedNotices = true; if (android.os.Build.VERSION.SDK_INT >= 33) notices.launch(android.Manifest.permission.POST_NOTIFICATIONS) } }
+                LaunchedEffect(model.flow.net) { if (model.offline && model.flow.net != Net.None) model.reload() }
                 LaunchedEffect(model.opened) {
                     model.opened?.let { intent ->
                         model.opened = null
@@ -65,6 +64,7 @@ class DriveActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); answer(intent) }
     override fun onStart() { super.onStart(); model.resume() }
     private fun answer(intent: Intent?) {
+        if (intent?.action == Flow.SHOW) { intent.action = Intent.ACTION_MAIN; if (model.phase == Phase.SignedIn) model.also(Tab.Syncing); return }
         val data = intent?.dataString ?: return
         if (intent.action != Intent.ACTION_VIEW || !data.startsWith(REDIRECT)) return
         intent.data = null

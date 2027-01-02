@@ -84,6 +84,30 @@ class RealServerTest {
         alice.remove(top, home.root)
     }
 
+    /** Files that are kept on the phone: everything arrives, only changes are read again, and a right that was taken away takes the copies along. */
+    @Test fun filesKeptOnThePhone() {
+        assumeTrue(address.isNotEmpty())
+        val (alice, _) = person("alice"); val (bob, _) = person("bob"); val home = alice.spaces().single { it.personal }; val s = home.id
+        val top = alice.createFolder(s, home.root, "Kept ${System.nanoTime()}"); val inner = alice.createFolder(s, top.id, "Inner"); val deep = alice.createFolder(s, inner.id, "Deep")
+        fun put(to: String, name: String, size: Int) = ByteArray(size).also { Random(size.toLong()).nextBytes(it) }.let { data -> alice.upload(s, to, name, data.size.toLong(), { from -> ByteArrayInputStream(data).also { it.skip(from) } }) to data }
+        val (one, oneData) = put(top.id, "one.txt", 900); val (two, twoData) = put(deep.id, "two.bin", 3_000_000)
+        val folders = mutableListOf<java.io.File>()
+        fun keep() = java.io.File.createTempFile("keep", "").let { it.delete(); folders += it; Keep(it) { 10_000_000_000 } }.also { it.load("me") }
+        fun run(k: Keep, c: DriveClient): List<String> { val names = mutableListOf<String>(); for (id in k.toCheck(true)) k.check(c, id); k.renew(); while (true) { val i = k.next(Net.Free, true) ?: break; names += i.name; assertTrue(k.fetch(c, i)) }; return names.sorted() }
+        val mine = keep(); mine.add(alice.one(top.id)!!, home)
+        assertEquals(listOf("one.txt", "two.bin"), run(mine, alice)); assertArrayEquals(twoData, mine.file(two, false)!!.readBytes()); assertEquals(State.Phone, mine.marks(Net.Free, true)[top.id]!!.state)
+        // A change far below is noticed from the top, and nothing else is read or downloaded.
+        assertEquals(emptyList<String>(), run(mine, alice)); val (_, moreData) = put(deep.id, "more.bin", 50_000); assertEquals(listOf("more.bin"), run(mine, alice))
+        alice.place(two, top.id, "moved.bin"); alice.remove(one, top.id); assertEquals(emptyList<String>(), run(mine, alice)); assertEquals(setOf("moved.bin", "Inner"), mine.children(top.id)!!.map { it.name }.toSet())
+        assertArrayEquals(twoData, mine.file(two, false)!!.readBytes()); assertEquals("moved.bin", mine.file(two, false)!!.name); assertNull(mine.file(one, false)); assertEquals(900, oneData.size)
+        // Somebody who got it from Alice.
+        alice.grant(alice.one(inner.id)!!, alice.findPeople("bob").first().id, false)
+        var got = bob.received().find { it.first.id == inner.id }; for (n in 1..20) { if (got != null) break; Thread.sleep(300); got = bob.received().find { it.first.id == inner.id } }
+        val theirs = keep(); theirs.add(got!!.first, got.second); assertEquals(listOf("more.bin"), run(theirs, bob)); assertArrayEquals(moreData, theirs.children(deep.id)!!.single().let { theirs.file(it, true)!!.readBytes() })
+        alice.revoke(s, inner.id, alice.rights(s, inner.id).single().permission); run(theirs, bob); assertEquals(State.Bad, theirs.marks(Net.Free, true)[inner.id]!!.state); assertTrue(folders[1].resolve("files").walk().none { it.isFile })
+        alice.remove(alice.one(top.id)!!, home.root); run(mine, alice); assertEquals(Keep.GONE, mine.marks(Net.Free, true)[top.id]!!.why); folders.forEach { it.deleteRecursively() }
+    }
+
     @Test fun everydayWorkOfTwoPeople() {
         assumeTrue(address.isNotEmpty())
         val (alice, aliceTokens) = person("alice")

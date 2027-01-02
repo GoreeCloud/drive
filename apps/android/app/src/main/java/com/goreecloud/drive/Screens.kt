@@ -124,7 +124,8 @@ private sealed interface Ask {
     data class Purge(val entries: List<Trashed>) : Ask
     data object New : Ask
     data object Folder : Ask
-    data object Transfers : Ask
+    data class Many(val items: List<Item>) : Ask
+    data object Kept : Ask
     data object Account : Ask
     data object Report : Ask
     data object View : Ask
@@ -158,16 +159,17 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
             Column(Modifier.fillMaxSize().semantics { paneTitle = place.tab.label }) {
                 when {
                     choosing -> Chosen(model, bars.calculateTopPadding())
-                    place.tab == Tab.Menu -> Spacer(Modifier.height(bars.calculateTopPadding()))
+                    place.tab == Tab.Menu || place.tab == Tab.Syncing -> Spacer(Modifier.height(bars.calculateTopPadding()))
                     else -> Top(model, bars.calculateTopPadding(), searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
                 }
-                if (place.tab == Tab.Menu) MenuPage(model, bottom) { ask = Ask.Account } else Listing(model, bottom) { ask = it }
+                if (model.offline && place.space != null && !choosing) Offline()
+                if (place.tab == Tab.Menu) MenuPage(model, bottom) { ask = Ask.Account } else if (place.tab == Tab.Syncing) SyncingPage(model, bottom) { ask = Ask.Kept } else Listing(model, bottom) { ask = it }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bottom).padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.End) {
                 val moving = model.moving.isNotEmpty()
                 if (!moving && !choosing && !searching && model.canAdd && model.found == null && model.ready) Plus(Glyph.plus, "Add files or a folder", Modifier.tip(Tip.New, model::tipSeen)) { ask = Ask.New }
                 Notice(model)
-                TransferBar(model) { ask = Ask.Transfers }
+                if (place.tab != Tab.Syncing) TransferBar(model) { model.also(Tab.Syncing) }
                 if (moving) MoveBar(model, model.moving)
             }
         }
@@ -176,10 +178,10 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
         val all = model.chosenItems
         DeedBar(listOfNotNull(
             if (all.all(model::canExplain)) Deed(Glyph.share, "Share") { ask = Ask.Share(all) } else null,
+            if (all.any(model::canKeep)) Deed(Glyph.offline, "Keep offline") { model.keepOffline(all) } else if (all.all(model::isKept)) Deed(Glyph.cloud, "Online only") { model.onlineOnly(all) } else null,
             if (all.all(model::canChange)) Deed(Glyph.move, "Move") { model.chooseNone(); model.moving = all } else null,
             if (all.all(model::canChange)) Deed(Glyph.trash, "Trash") { ask = Ask.Remove(all) } else null,
-            if (all.all(model::canStar)) (all.all { it.starred }).let { on -> Deed(if (on) Glyph.starred else Glyph.star, if (on) "Unstar" else "Star") { model.starAll(all, !on) } } else null,
-            if (all.size == 1) Deed(Glyph.moreWide, "More") { ask = Ask.Menu(all[0]) } else null), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 2.dp))
+            if (all.size == 1) Deed(Glyph.moreWide, "More") { ask = Ask.Menu(all[0]) } else if (all.all(model::canStar)) Deed(Glyph.moreWide, "More") { ask = Ask.Many(all) } else null), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 2.dp))
     }
     }
     model.details?.let { d -> DetailsPage(model, doors, d) { ask = Ask.Menu(d) } }
@@ -200,7 +202,13 @@ private fun barGlyph(tab: Tab, on: Boolean) = when (tab) {
         is Ask.Purge -> Confirm(if (a.entries.size == 1) "Delete forever?" else "Empty the trash?",
             (if (a.entries.size == 1) "“${a.entries[0].name}” is" else "All ${a.entries.size} items are") + " deleted for good. This cannot be undone.", "Delete forever", close) { close(); model.purge(a.entries) }
         Ask.New -> PlusMenu(under, close, listOf(PlusDeed(Glyph.upload, "Upload", "Files, up to 2 GB each") { close(); doors.pick() }, PlusDeed(Glyph.newFolder, "New folder", "With its own color and icon") { ask = Ask.Folder }))
-        Ask.Transfers -> TransferSheet(model, close)
+        Ask.Kept -> KeptSheet(model, close)
+        is Ask.Many -> GoreeExpressiveBottomSheet("${a.items.size} items", "Close", close) {
+            val on = a.items.all { it.starred }
+            GoreeSettingsAction(if (on) "Remove the stars" else "Star", { close(); model.starAll(a.items, !on) }, icon = { Sign(if (on) Glyph.starred else Glyph.star) })
+            if (a.items.any(model::isKept)) GoreeSettingsAction("Online only", { close(); model.onlineOnly(a.items) }, icon = { Sign(Glyph.cloud) }, description = "Takes the copies off this phone. They stay in Drive.")
+            Spacer(Modifier.height(12.dp).navigationBarsPadding())
+        }
         Ask.Account -> AccountSheet(model, doors, close) { ask = it }
         Ask.Report -> ReportSheet(doors, close)
         Ask.View -> ViewSheet(model, close)
@@ -305,7 +313,8 @@ private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
         val hidden = model.show != Show.All && (found?.first ?: model.items).isNotEmpty()
         val end = maxOf(below + 96.dp, keyboard)
         when {
-            model.problem.isNotEmpty() -> Blank(Glyph.close, "This could not be loaded", model.problem) { GoreeExpressiveButton("Try again", { model.reload() }, variant = GoreeButtonVariant.Tonal) }
+            model.problem.isNotEmpty() -> Blank(Glyph.close, "This could not be loaded", model.problem) { GoreeExpressiveButton("Try again", { model.reload() }, variant = GoreeButtonVariant.Tonal)
+                if (!model.flow.nothing && place.tab != Tab.Files) TextButton({ model.select(Tab.Files) }, Modifier.padding(top = 8.dp)) { Text("Show what is on this phone") } }
             !model.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" }) }
             // Somebody who is new here: one clear hint instead of empty parts.
             found == null && place.tab == Tab.Dashboard && place.space == null && model.dash?.let { it.cards.isEmpty() && it.pins?.isEmpty() == true } == true -> Blank(Glyph.home, place.tab.empty, place.tab.hint)
@@ -313,6 +322,7 @@ private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
                 Line(i.name, fileType(i.name, false), listOfNotNull(i.modified?.let(::shortDate), i.path?.joinToString(" / ")?.ifEmpty { "Drive" }).joinToString("  ·  "), model, i, onMore = { ask(Ask.Menu(i)) }) { model.open(i) }
             }
             found == null && place.tab == Tab.Media && place.space == null -> MediaPage(model, end, { ask(Ask.Menu(it)) }) { glyph, title, hint -> Blank(glyph, title, hint) }
+            count == 0 && model.arriving.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = end)) { items(model.arriving) { Arriving(it) { model.also(Tab.Syncing) } } }
             count == 0 && hidden -> Blank(Glyph.filter, "Nothing of this kind here", "Only “${model.show.label}” is shown.") { GoreeExpressiveButton("Show everything", { model.show = Show.All }, variant = GoreeButtonVariant.Tonal) }
             count == 0 && found != null -> Blank(Glyph.search, "Nothing found", "Only file and folder names are searched.")
             count == 0 && place.space != null && place.tab != Tab.Files -> Blank(Glyph.folder, "This folder is empty", "")
@@ -331,6 +341,7 @@ private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
                 when (val view = model.view) {
                     View.List, View.Compact -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = end)) {
                         if (found != null) item { head() }
+                        items(model.arriving) { Arriving(it) { model.also(Tab.Syncing) } }
                         items(shown, { it.id }) { i ->
                             Line(i.name, fileType(i.name, i.kind == Kind.Folder), noteOf(i, found != null, view == View.Compact), model, i, enabled = i.kind != Kind.Other, tip = i.id == shown.firstOrNull()?.id, compact = view == View.Compact,
                                 chosen = if (picking) i.id in model.chosen else null, onHold = { hold(i) }, onMore = { ask(Ask.Menu(i)) }) { open(i) }
@@ -338,12 +349,22 @@ private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
                     }
                     View.Tiles, View.Large -> LazyVerticalGrid(GridCells.Adaptive(if (view == View.Large) 300.dp else 156.dp), Modifier.fillMaxSize().testTag("tiles"), grid, PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = end), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (found != null) item("head", { GridItemSpan(maxLineSpan) }) { head() }
+                        items(model.arriving, span = { GridItemSpan(maxLineSpan) }) { Arriving(it) { model.also(Tab.Syncing) } }
                         items(shown, { it.id }) { i -> Tile(model, i, noteOf(i, found != null, view == View.Tiles), view == View.Large, if (picking) i.id in model.chosen else null, { hold(i) }, { ask(Ask.Menu(i)) }) { open(i) } }
                     }
                 }
             }
         }
     }
+}
+/** A file that is not in Drive yet. */
+@Composable private fun Arriving(t: Transfer, show: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Show what is on its way", onClick = show).heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(44.dp), Alignment.Center) { FileIcon(fileType(t.name, false), 40.dp) }
+    Column(Modifier.weight(1f).padding(start = 14.dp)) { Text(t.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis); StateLine(t.mark, if (t.size > 0) formatSize(t.size) else "") }
+}
+@Composable private fun Offline() = Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(quietFill()).padding(horizontal = 16.dp, vertical = 12.dp).semantics(true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+    Sign(Glyph.cloud, 22.dp, MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("No connection. This is what you keep on this phone.", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
 }
 /** chosen: null while nothing is being chosen. */
 @Composable private fun Line(name: String, type: FileType, detail: String, model: DriveModel? = null, item: Item? = null, enabled: Boolean = true, tip: Boolean = false, compact: Boolean = false, chosen: Boolean? = null, onHold: (() -> Unit)? = null, onMore: () -> Unit, onOpen: () -> Unit) {
@@ -357,12 +378,14 @@ private fun noteOf(i: Item, found: Boolean, short: Boolean): String {
             picture?.let { Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(if (compact) 7.dp else 12.dp)), contentScale = ContentScale.Crop) }
                 ?: if (type == FileType.Folder) FolderIcon(item?.let { model?.looks?.get(it.id) } ?: FolderLook.NONE, size, name = name) else FileIcon(type, size - 4.dp)
         }
+        val badge = if (item != null && model != null && item.kind != Kind.Other) model.badge(item) else null
         if (compact) Row(Modifier.weight(1f).padding(start = 12.dp, end = if (enabled) 0.dp else 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text(detail.substringBefore("  ·  "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            if (badge != null) BadgeSign(badge, 17.dp, badge.label)
         } else Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (badge != null) StateLine(badge, detail) else if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (item?.starred == true) Box(Modifier.padding(start = 8.dp)) { Sign(Glyph.starred, 18.dp, MaterialTheme.colorScheme.primary, "Starred") }
         if (enabled && chosen == null) IconButton(onMore, if (tip && model != null) Modifier.tip(Tip.More, model::tipSeen) else Modifier) { Sign(Glyph.more, label = "Actions for $name") } else if (chosen != null) Spacer(Modifier.width(12.dp))
@@ -391,7 +414,10 @@ internal fun shortDate(time: Long): String {
         val folder = item.kind == Kind.Folder
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (folder) FolderIcon(model.looks[item.id] ?: FolderLook.NONE, 54.dp, name = item.name) else FileIcon(fileType(item.name, false), 50.dp)
-            Text(noteOf(item, true, false), Modifier.padding(start = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.padding(start = 14.dp)) {
+                StateLine(model.badge(item), "")
+                Text(noteOf(item, true, false), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (model.canExplain(item)) {
             GoreeSettingsAction("Share", { ask(Ask.Share(listOf(item))) }, icon = { Sign(Glyph.share) }, description = "Choose people who can open or change it.")
@@ -403,6 +429,10 @@ internal fun shortDate(time: Long): String {
             GoreeSettingsAction("Open with another app", { close(); model.open(item) }, icon = { Sign(Glyph.open) })
             GoreeSettingsAction("Save to phone", { close(); doors.save(item) }, icon = { Sign(Glyph.download) })
         }
+        val from = model.flow.rootOf(item)
+        if (model.isKept(item)) GoreeSettingsAction("Online only", { close(); model.onlineOnly(listOf(item)) }, icon = { Sign(Glyph.cloud) }, description = "Takes the copy off this phone. It stays in Drive.")
+        else if (from != null) GoreeSettingsAction("Kept with “${from.name}”", { close(); model.also(Tab.Syncing) }, icon = { Sign(Glyph.offline) }, description = "The whole folder is on this phone.")
+        else if (model.canKeep(item)) GoreeSettingsAction("Keep offline", { close(); model.keepOffline(listOf(item)) }, icon = { Sign(Glyph.offline) }, description = "Opens without a connection, and stays up to date.")
         if (model.canLook(item)) GoreeSettingsAction("Color and icon", { ask(Ask.Look(item)) }, icon = { Sign(Glyph.palette) })
         if (model.canStar(item)) GoreeSettingsAction(if (item.starred) "Remove star" else "Star", { close(); model.star(item) }, icon = { Sign(if (item.starred) Glyph.starred else Glyph.star) })
         if (model.canPin(item)) GoreeSettingsAction(if (model.pinned(item)) "Take off Home" else "Put on Home", { close(); model.pin(item) }, icon = { Sign(Glyph.home) })
@@ -475,9 +505,9 @@ internal fun shortDate(time: Long): String {
 }
 private fun percent(p: Progress) = if (p.total > 0) (p.done * 100 / p.total).toInt() else 0
 @Composable private fun TransferBar(model: DriveModel, show: () -> Unit) {
-    val list = model.transfers
+    val list = model.transfers.toList()
     if (list.isEmpty()) return
-    val open = list.filter { it.result.isEmpty() }
+    val open = list.filter { it.open }
     val now = open.firstOrNull { it.running }
     val failed = list.count { it.failed }
     val text = if (open.isEmpty()) (if (failed == 0) (if (list.size == 1) "${list[0].result}: ${list[0].name}" else "${list.size} files done") else "$failed of ${list.size} not finished")
@@ -488,24 +518,6 @@ private fun percent(p: Progress) = if (p.total > 0) (p.done * 100 / p.total).toI
         if (open.isEmpty()) IconButton({ model.clearTransfers() }) { Sign(Glyph.close, 20.dp, label = "Close the list of transfers") }
     }
 }
-@Composable private fun TransferSheet(model: DriveModel, close: () -> Unit) = GoreeExpressiveBottomSheet("Transfers", "Close", close) {
-    if (model.transfers.any { it.result.isEmpty() }) Text("Keep Drive open until everything is done.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    LazyColumn(contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        items(model.transfers) { t ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Sign(if (t.up) Glyph.upload else Glyph.download, 22.dp, if (t.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(t.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, fontWeight = FontWeight.Medium)
-                    val p = t.progress
-                    Text(t.result.ifEmpty { if (!t.running) "Waiting" else if (p.waiting) "No connection. Goes on by itself." else "${percent(p)} %" }, style = MaterialTheme.typography.bodySmall, color = if (t.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (t.running && t.result.isEmpty()) LinearProgressIndicator({ percent(p) / 100f }, Modifier.fillMaxWidth().padding(top = 6.dp))
-                }
-                if (t.result.isEmpty()) IconButton({ model.cancel(t) }) { Sign(Glyph.close, 20.dp, label = "Cancel ${t.name}") }
-            }
-        }
-    }
-}
-
 // Settings ------------------------------------------------------------------------------
 
 @Composable private fun Head(text: String) = Text(text, Modifier.padding(top = 20.dp, bottom = 6.dp).semantics { heading() }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -528,7 +540,7 @@ private fun percent(p: Progress) = if (p.total > 0) (p.done * 100 / p.total).toI
         Head("Account")
         GoreeSettingsAction("Setup guide", { close(); model.guideAt(1) }, icon = { Sign(Glyph.info) }, description = "Changes no file and no other setting.")
         GoreeSettingsAction("Show the tips again", { close(); model.tipsAgain() }, icon = { Sign(Glyph.star) })
-        GoreeSettingsAction("Sign out", { close(); model.signOut() }, icon = { Sign(Glyph.leave) }, description = "Copies that were opened are removed from this phone.")
+        GoreeSettingsAction("Sign out", { close(); model.signOut() }, icon = { Sign(Glyph.leave) }, description = "Everything from Drive is removed from this phone, also what is kept offline.")
         Text("GoreeCloud Drive ${BuildConfig.VERSION_NAME}", Modifier.padding(vertical = 20.dp).navigationBarsPadding(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

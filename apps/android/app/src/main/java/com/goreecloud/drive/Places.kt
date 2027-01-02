@@ -79,6 +79,8 @@ import java.time.format.DateTimeFormatter
             HorizontalDivider(color = scheme.outlineVariant)
             Entry(Glyph.users, "Shared", "What others share with you") { model.also(Tab.Shared) }
             HorizontalDivider(color = scheme.outlineVariant)
+            Entry(Glyph.sync, "Syncing", syncNote(model.flow)) { model.also(Tab.Syncing) }
+            HorizontalDivider(color = scheme.outlineVariant)
             Entry(Glyph.gear, "Settings", "Trash, screenshots, help and more", settings)
         }
     }
@@ -152,7 +154,10 @@ internal enum class MediaPart(val label: String) { Timeline("Timeline"), Photos(
     if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
 }
 @Composable private fun Shot(model: DriveModel, item: Item, pixels: Int, modifier: Modifier, menu: (Item) -> Unit) =
-    Box(modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClickLabel = "Show actions", onLongClick = { menu(item) }, role = Role.Button) { model.open(item) }.semantics { contentDescription = item.name }) { Preview(model, item, pixels, 44.dp) }
+    Box(modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClickLabel = "Show actions", onLongClick = { menu(item) }, role = Role.Button) { model.open(item) }.semantics { contentDescription = item.name }) {
+        Preview(model, item, pixels, 44.dp)
+        model.badge(item).let { if (it.state != State.Drive) BadgePuck(it, Modifier.align(Alignment.TopEnd).padding(6.dp), 24.dp) }
+    }
 /** A small picture, or the icon of the kind of file while there is none. */
 @Composable private fun Preview(model: DriveModel, item: Item, pixels: Int, icon: Dp, modifier: Modifier = Modifier) {
     val picture by produceState<ImageBitmap?>(null, item.id, item.modified) { value = if (hasPicture(item)) model.picture(item, pixels)?.asImageBitmap() else null }
@@ -186,7 +191,7 @@ private fun counted(items: List<Item>): String {
     Box(Modifier.size(50.dp).background(Color(0xFFCF3678), RoundedCornerShape(14.dp)), Alignment.Center) { Sign(Glyph.audio, 26.dp, Color.White) }
     Column(Modifier.weight(1f).padding(start = 14.dp)) {
         Text(item.name.substringBeforeLast('.'), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(listOfNotNull(item.path?.lastOrNull(), item.size?.let(::formatSize)).joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        StateLine(model.badge(item), listOfNotNull(item.path?.lastOrNull(), item.size?.let(::formatSize)).joinToString("  ·  "))
     }
     IconButton({ menu(item) }) { Sign(Glyph.more, label = "Actions for ${item.name}") }
 }
@@ -203,7 +208,10 @@ private fun counted(items: List<Item>): String {
         Box(Modifier.fillMaxWidth().then(if (large) Modifier.aspectRatio(1.6f) else Modifier.height(118.dp)).clip(shape).then(if (chosen == true) Modifier.border(3.dp, scheme.primary, shape) else Modifier)) {
             Preview(model, item, if (large) 960 else 400, if (large) 104.dp else 72.dp)
             if (chosen != null) Ring(chosen, Modifier.align(Alignment.TopStart).padding(9.dp))
-            if (item.starred) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(30.dp).background(scheme.surface, CircleShape), Alignment.Center) { Sign(Glyph.starred, 18.dp, scheme.primary, "Starred") }
+            Row(Modifier.align(Alignment.TopEnd).padding(9.dp), Arrangement.spacedBy(6.dp)) {
+                if (item.starred) Box(Modifier.size(30.dp).background(scheme.surface, CircleShape), Alignment.Center) { Sign(Glyph.starred, 18.dp, scheme.primary, "Starred") }
+                if (item.kind != Kind.Other) BadgePuck(model.badge(item))
+            }
         }
         Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -224,7 +232,7 @@ internal class Deed(val glyph: ImageVector, val label: String, val act: () -> Un
 @Composable internal fun DeedBar(deeds: List<Deed>, modifier: Modifier) = Surface(modifier.widthIn(max = 560.dp).fillMaxWidth(), RoundedCornerShape(34.dp), MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
     Row(Modifier.heightIn(min = 84.dp).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         for (d in deeds) Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = d.act).heightIn(min = 60.dp).padding(vertical = 7.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Sign(d.glyph, 25.dp); Text(d.label, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, autoSize = TextAutoSize.StepBased(10.sp, 13.sp))
+            Sign(d.glyph, 25.dp); Text(d.label, Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp), style = MaterialTheme.typography.labelMedium, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 12.5.sp))
         }
     }
 }
