@@ -14,6 +14,8 @@ const enc=encodeURIComponent;
 // A browser drops open requests when the device changes networks. Reading is safe to
 // repeat, so the result is looked up this many times. A change is never sent again.
 const READS=3;
+// So many things leave the trash at the same time.
+const AT_ONCE=6;
 
 // Existing names may be older than this client's rules for new ones, but a path
 // must still be a plain list of names.
@@ -224,21 +226,27 @@ export function createManager({origin,request,list,parse=parseTrash,readDelay=10
       const result=await report(items,sent,async()=>entries=await this.listTrash(space,signal),(l,item)=>!l.some(e=>e.key===item.key));
       return {...result,entries};
     },
-    // Deletes the given items of the last listing for good, one by one. The request
-    // that empties the whole trash is not used: it would also take items which
-    // arrived after the person looked. Repeating a deletion is safe.
+    // Deletes the given items of the last listing for good, each with its own request.
+    // The request that empties the whole trash is not used: it would also take items
+    // which arrived after the person looked. Repeating a deletion is safe. The first one
+    // goes alone, because what it is refused the others are refused as well; then several
+    // go at once. After a problem nothing new is begun, but what is under way is awaited.
     async purge(space,keys,signal,onProgress=()=>{}){
       if(trash?.space!==space||!keys.length||keys.some(key=>!trash.entries.has(key)))fail("denied","Open the trash of this space first.");
-      let problem="",done=0;
-      for(const key of keys){
+      const waiting=[...keys];let problem="",ended=null,done=0;
+      const next=async()=>{
+        const key=waiting.shift();
         try{
           for(let n=1;!await change("DELETE","/dav/spaces/trash-bin/"+enc(space)+"/"+enc(key),{},signal,true);n++){
             if(n===READS)uncertain();
             await new Promise(resolve=>setTimeout(resolve,readDelay));
           }
-        }catch(error){if(error.code==="session")throw error;problem=error.message;break;}
-        onProgress(Object.freeze({done:++done,total:keys.length}));
-      }
+        }catch(error){if(error.code==="session")ended??=error;problem||=error.message;return;}
+        onProgress(Object.freeze({done:++done,total:keys.length,key}));
+      };
+      await next();
+      await Promise.all(Array.from({length:AT_ONCE},async()=>{while(waiting.length&&!problem)await next();}));
+      if(ended)throw ended;
       const entries=await confirm(true,()=>this.listTrash(space,signal),()=>true);
       const left=keys.filter(key=>entries.some(e=>e.key===key)).length;
       return {entries,deleted:keys.length-left,left,problem:left?problem||"The server kept them.":""};

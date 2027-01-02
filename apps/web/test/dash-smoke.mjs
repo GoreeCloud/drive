@@ -13,7 +13,7 @@ const tree=new Map([[S,[D("car","Car",400,31e7),D("fam","Family",5,124e8),D("gar
  [S+"!hou",[D("kit","Kitchen renovation",2,9e8),F("pla","Floor plan.pdf",1,42e5),F("oak","Oak and sage.jpg",200,31e5)]]]);
 const where=id=>[...tree].find(([,l])=>l.some(r=>r.id===id))?.[0],item=id=>[...tree.values()].flat().find(r=>r.id===id);
 const looks=new Map([["car","slate car"],["fam","pink heart"],["gar","green leaf"],["hou","green home"],["rec","red food"],["sch","blue school"],["tri","violet plane"]].map(([k,v])=>[S+"!"+k,v]));
-let refuse=false,own=null,happened=null,counted=null,waits=0,usage="";let holdCounts=false,heldUsage=false,heldCount=false,slowList=0;let pins=["hou","fam","sch","tri","rec","gar"].map(k=>S+"!"+k).join(" ");
+let refuse=false,own=null,happened=null,counted=null,waits=0,usage="";let holdCounts=false,heldUsage=false,heldCount=false,slowTrash=0,slowList=0;let pins=["hou","fam","sch","tri","rec","gar"].map(k=>S+"!"+k).join(" ");
 const trash=[["k1","Tile samples",true,3,"House/Kitchen renovation"],["k2","Blurry.jpg",false,80,"Trips"],["k3","Letter draft.docx",false,170,""],["k4","Budget old.xlsx",false,601,"House"]];
 const parent=r=>{const p=where(r.id);return {driveId:S,id:p,path:p===S?"/":"/"+item(p).name};};
 const calls=[];
@@ -40,7 +40,7 @@ const server=createServer((req,res)=>{
     if(req.method==="GET"&&path.startsWith("/dav/spaces/")){const r=item(path.split("/").at(-1));res.writeHead(200,{"Content-Type":"application/octet-stream","OC-FileId":r.id});res.end(Buffer.alloc(r.size,97));return;}
     if(path.includes("/trash-bin/")){
       if(req.method==="PROPFIND"){xml('<d:response><d:href>/dav/spaces/trash-bin/'+S+'/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>'+trash.map(([k,n,dir,h,p])=>'<d:response><d:href>/dav/spaces/trash-bin/'+S+"/"+k+(dir?"/":"")+'</d:href><d:propstat><d:prop><oc:trashbin-original-filename>'+n+'</oc:trashbin-original-filename><oc:trashbin-original-location>'+(p?p+"/":"")+n+'</oc:trashbin-original-location><oc:trashbin-delete-timestamp>'+Math.round(Date.now()/1000-h*3600)+'</oc:trashbin-delete-timestamp><d:getcontentlength>'+(dir?0:41000)+'</d:getcontentlength><d:resourcetype>'+(dir?"<d:collection/>":"")+'</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').join(""));return;}
-      const at=trash.findIndex(t=>path.split("/")[5]===t[0]);if(at>=0)trash.splice(at,1);res.writeHead(req.method==="DELETE"?204:201);res.end();return;
+      setTimeout(()=>{const at=trash.findIndex(t=>path.split("/")[5]===t[0]);if(at>=0)trash.splice(at,1);res.writeHead(req.method==="DELETE"?204:201);res.end();},slowTrash);return;
     }
     if(req.method==="PROPPATCH"&&refuse){res.writeHead(403);res.end();return;}
     if(req.method==="PROPPATCH"&&body.includes("g:usage")){usage=/<g:usage>([^<]*)</.exec(body)[1];xml("<d:response><d:href>/x</d:href></d:response>");return;}
@@ -114,6 +114,12 @@ try{
   await press(inBin("Delete forever: Blurry.jpg"));await until("the question",`document.getElementById("trash-confirm").open&&${text("trash-question")}==="Delete “Blurry.jpg” forever?"`);await click("trash-keep");await delay(300);assert.equal(trash.length,3);await press(inBin("Delete forever: Blurry.jpg"));await click("trash-purge");await until("gone",`${text("graph-status")}==="Deleted forever: Blurry.jpg"&&(${bin}).length===2`);
   await press('document.querySelector("#settings-tools button")');await until("choosing",'document.querySelectorAll("#trash-entries [role=checkbox]").length===2');await press('document.querySelector("#trash-entries [role=checkbox]")');await sees("one",'[document.querySelector(".drive-bin__bar p").textContent,document.querySelector("#trash-entries [aria-checked=true] .drive-name").textContent]',["1 selected","Tile samples"]);await shot("trash-several");await key("Escape");await until("not any more",'!document.querySelector(".drive-bin__bar")');
   await click("trash-all");await sees("all",text("trash-question"),"Delete all 2 items listed here forever?");await click("trash-purge");await until("empty",`document.querySelector(".drive-bin .drive-empty")!==null&&${text("graph-status")}==="2 items deleted forever."`);assert.equal(trash.length,0);await delay(200);
+  // Much is deleted from a slow server: the lines go one after the other, also for whoever leaves the page and comes back
+  trash.push(...Array.from({length:90},(_,i)=>["many"+i,"Old picture "+i+".jpg",false,i+1,"Trips"]));slowTrash=250;
+  await press('document.getElementById("settings-go-profile")');await press('document.getElementById("settings-go-trash")');await until("many",`(${bin}).length===90`);await click("trash-all");await click("trash-purge");
+  await c.until("lines go",`(${bin}).length<80&&(${bin}).length>20&&${text("trash-count")}.startsWith((${bin}).length+" items")&&/^Deleting \\d+ of 90…$/.test(${text("graph-status")})`);assert.ok(trash.length>0);await shot("dash-trash-going");
+  await press('document.getElementById("settings-go-profile")');await delay(300);await press('document.getElementById("settings-go-trash")');await sees("still going",`[(${bin}).length<80&&(${bin}).length>0,[...document.querySelectorAll(".drive-bin button,#settings-tools button")].every(b=>b.disabled)]`,[true,true]);
+  await until("empty again",`document.querySelector(".drive-bin .drive-empty")!==null&&${text("graph-status")}==="90 items deleted forever."`);assert.equal(trash.length,0);slowTrash=0;await delay(200);
   // The folder behind can be used again right away
   await click("settings-open");await until("the files",`!${shown("settings")}&&(${names}).length===11`);await until("ready",'!document.getElementById("new-button").hidden');await menu("Family","rename");await until("a change is possible",'document.getElementById("rename-dialog").open');await key("Escape");await delay(300);
 

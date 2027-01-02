@@ -452,9 +452,24 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         if (item.starred) "Star removed: ${item.name}" else "Starred: ${item.name}"
     }
     fun restore(entry: Trashed) = launchWork("Restoring…") { c -> io { c.restore(home!!.id, entry) }; reload(); "Restored: ${entry.name}" }
-    fun purge(entries: List<Trashed>) = launchWork("Deleting…") { c ->
-        for (e in entries) io { c.purge(home!!.id, e) }
-        reload(); if (entries.size == 1) "Deleted forever: ${entries[0].name}" else "${entries.size} items deleted forever."
+    fun purge(entries: List<Trashed>) = launchWork("Deleting…", entries.size > 1) { c ->
+        val space = home!!.id
+        var gone = 0
+        val said = { "$gone of ${entries.size} deleted forever." }
+        try {
+            // Each line goes as soon as the server has answered, so that much work never looks like none.
+            val problem = forMany(entries, { io { c.purge(space, it) } }) { e ->
+                gone++
+                if (client === c) { trash = trash.filter { it.key != e.key }; if (entries.size > 1 && canStop) working = "Deleting $gone of ${entries.size}…" }
+            }
+            if (problem?.code == "session") throw problem
+            reload()
+            if (problem != null) throw DriveFailure("incomplete", if (entries.size == 1) problem.message.orEmpty() else said() + " " + problem.message)
+        } catch (e: CancellationException) {
+            if (client === c) { reload(); message = "Stopped. " + said() to false }
+            throw e
+        }
+        if (entries.size == 1) "Deleted forever: ${entries[0].name}" else "${entries.size} items deleted forever."
     }
 
     // Transfers -------------------------------------------------------------------------
