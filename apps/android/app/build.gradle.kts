@@ -14,8 +14,8 @@ android {
         applicationId = "com.goreecloud.drive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.4.1-dev"
+        versionCode = 7
+        versionName = "0.5.0-dev"
         buildConfigField("String", "DEFAULT_SERVER", "\"$driveServer\"")
     }
     buildFeatures { compose = true; buildConfig = true }

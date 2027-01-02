@@ -31,12 +31,18 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 internal enum class Tab(val label: String, val empty: String, val hint: String) {
+    Dashboard("Dashboard", "Nothing here yet", "Files you open or change show up here. Use New to add the first ones."),
     Files("My files", "This folder is empty", "Use New to add files or a folder."),
     Recent("Recent", "No files yet", "Files you add or change show up here a moment later."),
     Starred("Starred", "Nothing is starred yet", "Choose Star in the menu of a file or folder."),
     Shared("Shared", "Nobody shares anything with you yet", "What others share with you appears here."),
+    /** Not in the bar: it is opened from the settings and lies over the place before. */
     Trash("Trash", "The trash is empty", "")
 }
+/** What the app opens with. */
+private val START = Place(Tab.Dashboard)
+/** cards: what was opened or changed last. pins: null while they could not be read. */
+internal data class Dash(val cards: List<Card>, val pins: List<Item>?, val lately: List<Item>)
 internal data class Step(val id: String, val name: String)
 /** Where somebody is. Without a space it is the list of the tab itself. */
 internal data class Place(val tab: Tab, val space: Space? = null, val trail: List<Step> = emptyList())
@@ -64,7 +70,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     var signingIn by mutableStateOf(false); private set
     var person by mutableStateOf(""); private set
     var home by mutableStateOf<Space?>(null); private set
-    var places by mutableStateOf(listOf(Place(Tab.Files))); private set
+    var places by mutableStateOf(listOf(START)); private set
     val place get() = places.last()
     var items by mutableStateOf<List<Item>>(emptyList()); private set
     var trash by mutableStateOf<List<Trashed>>(emptyList()); private set
@@ -75,7 +81,17 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     /** A change is under way; the text says which. */
     var working by mutableStateOf(""); private set
     var message by mutableStateOf<Pair<String, Boolean>?>(null)
-    var order by mutableStateOf(choices.order); private set
+    /** How the open list is ordered. onlyHere: this folder has an order of its own. */
+    var sorting by mutableStateOf(choices.sorting); private set
+    var onlyHere by mutableStateOf(false); private set
+    var show by mutableStateOf(Show.All)
+    /** Colors and signs of folders, as far as they are known. */
+    var looks by mutableStateOf<Map<String, FolderLook>>(emptyMap()); private set
+    var dash by mutableStateOf<Dash?>(null); private set
+    /** The folders at the top of My files, for choosing what is pinned. */
+    var topFolders by mutableStateOf<List<Item>?>(null); private set
+    var trashDays by mutableStateOf<Int?>(null); private set
+    private var looking: Job? = null
     var found by mutableStateOf<Pair<List<Item>, Boolean>?>(null); private set
     var moving by mutableStateOf<Item?>(null)
     val transfers = mutableStateListOf<Transfer>()
@@ -165,7 +181,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     private fun enter(provider: Provider?, account: Account) {
         val t = Tokens(signIn, provider, account, { outside.vault.keep(it) })
         tokens = t; client = DriveClient(URI(account.origin), outside.http, t); person = account.name
-        places = listOf(Place(Tab.Files)); phase = Phase.SignedIn; reload()
+        places = listOf(START); phase = Phase.SignedIn; reload()
     }
     /** The person's own choice also ends the session at the provider. */
     fun signOut() = leave("You are signed out.", true)
@@ -176,14 +192,21 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
             val done = io { val wipe = { outside.vault.keep(null as Account?) }; if (ended == null) { wipe(); true } else if (chosen) ended.revoke(wipe) else { ended.forget(wipe); true } }
             if (!done && phase == Phase.SignedOut && signInText == why) signInText = "You are signed out on this phone. Drive was not reachable, so the session ends on the server by itself later."
         }
-        items = emptyList(); trash = emptyList(); spaces = emptyList(); home = null; places = listOf(Place(Tab.Files)); found = null; moving = null; opened = null; closeDetails()
+        items = emptyList(); trash = emptyList(); spaces = emptyList(); home = null; places = listOf(START); found = null; looking?.cancel(); looks = emptyMap(); dash = null; topFolders = null; choices.forget(); show = Show.All; moving = null; opened = null; closeDetails()
         message = null; working = ""; loading = false; ready = false; problem = ""; person = ""
         pictures.evictAll(); clearCopies(); signInText = why; phase = Phase.SignedOut
     }
 
     // Reading ---------------------------------------------------------------------------
 
-    private fun show(next: List<Place>) { closeDetails(); places = next; items = emptyList(); trash = emptyList(); ready = false; found = null; reload() }
+    private fun show(next: List<Place>) {
+        closeDetails(); places = next; items = emptyList(); trash = emptyList(); found = null; show = Show.All
+        // The dashboard shows what it had, while it is read again.
+        ready = next.last() == START && dash != null
+        val own = next.last().trail.lastOrNull()?.let { choices.sortingOf(it.id) }; onlyHere = own != null; sorting = own ?: choices.sorting
+        reload()
+    }
+    fun openTrash() { if (place.tab != Tab.Trash) { moving = null; show(places + Place(Tab.Trash)) } }
     fun select(tab: Tab) { moving?.let { if (tab != Tab.Files) moving = null }; show(listOf(Place(tab))) }
     fun enter(item: Item, fromSearch: Boolean = false) {
         val here = place
@@ -211,25 +234,83 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     fun back(): Boolean {
         if (found != null) { found = null; return true }
         if (places.size > 1) { show(places.dropLast(1)); return true }
-        if (place.tab != Tab.Files) { select(Tab.Files); return true }
+        if (place.tab != START.tab) { select(START.tab); return true }
         return false
     }
-    fun arrangeBy(next: Order) { order = next; choices.order = next; items = arrange(items, next) }
+    private fun arranged(list: List<Item>) = if (place.tab == Tab.Recent && place.space == null) list else arrange(list, sorting, looks, if (sorting.order == Order.Opened) choices.opened else emptyMap())
+    val canSort: Boolean get() = place.space != null || place.tab == Tab.Starred || place.tab == Tab.Shared
+    /** What is open now, with the part that is not wanted left out. */
+    val shown: List<Item> get() = (found?.first ?: items).let { l -> if (show == Show.All) l else l.filter(show::fits) }
+    fun sortBy(next: Sorting, only: Boolean = onlyHere) {
+        val folder = place.takeIf { it.space != null }?.trail?.last()?.id
+        if (folder != null && only) choices.sortOnly(folder, next) else { if (folder != null) choices.sortOnly(folder, null); choices.sorting = next }
+        sorting = next; onlyHere = only && folder != null; items = arranged(items); found = found?.let { arranged(it.first) to it.second }
+    }
+    /** Read after the list, so that nobody waits for it. */
+    private fun readLooks(c: DriveClient, here: Place, list: List<Item>) {
+        looking?.cancel()
+        val folders = list.filter { it.kind == Kind.Folder }; if (folders.isEmpty()) return
+        looking = viewModelScope.launch {
+            try {
+                val seen = io { if (here.space != null) c.looks(here.space.id, here.trail.last().id) else folders.take(60).associate { f -> f.id to try { c.look(f.id) } catch (e: DriveFailure) { if (e.code == "session") throw e; FolderLook.NONE } } }
+                looks = looks + seen
+                if (sorting.order == Order.Color && place == here) items = arranged(items)
+            } catch (e: DriveFailure) { if (e.code == "session") leave(e.message.orEmpty()) }
+        }
+    }
+    private fun readDash(c: DriveClient, own: Space): Pair<Dash, Map<String, FolderLook>> {
+        fun <T> orNull(run: () -> T): T? = try { run() } catch (e: DriveFailure) { if (e.code == "session") throw e; null }
+        val recent = c.recent(spaces); val opened = choices.opened
+        // What was opened but not changed lately is not in the list of the server.
+        val before = opened.entries.sortedByDescending { it.value }.take(6).map { it.key }.filter { id -> recent.none { it.id == id } && spaces.any { id.startsWith(it.id + "!") } }.mapNotNull { orNull { c.one(it) } }
+        val pins = orNull { c.pins(own.id).mapNotNull { orNull { c.one(it) } }.filter { it.kind == Kind.Folder } }
+        val seen = pins.orEmpty().associate { it.id to (orNull { c.look(it.id) } ?: FolderLook.NONE) }
+        val cards = pickUp(recent + before, opened); val there = cards.map { it.item.id }.toSet()
+        return Dash(cards, pins, recent.filter { it.id !in there }.take(5)) to seen
+    }
+    fun openPins() {
+        val c = client ?: return; val own = home ?: return; topFolders = null
+        viewModelScope.launch {
+            try {
+                val list = io { c.children(own.id, own.root) }.filter { it.kind == Kind.Folder }; val seen = io { c.looks(own.id, own.root) }; looks = looks + seen
+                // A pinned folder further down stays in the list, so that it can be taken off.
+                topFolders = arrange(list, Sorting()) + dash?.pins.orEmpty().filter { p -> list.none { it.id == p.id } }
+            } catch (e: DriveFailure) { if (e.code == "session") leave(e.message.orEmpty()) else topFolders = emptyList() }
+        }
+    }
+    fun savePins(ids: List<String>) = launchWork("Saving…") { c -> io { c.setPins(home!!.id, ids) }; reload(); "Saved: your pinned folders" }
+    fun canPin(item: Item) = item.kind == Kind.Folder && home?.let { it.personal && item.space == it.id } == true
+    fun pinned(item: Item) = dash?.pins?.any { it.id == item.id } == true
+    fun pin(item: Item) = launchWork("Saving…") { c ->
+        // What the server keeps counts, not what this phone saw last.
+        val on = io { val now = c.pins(home!!.id); val add = item.id !in now; c.setPins(home!!.id, if (add) now + item.id else now - item.id); add }
+        dash = dash?.let { d -> d.copy(pins = if (on) d.pins.orEmpty().filter { it.id != item.id } + item else d.pins?.filter { it.id != item.id }) }
+        if (place.tab == Tab.Dashboard && place.space == null) reload()
+        if (on) "On your dashboard: ${item.name}" else "Off your dashboard: ${item.name}"
+    }
+    fun canLook(item: Item) = canChange(item) && item.kind == Kind.Folder
+    fun setLook(item: Item, look: FolderLook) {
+        if ((looks[item.id] ?: FolderLook.NONE) == look) return
+        launchWork("Saving the look…") { c -> io { c.setLook(item, look) }; looks = looks + (item.id to look); if (sorting.order == Order.Color) items = arranged(items); "Saved: the look of ${item.name}" }
+    }
     fun reload() {
         val c = client ?: return
         reading?.cancel(); loading = true; problem = ""
         val wanted = place
         reading = viewModelScope.launch {
             try {
-                if (home == null || wanted.tab == Tab.Files && wanted.space == null) {
+                if (home == null || (wanted.tab == Tab.Files || wanted.tab == Tab.Dashboard) && wanted.space == null) {
                     spaces = io { c.spaces() }
                     home = spaces.find { it.personal } ?: spaces.firstOrNull() ?: fail("denied", "This account has no space in Drive.")
                 }
                 val start = home!!
                 val here = if (wanted.tab == Tab.Files && wanted.space == null) Place(Tab.Files, start, listOf(Step(start.root, rootName(start)))) else wanted
-                if (here != wanted) places = places.dropLast(1) + here
-                if (here.tab == Tab.Trash) trash = io { c.trash(start.id) }
-                else {
+                if (here != wanted) { places = places.dropLast(1) + here; choices.sortingOf(start.root)?.let { onlyHere = true; sorting = it } }
+                if (here.tab == Tab.Trash) { trash = io { c.trash(start.id) }; if (trashDays == null) trashDays = io { c.trashDays() } }
+                else if (here == START) {
+                    val (now, seen) = io { readDash(c, start) }
+                    looks = looks + seen; dash = now; items = (now.cards.map { it.item } + now.lately + now.pins.orEmpty()).distinctBy { it.id }
+                } else {
                     val list = io {
                         when {
                             here.space != null -> c.children(here.space.id, here.trail.last().id)
@@ -238,7 +319,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
                             else -> c.received().also { l -> sharedSpaces = l.associate { it.first.id to it.second } }.map { it.first }
                         }
                     }
-                    items = if (here.tab == Tab.Recent && here.space == null) list else arrange(list, order)
+                    items = arranged(list); readLooks(c, here, list)
                 }
                 ready = true; readAt = System.currentTimeMillis()
                 // What was changed is shown as it is now. What went away takes its page along.
@@ -251,11 +332,12 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun search(text: String) {
-        val here = place; val space = here.space ?: return
+        // Where no folder is open, everything in My files is searched.
+        val here = place; val space = here.space ?: home ?: return
         if (text.isBlank()) return
         launchWork("Searching…", true) { c ->
-            val result = io { c.search(space.id, here.trail.last().id, text) }
-            if (place == here) found = arrange(result.first, order) to result.second
+            val result = io { c.search(space.id, here.trail.lastOrNull()?.id ?: space.root, text) }
+            if (place == here) { show = Show.All; found = arrange(result.first, sorting, looks) to result.second }
             null
         }
     }
@@ -277,7 +359,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     fun canListVersions(item: Item) = own(item) && item.kind == Kind.File && !versionsHidden
     fun whereIs(item: Item): List<String>? = when {
         item.by != null -> null
-        found != null -> place.trail.map { it.name } + item.path.orEmpty()
+        found != null -> place.trail.map { it.name }.ifEmpty { listOf("My files") } + item.path.orEmpty()
         place.space != null -> place.trail.map { it.name }
         else -> spaces.find { it.id == item.space }?.let { listOf(rootName(it)) + item.path.orEmpty() }
     }
@@ -345,13 +427,15 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
             } finally { working = ""; canStop = false }
         }
     }
-    private fun folder(): Pair<String, String>? = place.let { p -> p.space?.let { it.id to p.trail.last().id } }
+    /** On the dashboard, what is new goes to the top of My files. */
+    private val atStart get() = place == START
+    private fun folder(): Pair<String, String>? = place.let { p -> p.space?.let { it.id to p.trail.last().id } ?: home?.takeIf { atStart }?.let { it.id to it.root } }
     /** A share says whether it may be changed; the server decides anyway. */
-    val canAdd: Boolean get() = place.space?.edit == true
+    val canAdd: Boolean get() = place.space?.edit == true || atStart && home != null
     fun canChange(item: Item): Boolean = place.space != null && canAdd && found == null && item.kind != Kind.Other
     fun canStar(item: Item): Boolean = place.space?.received != true && place.tab != Tab.Shared && item.kind != Kind.Other
 
-    fun createFolder(name: String) = folder()?.let { (space, parent) -> launchWork("Creating the folder…") { c -> val made = io { c.createFolder(space, parent, name) }; reload(); "Folder created: ${made.name}" } }
+    fun createFolder(name: String) = folder()?.let { (space, parent) -> launchWork("Creating the folder…") { c -> val made = io { c.createFolder(space, parent, name) }; reload(); (if (atStart) "Folder created in My files: " else "Folder created: ") + made.name } }
     fun rename(item: Item, name: String) = folder()?.let { (_, parent) -> launchWork("Renaming…") { c -> io { c.place(item, parent, name) }; reload(); "Renamed: ${name.trim()}" } }
     fun remove(item: Item) = folder()?.let { (_, parent) -> launchWork("Moving to the trash…") { c -> io { c.remove(item, parent) }; reload()
         if (place.space?.received == true) "Moved to the trash of ${place.space?.name}: ${item.name}" else "Moved to the trash: ${item.name}" } }
@@ -433,7 +517,7 @@ internal class DriveModel(app: Application) : AndroidViewModel(app) {
     fun open(item: Item) {
         val app = getApplication<Application>()
         val file = File(File(copies(), Integer.toHexString((item.id + item.modified).hashCode())), localName(item.name))
-        fun ready() { opened = Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(app, app.packageName + ".files", file), mime(item)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
+        fun ready() { choices.openedNow(item.id); opened = Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(app, app.packageName + ".files", file), mime(item)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
         if (file.length() == item.size && file.exists()) { ready(); return }
         launchWork("Opening ${item.name}…", true) { c ->
             io {

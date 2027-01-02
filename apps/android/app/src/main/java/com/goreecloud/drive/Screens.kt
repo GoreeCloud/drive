@@ -3,6 +3,8 @@ package com.goreecloud.drive
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -35,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -116,23 +120,29 @@ private sealed interface Ask {
     data object Transfers : Ask
     data object Account : Ask
     data object Report : Ask
+    data object Sort : Ask
+    data object Filter : Ask
+    data object Pins : Ask
+    data class Look(val item: Item) : Ask
 }
 @Composable private fun Files(model: DriveModel, doors: Doors) {
     var ask by remember { mutableStateOf<Ask?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val place = model.place
     LaunchedEffect(place) { searching = false }
-    val tabs = remember { Tab.entries.map { t -> GoreeDestination(t.name, t.label) { Sign(when (t) { Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }) } } }
+    val tabs = remember { (Tab.entries - Tab.Trash).map { t -> GoreeDestination(t.name, t.label) { Sign(when (t) { Tab.Dashboard -> Glyph.dashboard; Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }) } } }
+    BackHandler(searching && model.found == null) { searching = false }
     // The bar keeps its place at the bottom. Without this it would ride up and down on the keyboard.
     val places = remember { TipPlaces() }
     CompositionLocalProvider(LocalTips provides places) {
-    GoreeAdaptiveNavigation(tabs, place.tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null || model.guide <= GUIDE_STEPS) Modifier.clearAndSetSemantics { } else Modifier)) {
+    // The trash belongs to no entry of the bar: the one it was opened from stays marked.
+    GoreeEdgeToEdgeNavigation(tabs, (model.places.lastOrNull { it.tab != Tab.Trash } ?: place).tab.name, { model.select(Tab.valueOf(it)) }, Modifier.consumeWindowInsets(WindowInsets.ime).then(if (model.details != null || model.guide <= GUIDE_STEPS) Modifier.clearAndSetSemantics { } else Modifier)) { bars ->
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                Top(model, searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
-                Listing(model) { ask = it }
+            Column(Modifier.fillMaxSize().semantics { paneTitle = place.tab.label }) {
+                Top(model, bars.calculateTopPadding(), searching, { searching = it; if (!it) model.closeSearch() }) { ask = it }
+                Listing(model, bars.calculateBottomPadding()) { ask = it }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.End) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bars.calculateBottomPadding()).padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.End) {
                 val moving = model.moving
                 if (moving == null && !searching && model.canAdd && model.found == null && model.ready && place.tab != Tab.Trash)
                     ExtendedFloatingActionButton(onClick = { ask = Ask.New }, modifier = Modifier.tip(Tip.New, model::tipSeen), icon = { Sign(Glyph.plus, label = "New: add files or a folder") }, text = { Text("New", fontWeight = FontWeight.SemiBold) })
@@ -164,56 +174,63 @@ private sealed interface Ask {
         Ask.Transfers -> TransferSheet(model, close)
         Ask.Account -> AccountSheet(model, doors, close) { ask = it }
         Ask.Report -> ReportSheet(doors, close)
+        Ask.Sort -> SortSheet(model, close)
+        Ask.Filter -> FilterSheet(model, close)
+        Ask.Pins -> PinsSheet(model, close)
+        is Ask.Look -> LookSheet(a.item, model.looks[a.item.id] ?: FolderLook.NONE, close) { close(); model.setLook(a.item, it) }
     }
     Tips(model, places, calm = ask == null && !searching && model.moving == null && model.working.isEmpty() && model.message == null && model.guide > GUIDE_STEPS && model.ready)
     if (model.guide <= GUIDE_STEPS) Guide(model, doors)
     }
 }
-@Composable private fun Top(model: DriveModel, searching: Boolean, search: (Boolean) -> Unit, ask: (Ask) -> Unit) {
+@Composable private fun Top(model: DriveModel, above: androidx.compose.ui.unit.Dp, searching: Boolean, search: (Boolean) -> Unit, ask: (Ask) -> Unit) {
     val place = model.place
-    val inside = model.places.size > 1
-    var menu by remember { mutableStateOf(false) }
-    if (searching) {
-        var text by rememberSaveable { mutableStateOf("") }
-        val focus = remember { FocusRequester() }
-        val focused = LocalFocusManager.current
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        // The keyboard would cover half of what was found.
-        val find = { if (text.isNotBlank()) { focused.clearFocus(); model.search(text) } }
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ search(false) }) { Sign(Glyph.back, label = "Close search") }
-            TextField(text, { text = it.take(200) }, Modifier.weight(1f).focusRequester(focus), singleLine = true, shape = RoundedCornerShape(50),
-                placeholder = { Text("Search in " + (place.trail.lastOrNull()?.name ?: place.tab.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                colors = TextFieldDefaults.colors(focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
-                trailingIcon = { IconButton(find, enabled = text.isNotBlank()) { Sign(Glyph.search, label = "Search") } },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }))
-        }
-        return
-    }
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (inside) 4.dp else 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (inside) IconButton({ model.back() }) { Sign(Glyph.back, label = "Back") }
-        Column(Modifier.weight(1f)) {
-            Text(if (place.trail.size > 1 || place.tab == Tab.Shared && place.space != null) place.trail.last().name else place.tab.label, Modifier.semantics { heading() }.testTag("title"),
-                style = if (inside) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (place.trail.size > 1) Text(place.trail.dropLast(1).joinToString(" / ") { it.name }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-        }
-        if (place.space != null && model.ready) IconButton({ search(true) }) { Sign(Glyph.search, label = "Search") }
-        if (place.tab == Tab.Trash) { if (model.trash.isNotEmpty()) TextButton({ ask(Ask.Purge(model.trash)) }) { Text("Empty trash") } }
-        else if (place.tab != Tab.Recent || place.space != null) Box {
-            IconButton({ menu = true }) { Sign(Glyph.sort, label = "Sort by") }
-            GoreeExpressiveMenu(menu, Order.entries.map { o -> GoreeMenuAction(o.name, o.label, icon = { if (o == model.order) Sign(Glyph.check, label = "Selected") else Spacer(Modifier.size(24.dp)) }) },
-                { menu = false }, { menu = false; model.arrangeBy(Order.valueOf(it)) })
-        }
-        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = { ask(Ask.Account) }).semantics { contentDescription = "Account and settings" }, Alignment.Center) {
-            Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), Alignment.Center) {
+    val scheme = MaterialTheme.colorScheme
+    val clear = androidx.compose.ui.graphics.Color.Transparent
+    var text by rememberSaveable(place.trail.lastOrNull()?.id, place.tab) { mutableStateOf("") }
+    val focused = LocalFocusManager.current
+    LaunchedEffect(searching) { if (!searching) { text = ""; focused.clearFocus() } }
+    // The keyboard would cover half of what was found.
+    val find = { if (text.isNotBlank()) { focused.clearFocus(); model.search(text) } }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)).background(scheme.primaryContainer.copy(alpha = .5f)).padding(top = above).padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val pill = RoundedCornerShape(28.dp)
+        TextField(text, { text = it.take(200) }, Modifier.weight(1f).clip(pill).border(1.dp, scheme.outlineVariant, pill).onFocusChanged { if (it.isFocused) search(true) }.testTag("search"), singleLine = true, shape = pill, enabled = model.ready || searching,
+            placeholder = { Text(if (place.trail.size > 1) "Search in ${place.trail.last().name}" else "Search in Drive", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            colors = TextFieldDefaults.colors(focusedContainerColor = scheme.surface, unfocusedContainerColor = scheme.surface, disabledContainerColor = scheme.surface, focusedIndicatorColor = clear, unfocusedIndicatorColor = clear, disabledIndicatorColor = clear),
+            leadingIcon = { if (searching) IconButton({ search(false) }) { Sign(Glyph.back, label = "Close search") } else Sign(Glyph.search, 22.dp, scheme.onSurfaceVariant) },
+            trailingIcon = {
+                Row {
+                    if (searching && model.found == null) IconButton(find, enabled = text.isNotBlank()) { Sign(Glyph.search, label = "Search") }
+                    else if (place.tab != Tab.Trash && (place.tab != Tab.Dashboard || place.space != null || model.found != null)) {
+                        if (model.canSort || model.found != null) IconButton({ ask(Ask.Sort) }) { Sign(Glyph.sort, 22.dp, label = "Sort by: ${model.sorting.order.label}") }
+                        IconButton({ ask(Ask.Filter) }) { Sign(Glyph.filter, 22.dp, if (model.show == Show.All) LocalContentColor.current else scheme.primary, "Show: ${model.show.label}") }
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(52.dp).clip(CircleShape).clickable(role = Role.Button, onClick = { ask(Ask.Account) }).semantics { contentDescription = "Account and settings" }, Alignment.Center) {
+            Box(Modifier.size(46.dp).background(scheme.primary, CircleShape), Alignment.Center) {
                 val letter = model.person.trim().take(1).uppercase()
-                if (letter.isEmpty()) Sign(Glyph.user, 20.dp, MaterialTheme.colorScheme.onPrimaryContainer) else Text(letter, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                if (letter.isEmpty()) Sign(Glyph.user, 22.dp, scheme.onPrimary) else Text(letter, color = scheme.onPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
         }
     }
+    if (model.places.size > 1) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 4.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ model.back() }) { Sign(Glyph.back, label = "Back") }
+        Column(Modifier.weight(1f)) {
+            Text(place.trail.lastOrNull()?.name ?: place.tab.label, Modifier.semantics { heading() }.testTag("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val note = if (place.tab == Tab.Trash) model.trashDays?.let { "Things stay here for " + if (it == 1) "1 day." else "$it days." } else place.trail.dropLast(1).joinToString(" / ") { it.name }.ifEmpty { null }
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+        }
+        if (place.tab == Tab.Trash && model.trash.isNotEmpty()) TextButton({ ask(Ask.Purge(model.trash)) }) { Text("Empty trash") }
+    }
+    if (model.show != Show.All) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Only: ${model.show.label}", Modifier.weight(1f), color = scheme.onSurfaceVariant); TextButton({ model.show = Show.All }) { Text("Show everything") }
+    }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun Listing(model: DriveModel, ask: (Ask) -> Unit) {
+@Composable private fun Listing(model: DriveModel, below: androidx.compose.ui.unit.Dp, ask: (Ask) -> Unit) {
     val place = model.place
     val found = model.found
     val list = key(place) { rememberLazyListState() }
@@ -222,19 +239,27 @@ private sealed interface Ask {
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it) focused.clearFocus() } }
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     PullToRefreshBox(model.loading && model.ready, { model.reload() }, Modifier.fillMaxSize()) {
-        val count = found?.first?.size ?: if (place.tab == Tab.Trash) model.trash.size else model.items.size
+        val shown = model.shown
+        val count = if (found == null && place.tab == Tab.Trash) model.trash.size else shown.size
+        val hidden = model.show != Show.All && (found?.first ?: model.items).isNotEmpty()
         when {
             model.problem.isNotEmpty() -> Blank(Glyph.close, "This could not be loaded", model.problem) { GoreeExpressiveButton("Try again", { model.reload() }, variant = GoreeButtonVariant.Tonal) }
             !model.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" }) }
+            // Somebody who is new here: one clear hint instead of empty parts.
+            found == null && place.tab == Tab.Dashboard && place.space == null && model.dash?.let { it.cards.isEmpty() && it.pins?.isEmpty() == true } == true -> Blank(Glyph.dashboard, place.tab.empty, place.tab.hint)
+            found == null && place.tab == Tab.Dashboard && place.space == null -> Dashboard(model, maxOf(below + 96.dp, keyboard), { model.openPins(); ask(Ask.Pins) }, { ask(Ask.Menu(it)) }) { i ->
+                Line(i.name, fileType(i.name, false), listOfNotNull(i.modified?.let(::shortDate), i.path?.joinToString(" / ")?.ifEmpty { "My files" }).joinToString("  ·  "), model, i, onMore = { ask(Ask.Menu(i)) }) { model.open(i) }
+            }
+            count == 0 && hidden -> Blank(Glyph.filter, "Nothing of this kind here", "Only “${model.show.label}” is shown.") { GoreeExpressiveButton("Show everything", { model.show = Show.All }, variant = GoreeButtonVariant.Tonal) }
             count == 0 && found != null -> Blank(Glyph.search, "Nothing found", "Only file and folder names are searched.")
             count == 0 && place.space != null && place.tab != Tab.Files -> Blank(Glyph.folder, "This folder is empty", "")
-            count == 0 -> Blank(when (place.tab) { Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }, place.tab.empty, place.tab.hint)
-            else -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = maxOf(112.dp, keyboard))) {
+            count == 0 -> Blank(when (place.tab) { Tab.Dashboard, Tab.Files -> Glyph.folder; Tab.Recent -> Glyph.clock; Tab.Starred -> Glyph.star; Tab.Shared -> Glyph.users; Tab.Trash -> Glyph.trash }, place.tab.empty, place.tab.hint)
+            else -> LazyColumn(Modifier.fillMaxSize().testTag("list"), list, PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = maxOf(below + 96.dp, keyboard))) {
                 if (found != null) item { Text((if (count == 1) "1 result" else "$count results") + if (found.second) ". Not every folder was searched: open one further down and search there." else "",
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
                 if (place.tab == Tab.Trash) items(model.trash, { it.key }) { e ->
-                    Line(e.name, fileType(e.name, e.folder), "Deleted " + shortDate(e.deleted) + (if (e.parents.isEmpty()) "" else "  ·  " + e.parents.joinToString(" / ")), onMore = { ask(Ask.TrashMenu(e)) }) { ask(Ask.TrashMenu(e)) }
-                } else items(found?.first ?: model.items, { it.id }) { i ->
+                    Line(e.name, fileType(e.name, e.folder), "Deleted " + shortDate(e.deleted) + (model.trashDays?.let { d -> daysLeft(e.deleted, d).let { if (it == 0) "  ·  Gone soon" else if (it == 1) "  ·  Gone in 1 day" else "  ·  Gone in $it days" } } ?: "") + (if (e.parents.isEmpty()) "" else "  ·  " + e.parents.joinToString(" / ")), onMore = { ask(Ask.TrashMenu(e)) }) { ask(Ask.TrashMenu(e)) }
+                } else items(shown, { it.id }) { i ->
                     val where = when {
                         i.by != null -> "Shared by ${i.by}"
                         found != null -> i.path?.takeIf { it.isNotEmpty() }?.joinToString(" / ")
@@ -242,7 +267,7 @@ private sealed interface Ask {
                         else -> null
                     }
                     Line(i.name, fileType(i.name, i.kind == Kind.Folder), listOfNotNull(where, i.size?.takeIf { i.kind == Kind.File }?.let(::formatSize), i.modified?.let(::shortDate)).joinToString("  ·  "), model, i,
-                        enabled = i.kind != Kind.Other, tip = i.id == (found?.first ?: model.items).firstOrNull()?.id, onMore = { ask(Ask.Menu(i)) }) { if (i.kind == Kind.Folder) model.enter(i, found != null) else if (model.moving == null) model.open(i) }
+                        enabled = i.kind != Kind.Other, tip = i.id == shown.firstOrNull()?.id, onMore = { ask(Ask.Menu(i)) }) { if (i.kind == Kind.Folder) model.enter(i, found != null) else if (model.moving == null) model.open(i) }
                 }
             }
         }
@@ -251,8 +276,9 @@ private sealed interface Ask {
 @Composable private fun Line(name: String, type: FileType, detail: String, model: DriveModel? = null, item: Item? = null, enabled: Boolean = true, tip: Boolean = false, onMore: () -> Unit, onOpen: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(enabled, onLongClickLabel = "Show actions", onLongClick = onMore, onClick = onOpen).heightIn(min = 64.dp).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item?.id, item?.modified) { value = if (model != null && item != null && hasPicture(item)) model.picture(item)?.asImageBitmap() else null }
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (type == FileType.Folder) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
-            picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Sign(Glyph.of(type), 24.dp, if (type == FileType.Folder) MaterialTheme.colorScheme.onPrimaryContainer else typeColor(type))
+        Box(Modifier.size(44.dp), Alignment.Center) {
+            picture?.let { Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+                ?: if (type == FileType.Folder) FolderIcon(item?.let { model?.looks?.get(it.id) } ?: FolderLook.NONE, 38.dp) else FileIcon(type, 36.dp)
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
@@ -289,6 +315,8 @@ internal fun shortDate(time: Long): String {
         }
         if (model.details == null && item.kind != Kind.Other) GoreeSettingsAction("Details", { close(); model.showDetails(item) }, icon = { Sign(Glyph.info) }, description = if (model.canExplain(item)) "Also who can open it, and why." else null)
         if (model.canStar(item)) GoreeSettingsAction(if (item.starred) "Remove star" else "Star", { close(); model.star(item) }, icon = { Sign(if (item.starred) Glyph.starred else Glyph.star) })
+        if (model.canLook(item)) GoreeSettingsAction("Icon and color", { ask(Ask.Look(item)) }, icon = { Sign(Glyph.palette) })
+        if (model.canPin(item)) GoreeSettingsAction(if (model.pinned(item)) "Take off the dashboard" else "Put on the dashboard", { close(); model.pin(item) }, icon = { Sign(Glyph.dashboard) })
         if (item.path != null && item.by == null && model.found == null) GoreeSettingsAction("Show in its folder", { close(); model.showInFolder(item) }, icon = { Sign(Glyph.folder) })
         if (model.canChange(item)) {
             GoreeSettingsAction("Rename", { ask(Ask.Rename(item)) }, icon = { Sign(Glyph.edit) })
@@ -382,7 +410,9 @@ private fun percent(p: Progress) = if (p.total > 0) (p.done * 100 / p.total).toI
             Text(formatSize(h.used) + (h.total?.let { " of ${formatSize(it)} used" } ?: " used"))
             h.total?.let { LinearProgressIndicator({ (h.used.toFloat() / it).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 10.dp)) }
         } }
-        Spacer(Modifier.height(20.dp))
+        Head("Drive")
+        GoreeSettingsAction("Trash", { close(); model.openTrash() }, icon = { Sign(Glyph.trash) }, description = "Bring back what you deleted, or delete it forever.")
+        Spacer(Modifier.height(12.dp))
         GoreeScreenshotSettings(doors.screenshots)
         Head("Support")
         GoreeSettingsAction("Report a problem", { ask(Ask.Report) }, icon = { Sign(Glyph.edit) }, description = "You see the whole report and decide where it goes.")

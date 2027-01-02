@@ -4,8 +4,35 @@ package com.goreecloud.drive
 import java.text.Collator
 import java.util.Locale
 
-internal enum class Order(val label: String) { Name("Name"), Newest("Last changed"), Largest("Size") }
-internal enum class FileType { Folder, Image, Video, Audio, Pdf, Sheet, Slides, Document, Archive, Code, File }
+/** first and turned: what the two directions are called. New ones go to the end: the number of an order is kept on the phone. */
+internal enum class Order(val label: String, val first: String, val turned: String) {
+    Name("Name", "A to Z", "Z to A"), Newest("Last changed", "Newest first", "Oldest first"), Largest("Size", "Largest first", "Smallest first"),
+    Opened("Last opened", "Newest first", "Oldest first"), Type("Kind", "A to Z", "Z to A"), Color("Folder color", "", "")
+}
+/** As they are offered. */
+internal val ORDERS = listOf(Order.Name, Order.Newest, Order.Opened, Order.Largest, Order.Type, Order.Color)
+internal data class Sorting(val order: Order = Order.Name, val turn: Boolean = false, val foldersFirst: Boolean = true) {
+    val way get() = if (turn) order.turned else order.first
+    fun write() = "${order.name} ${if (turn) 1 else 0} ${if (foldersFirst) 1 else 0}"
+    companion object {
+        fun read(text: String?): Sorting? {
+            val (name, turn, folders) = text?.split(' ')?.takeIf { it.size == 3 && it[1] in "01" && it[2] in "01" } ?: return null
+            return Sorting(Order.entries.find { it.name == name } ?: return null, turn == "1", folders == "1")
+        }
+    }
+}
+/** Which part of a list is shown. */
+internal enum class Show(val label: String) {
+    All("Everything"), Folders("Folders"), Documents("Documents"), Pictures("Pictures"), Media("Music and video"), Archives("Archives"), Starred("With a star");
+    fun fits(item: Item): Boolean = when (this) {
+        All -> true; Starred -> item.starred; Folders -> item.kind == Kind.Folder
+        else -> item.kind == Kind.File && fileType(item.name, false) in when (this) {
+            Documents -> setOf(FileType.Document, FileType.Pdf, FileType.Sheet, FileType.Slides, FileType.Mark)
+            Pictures -> setOf(FileType.Image); Media -> setOf(FileType.Audio, FileType.Video); else -> setOf(FileType.Archive)
+        }
+    }
+}
+internal enum class FileType { Folder, Image, Video, Audio, Pdf, Sheet, Slides, Document, Archive, Code, File, Mark }
 private val ENDINGS = mapOf(
     FileType.Image to "png jpg jpeg gif webp avif bmp heic heif tif tiff svg raw dng",
     FileType.Video to "mp4 m4v mov mkv webm avi mpg mpeg 3gp",
@@ -13,6 +40,7 @@ private val ENDINGS = mapOf(
     FileType.Pdf to "pdf",
     FileType.Sheet to "xls xlsx ods csv tsv numbers",
     FileType.Slides to "ppt pptx odp key",
+    FileType.Mark to "gmd gmdx",
     FileType.Document to "doc docx odt rtf txt md pages epub log",
     FileType.Archive to "zip tar gz tgz 7z rar bz2 xz zst",
     FileType.Code to "js mjs ts jsx tsx css html htm json xml yml yaml toml ini sh py go rs java kt c h cpp cs php rb sql"
@@ -22,17 +50,29 @@ internal fun fileType(name: String, folder: Boolean): FileType = if (folder) Fil
 /** The server makes pictures of these. */
 internal fun hasPicture(item: Item): Boolean = item.kind == Kind.File && ending(item.name) in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff") && (item.size ?: 0) in 1..50_000_000
 
-internal fun arrange(items: List<Item>, order: Order, locale: Locale = Locale.getDefault()): List<Item> {
+internal fun arrange(items: List<Item>, sorting: Sorting, looks: Map<String, FolderLook> = emptyMap(), opened: Map<String, Long> = emptyMap(), locale: Locale = Locale.getDefault()): List<Item> {
     // As people expect it in their language: upper and lower case and accents next to each other.
     val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
     val byName = Comparator<Item> { a, b -> collator.compare(a.name, b.name) }.thenBy { it.name }.thenBy { it.id }
-    val inner = when (order) {
-        Order.Name -> byName
-        Order.Newest -> compareByDescending<Item> { it.modified ?: Long.MIN_VALUE }.then(byName)
-        Order.Largest -> compareByDescending<Item> { it.size ?: -1 }.then(byName)
+    // What is not known comes last, whichever way round.
+    fun number(value: (Item) -> Long?) = compareBy<Item> { value(it) == null }.then(compareByDescending<Item> { value(it) ?: 0 }.let { if (sorting.turn) it.reversed() else it })
+    val colors = COLORS.keys.toList()
+    val inner = when (sorting.order) {
+        Order.Name -> if (sorting.turn) byName.reversed() else byName
+        Order.Newest -> number { it.modified }.then(byName)
+        Order.Opened -> number { opened[it.id] }.then(byName)
+        Order.Largest -> number { i -> i.size.takeIf { i.kind == Kind.File } }.then(byName)
+        Order.Type -> compareBy<Item> { if (it.kind == Kind.Folder) "" else fileType(it.name, false).name + " " + ending(it.name) }.let { if (sorting.turn) it.reversed() else it }.then(byName)
+        Order.Color -> compareBy<Item> { i -> colors.indexOf(looks[i.id]?.color).let { if (it < 0) colors.size else it } }.let { if (sorting.turn) it.reversed() else it }.then(byName)
     }
-    return items.sortedWith(compareBy<Item> { it.kind != Kind.Folder }.then(inner))
+    return items.sortedWith(if (sorting.foldersFirst) compareBy<Item> { it.kind != Kind.Folder }.then(inner) else inner)
 }
+/** Whole days until the server deletes something for good. */
+internal fun daysLeft(deleted: Long, days: Int, now: Long = System.currentTimeMillis()): Int = Math.ceil((deleted + days * 86_400_000L - now) / 86_400_000.0).toInt().coerceAtLeast(0)
+internal data class Card(val item: Item, val at: Long, val opened: Boolean)
+/** What was opened or changed last. */
+internal fun pickUp(files: List<Item>, opened: Map<String, Long>, most: Int = 3): List<Card> = files.filter { it.kind == Kind.File }.distinctBy { it.id }
+    .map { i -> val o = opened[i.id] ?: 0; val c = i.modified ?: 0; Card(i, maxOf(o, c), o > c) }.filter { it.at > 0 }.sortedByDescending { it.at }.take(most)
 internal fun formatSize(bytes: Long): String {
     if (bytes < 1000) return if (bytes == 1L) "1 byte" else "$bytes bytes"
     var n = bytes.toDouble()

@@ -94,6 +94,23 @@ class DriveClientTest {
         assertEquals(listOf("link" to "Link", "group" to "Family"), client.rights(s, plan.id).map { it.kind to it.name })
         server.fault = null; for (id in listOf("storage\$other!x", "..")) fails("invalid") { client.rights(s, id) }
     }
+    @Test fun looksAndPinsAreKeptOnTheServer() {
+        val house = server.add("House", folder = true); val room = server.add("Room", house.id, true); server.add("a.txt", data = bytes(3)); server.kept["${house.id} look"] = "green home"; server.kept["${room.id} look"] = "nonsense"
+        assertEquals(FolderLook("green", "home"), client.looks(s, s)[house.id]); assertEquals(FolderLook.NONE, client.looks(s, s)[get("a.txt").id]); assertEquals(FolderLook.NONE, client.look(room.id))
+        client.setLook(get("House"), FolderLook("red", "car")); assertEquals("red car", server.kept["${house.id} look"]); client.setLook(get("House"), FolderLook.NONE); assertNull(server.kept["${house.id} look"])
+        fails("invalid") { client.setLook(get("a.txt"), FolderLook("red")) }; fails("invalid") { client.setLook(get("House"), FolderLook("red", "<x>")) }
+        // The answer gets lost: what is there now decides. Nothing arrived: it is said.
+        server.lost = { if (it.method == "PROPPATCH") FixtureDrive.offline() }; client.setLook(get("House"), FolderLook("blue")); server.lost = null
+        server.fault = { if (it.method == "PROPPATCH") FixtureDrive.offline() else null }; fails("uncertain") { client.setLook(get("House"), FolderLook("gold")) }
+        server.fault = { if (it.method == "PROPPATCH") HttpAnswer(403, emptyMap()) else null }; fails("denied") { client.setLook(get("House"), FolderLook("gold")) }; server.fault = null; assertEquals(FolderLook("blue"), client.look(house.id))
+        assertTrue(client.pins(s).isEmpty()); client.setPins(s, listOf(room.id, house.id, room.id)); assertEquals(listOf(room.id, house.id), client.pins(s)); client.setPins(s, emptyList()); assertTrue(client.pins(s).isEmpty())
+        server.kept["$s pins"] = "${house.id} ../x a%b ${house.id}"; assertEquals(listOf(house.id), client.pins(s)); fails("invalid") { client.setPins(s, listOf("a b")) }; fails("invalid") { client.setPins(s, List(25) { "$s!n$it" }) }
+    }
+    @Test fun oneItemIsFoundWhereverItIs() {
+        val house = server.add("House", folder = true); val room = server.add("Room", house.id, true); val plan = server.add("Plan.pdf", room.id, data = bytes(4))
+        assertEquals(listOf("House", "Room"), client.one(plan.id)!!.path); assertEquals("Plan.pdf", client.one(plan.id)!!.name); assertEquals(emptyList<String>(), client.one(house.id)!!.path)
+        assertNull(client.one("$s!gone")); assertNull(client.one("$s!top")); fails("invalid") { client.one("x") }; assertEquals(90, client.trashDays())
+    }
     @Test fun peopleAreFoundAndGetARight() {
         server.add("Plan.pdf", data = bytes(4)); server.add("House", folder = true); val plan = get("Plan.pdf")
         assertEquals(listOf("Ada Berg", "Adam Costa"), client.findPeople(" ada ").map { it.name }); assertTrue(client.findPeople("Alex").isEmpty())

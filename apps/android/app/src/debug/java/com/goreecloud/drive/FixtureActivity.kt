@@ -52,7 +52,10 @@ class FixtureActivity : Activity() {
         val now = System.currentTimeMillis(); val day = 86_400_000L
         val photos = add("Photos", folder = true, modified = now - 2 * day)
         val house = add("House", folder = true, modified = now - 9 * day).apply { starred = true }
-        add("School", folder = true, modified = now - 30 * day)
+        val school = add("School", folder = true, modified = now - 30 * day)
+        kept["${house.id} look"] = "green home"; kept["${school.id} look"] = "blue school"; kept["${photos.id} look"] = "orange camera"
+        kept["$space pins"] = listOf(house, photos, school).joinToString(" ") { it.id }
+        add("Shopping list.gmd", data = "<!-- goreemark:0.1 -->\n# Shopping\n".toByteArray(), modified = now - 2 * 3_600_000)
         val year = add("2026", photos.id, true, modified = now - 2 * day)
         add("Insurance", house.id, true, modified = now - 40 * day)
         val looks = listOf(0xFFF5B971.toInt() to 0xFFB3554D.toInt(), 0xFF8EC5DE.toInt() to 0xFF3C7A8C.toInt(), 0xFFC9A6E4.toInt() to 0xFF5A4A9C.toInt())

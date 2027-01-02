@@ -71,6 +71,7 @@ noted. Details are in the linked documents and in the pull requests.
 
 | Date | Change |
 | --- | --- |
+| January 1, 2027 | Android 0.5.0-dev: opens with a dashboard. The search bar is always at the top, with the order and a filter in it. Folders have the colors and signs of the web client, and can be pinned. Six ways to sort, the other way round, and an order for one folder alone. The trash moved into the settings and says how many days are left. Files have the filled icons of the web client. |
 | January 1, 2027 | **Security:** `go-chi/chi` 5.5.0 and `gobwas/ws` 1.6.1. The versions before have known weaknesses (GO-2026-6824, GO-2026-6940, GO-2026-7150) in parts that Drive does not call. |
 | January 1, 2027 | **Security:** updates the libraries behind ten warnings of GitHub. `go-jose/v3`, which has no fixed release, is gone: `lico` 0.70.0 and `oidc-go` 1.3.0 use `go-jose/v4` 4.1.9. The OpenTelemetry exporters are 1.48.0 (traces) and 0.24.0 (logs); `crewjam/saml` is 0.6.3 and `goxmldsig` 1.6.1. The bundled sign-in service, which Drive does not start, now refuses a lookup without a session or for somebody else. Stored data does not change. |
 | January 1, 2027 | **Fixed (web):** signing out while Analytics was still counting left an unhandled error in the browser. |

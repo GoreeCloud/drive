@@ -39,6 +39,9 @@ internal object Glyph {
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = if (filled) SolidColor(Color.Black) else null,
             stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round).build()
     val folder = glyph("folder", "M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
+    val dashboard = glyph("dashboard", "M4 4h7v9H4zM14 4h6v5h-6zM14 12h6v8h-6zM4 16h7v4H4z")
+    val filter = glyph("filter", "M4 5h16l-6.3 7.8V19l-3.4-2v-4.2z")
+    val palette = glyph("palette", "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.500-2.200-.6-1.500.3-2.800 2-2.800H18a3 3 0 0 0 3-3.200C20.700 7 17 3 12 3zM7.500 12.500h.01M9.500 8h.01M14.500 8h.01")
     val clock = glyph("clock", ring(12.0, 12.0, 9.0) + "M12 7v5l4 2")
     private const val STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"
     val star = glyph("star", STAR)
@@ -75,7 +78,7 @@ internal object Glyph {
     val file = glyph("file", "M6 2h8l5 5v15H6zM14 2v6h5")
     fun of(type: FileType) = when (type) {
         FileType.Folder -> folder; FileType.Image -> image; FileType.Video -> video; FileType.Audio -> audio; FileType.Sheet -> sheet; FileType.Slides -> slides
-        FileType.Pdf, FileType.Document -> text; FileType.Archive -> archive; FileType.Code -> code; FileType.File -> file
+        FileType.Pdf, FileType.Document, FileType.Mark -> text; FileType.Archive -> archive; FileType.Code -> code; FileType.File -> file
     }
 }
 @Composable internal fun Sign(glyph: ImageVector, size: Dp = 24.dp, tint: Color = LocalContentColor.current, label: String? = null) = Icon(glyph, label, Modifier.size(size), tint)
@@ -85,7 +88,7 @@ internal object Glyph {
     val seed = when (type) {
         FileType.Folder -> return MaterialTheme.colorScheme.primary
         FileType.Image -> Color(0xFFC4602D); FileType.Video -> Color(0xFFB3427F); FileType.Audio -> Color(0xFF7A55C7); FileType.Pdf -> Color(0xFFC93B3B)
-        FileType.Sheet -> Color(0xFF2E8B57); FileType.Slides -> Color(0xFFC77A12); FileType.Document -> Color(0xFF2F6FC4)
+        FileType.Sheet -> Color(0xFF2E8B57); FileType.Slides -> Color(0xFFC77A12); FileType.Document -> Color(0xFF2F6FC4); FileType.Mark -> Color(0xFF5B4BB5)
         FileType.Archive -> Color(0xFF8A6A3B); FileType.Code, FileType.File -> return MaterialTheme.colorScheme.onSurfaceVariant
     }
     val onDark = MaterialTheme.colorScheme.surface.let { it.red + it.green + it.blue < 1.5f }
