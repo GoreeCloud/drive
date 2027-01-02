@@ -73,6 +73,7 @@ noted. Details are in the linked documents and in the pull requests.
 | --- | --- |
 | January 1, 2027 | **Security:** updates the libraries behind ten warnings of GitHub. `go-jose/v3`, which has no fixed release, is gone: `lico` 0.70.0 and `oidc-go` 1.3.0 use `go-jose/v4` 4.1.9. The OpenTelemetry exporters are 1.48.0 (traces) and 0.24.0 (logs); `crewjam/saml` is 0.6.3 and `goxmldsig` 1.6.1. The bundled sign-in service, which Drive does not start, now refuses a lookup without a session or for somebody else. Stored data does not change. |
 | January 1, 2027 | **Fixed (web):** signing out while Analytics was still counting left an unhandled error in the browser. |
+| January 1, 2027 | **Fixed (web):** the trash, opened while Drive was still reading a list, said that Drive is busy and stayed empty. It now waits for the list, at most nine seconds. |
 | December 29, 2026 | Protected-main MOVE preflight checks reviewed source ETags before touching the destination; no-overwrite collisions refuse competing destination publication in the storage tree. Source atomicity is not established. |
 | December 26, 2026 | Updates the compression library klauspost/compress from 1.20.1 to 1.20.2. A damaged Zstandard file could make the program that reads it stop (GHSA-fpmh-frq8-7rj8). Only this package was replaced. The changes that Drive made to its other server libraries stay as they are. |
 | December 22, 2026 | **Fixed (server):** a move or a restore could silently replace a file that was created at the same moment. Both now refuse. See [Workspace](WORKSPACE.md). |
